@@ -988,7 +988,7 @@ class IntegratedExecuteRequestBody(BaseModel):
 async def integrated_execute(
         request: Request,
         body_param: str = Form(..., description="Request Body Parameters,JSONString",
-                               example='{"query": "Please write one for mePythonfunction that calculates the sum of two numbers.", "tool_ids": [1, 2], "org_knowledge_enabled": true, "personal_knowledge_enabled": false}'),
+                               examples=['{"query": "Please write one for mePythonfunction that calculates the sum of two numbers.", "tool_ids": [1, 2], "org_knowledge_enabled": true, "personal_knowledge_enabled": false}']),
         files: List[UploadFile] = File(None, description="Uploaded files list:"),
         login_user: UserPayload = Depends(UserPayload.get_login_user)
 ) -> EventSourceResponse:

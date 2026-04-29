@@ -20,6 +20,7 @@ class Requests(BaseModel):
     aiosession: Optional[aiohttp.ClientSession] = None
     auth: Optional[Any] = None
     request_timeout: Union[float, Tuple[float, float]] = 120
+    verify_ssl: bool = True
     model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
     def get(self, url: str, **kwargs: Any) -> requests.Response:
@@ -83,7 +84,8 @@ class Requests(BaseModel):
                                                 total=self.request_timeout[1])
             else:
                 timeout = aiohttp.ClientTimeout(total=self.request_timeout)
-            async with aiohttp.ClientSession(timeout=timeout) as session:
+            connector = None if self.verify_ssl else aiohttp.TCPConnector(ssl=False)
+            async with aiohttp.ClientSession(timeout=timeout, connector=connector) as session:
                 logger.info(f'aio_http url={url}')
                 async with session.request(method, url, headers=self.headers, proxy=self.proxy, **kwargs) as response:
                     yield response
@@ -142,6 +144,7 @@ class TextRequestsWrapper(BaseModel):
     auth: Optional[Any] = None
     proxy: Optional[str] = None
     request_timeout: Union[float, Tuple[float, float]] = 120
+    verify_ssl: bool = True
     model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
 
     @property
@@ -150,7 +153,8 @@ class TextRequestsWrapper(BaseModel):
                         aiosession=self.aiosession,
                         auth=self.auth,
                         proxy=self.proxy,
-                        request_timeout=self.request_timeout)
+                        request_timeout=self.request_timeout,
+                        verify_ssl=self.verify_ssl)
 
     def get(self, url: str, **kwargs: Any) -> str:
         """GET the URL and return the text."""

@@ -1,6 +1,7 @@
 import json
 import math
 import os
+import time
 from datetime import datetime
 from typing import Any, Dict, List
 
@@ -70,6 +71,23 @@ from bisheng.utils import get_request_ip
 
 
 class KnowledgeService(KnowledgeUtils):
+    KNOWLEDGE_CELERY_QUEUE = 'knowledge_celery'
+    CELERY_WORKER_ALIVE_KEY = 'celery_worker_alive_queues'
+    CELERY_WORKER_ALIVE_TIMEOUT = 30
+
+    @classmethod
+    def is_knowledge_celery_worker_alive(cls) -> bool:
+        try:
+            redis_client = get_redis_client_sync()
+            alive_timestamp = redis_client.hget(cls.CELERY_WORKER_ALIVE_KEY, cls.KNOWLEDGE_CELERY_QUEUE)
+            if not alive_timestamp:
+                return False
+            if isinstance(alive_timestamp, bytes):
+                alive_timestamp = alive_timestamp.decode('utf-8')
+            return int(time.time()) - int(alive_timestamp) <= cls.CELERY_WORKER_ALIVE_TIMEOUT
+        except Exception as exc:
+            logger.warning('check_knowledge_celery_worker_alive_failed error={}', exc)
+            return False
 
     @classmethod
     async def get_knowledge(
@@ -557,8 +575,28 @@ class KnowledgeService(KnowledgeUtils):
         )
 
         # Asynchronous processing of file parsing and warehousing, To voters if approvedcache_keyIf data can be obtained, use thecachefor inbound operations
+        use_celery = cls.is_knowledge_celery_worker_alive()
         for index, one in enumerate(process_files):
-            file_worker.parse_knowledge_file_celery.delay(one.id, preview_cache_keys[index], req_data.callback_url)
+            if use_celery:
+                file_worker.parse_knowledge_file_celery.delay(one.id, preview_cache_keys[index], req_data.callback_url)
+            else:
+                logger.warning(
+                    'knowledge_celery_worker_not_alive fallback=fastapi_background_task file_id={}',
+                    one.id,
+                )
+                KnowledgeFileDao.update_file_status([one.id], KnowledgeFileStatus.PROCESSING)
+                background_tasks.add_task(
+                    process_file_task,
+                    knowledge,
+                    [one],
+                    req_data.separator,
+                    req_data.separator_rule,
+                    req_data.chunk_size,
+                    req_data.chunk_overlap,
+                    req_data.callback_url,
+                    req_data.extra,
+                    [preview_cache_keys[index]],
+                )
 
         cls.upload_knowledge_file_hook(request, login_user, knowledge, process_files)
         return failed_files + process_files

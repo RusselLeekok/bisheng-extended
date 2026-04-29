@@ -1,4 +1,8 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
+import subprocess
+import sys
+import time
 
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -16,6 +20,52 @@ from bisheng.core.logger import set_logger_config
 from bisheng.services.utils import initialize_services, teardown_services
 from bisheng.utils.http_middleware import CustomMiddleware, WebSocketLoggingMiddleware
 from bisheng.utils.threadpool import thread_pool
+
+_celery_worker_process: subprocess.Popen | None = None
+_BACKEND_ROOT = Path(__file__).resolve().parents[1]
+_CELERY_WORKER_ALIVE_KEY = 'celery_worker_alive_queues'
+_CELERY_WORKER_ALIVE_TIMEOUT = 30
+
+
+def _is_celery_worker_alive(queue: str = 'knowledge_celery') -> bool:
+    try:
+        from bisheng.core.cache.redis_manager import get_redis_client_sync
+
+        redis_client = get_redis_client_sync()
+        alive_timestamp = redis_client.hget(_CELERY_WORKER_ALIVE_KEY, queue)
+        if not alive_timestamp:
+            return False
+        if isinstance(alive_timestamp, bytes):
+            alive_timestamp = alive_timestamp.decode('utf-8')
+        return int(time.time()) - int(alive_timestamp) <= _CELERY_WORKER_ALIVE_TIMEOUT
+    except Exception as exc:
+        logger.warning('check_celery_worker_alive_failed queue={} error={}', queue, exc)
+        return False
+
+
+def _start_celery_worker() -> subprocess.Popen | None:
+    if _is_celery_worker_alive():
+        logger.info('celery worker already alive, skip auto start')
+        return None
+
+    logger.info('auto_start_celery_worker cwd={}', _BACKEND_ROOT)
+    return subprocess.Popen(
+        [sys.executable, '-m', 'bisheng.run_celery'],
+        cwd=str(_BACKEND_ROOT),
+    )
+
+
+def _stop_celery_worker(process: subprocess.Popen | None):
+    if not process or process.poll() is not None:
+        return
+    logger.info('auto_stop_celery_worker pid={}', process.pid)
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        logger.warning('celery worker did not stop in time, killing pid={}', process.pid)
+        process.kill()
+        process.wait(timeout=5)
 
 
 def handle_http_exception(req: Request, exc: Exception) -> ORJSONResponse:
@@ -51,14 +101,19 @@ _EXCEPTION_HANDLERS = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global _celery_worker_process
     await initialize_app_context(config=settings)
     initialize_services()
     await init_default_data()
+    _celery_worker_process = _start_celery_worker()
     # LangfuseInstance.update()
-    yield
-    teardown_services()
-    thread_pool.tear_down()
-    await close_app_context()
+    try:
+        yield
+    finally:
+        _stop_celery_worker(_celery_worker_process)
+        teardown_services()
+        thread_pool.tear_down()
+        await close_app_context()
 
 
 def create_app():

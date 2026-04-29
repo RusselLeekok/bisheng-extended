@@ -170,9 +170,8 @@ class BaseHostChatLLM(BaseChatModel):
             else:
                 headers = {'Content-Type': 'application/json'}
             if cls.is_ssl and "https" in values['host_base_url']:
-                import aiohttp
                 values['client'] = Requests(headers=headers,
-                                            aiosession=aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=False)),
+                                            verify_ssl=False,
                                             request_timeout=values['request_timeout'])
             else:
                 values['client'] = Requests(headers=headers, request_timeout=values['request_timeout'])

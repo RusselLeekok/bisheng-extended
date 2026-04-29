@@ -343,6 +343,85 @@ def _fit_rewrite_history_for_budget(
     return selected
 
 
+def _json_loads_dict(value: str | None) -> dict:
+    if not value:
+        return {}
+    try:
+        loaded = json.loads(value)
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
+def _same_message_id(left: Any, right: Any) -> bool:
+    if left is None or right is None:
+        return False
+    return str(left) == str(right)
+
+
+def _chat_message_to_history_message(message: ChatMessage) -> BaseMessage | None:
+    extra = _json_loads_dict(message.extra)
+    content = extra.get('prompt') if 'prompt' in extra else message.message
+    if message.category == 'question':
+        return HumanMessage(content=content or '')
+    if message.category == 'answer':
+        return AIMessage(content=content or '')
+    return None
+
+
+async def _get_regenerate_chat_history(
+        conversation_id: str,
+        size: int,
+        override_parent_message_id: str | None,
+        response_message_id: str | None) -> list[BaseMessage]:
+    """Load model history for regeneration without abandoned sibling answers."""
+    if not override_parent_message_id:
+        return await WorkStationService.get_chat_history(conversation_id, size)
+
+    # Fetch extra rows so the replaced answer and current question do not push useful
+    # earlier context out before they are filtered.
+    fetch_limit = max(size * 4, size + 20)
+    messages = await ChatMessageDao.aget_messages_by_chat_id(
+        conversation_id,
+        ['question', 'answer'],
+        fetch_limit,
+        newest_first=True,
+    )
+    filtered: list[BaseMessage] = []
+    dropped = 0
+    dropped_ids = []
+    for one in reversed(messages):
+        extra = _json_loads_dict(one.extra)
+        is_current_question = _same_message_id(one.id, override_parent_message_id)
+        is_discarded_response = _same_message_id(one.id, response_message_id)
+        is_abandoned_sibling_answer = (
+            one.category == 'answer'
+            and _same_message_id(extra.get('parentMessageId'), override_parent_message_id)
+        )
+        if is_current_question or is_discarded_response or is_abandoned_sibling_answer:
+            dropped += 1
+            dropped_ids.append(one.id)
+            continue
+
+        history_message = _chat_message_to_history_message(one)
+        if history_message:
+            filtered.append(history_message)
+
+    if len(filtered) > size:
+        filtered = filtered[-size:]
+    logger.info(
+        'loaded {} regenerate chat history for chat_id {} dropped={} dropped_ids={} '
+        'override_parent_message_id={} response_message_id={}',
+        len(filtered),
+        conversation_id,
+        dropped,
+        dropped_ids,
+        override_parent_message_id,
+        response_message_id,
+    )
+    return filtered
+
+
 def _normalize_rewritten_query(content: Any) -> str:
     text = _message_text(AIMessage(content=content)) if not isinstance(content, str) else content
     text = text.strip()
@@ -360,12 +439,22 @@ async def _rewrite_knowledge_query(
         llm: BishengLLM,
         conversation_id: str,
         question: str,
-        max_input_tokens: int) -> str:
+        max_input_tokens: int,
+        override_parent_message_id: str | None = None,
+        response_message_id: str | None = None) -> str:
     try:
-        history_messages = await WorkStationService.get_chat_history(conversation_id, 8)
-        if history_messages and isinstance(history_messages[-1], HumanMessage) \
-                and _message_text(history_messages[-1]).strip() == (question or '').strip():
-            history_messages = history_messages[:-1]
+        if override_parent_message_id:
+            history_messages = await _get_regenerate_chat_history(
+                conversation_id=conversation_id,
+                size=8,
+                override_parent_message_id=override_parent_message_id,
+                response_message_id=response_message_id,
+            )
+        else:
+            history_messages = await WorkStationService.get_chat_history(conversation_id, 8)
+            if history_messages and isinstance(history_messages[-1], HumanMessage) \
+                    and _message_text(history_messages[-1]).strip() == (question or '').strip():
+                history_messages = history_messages[:-1]
 
         fitted_history = _fit_rewrite_history_for_budget(
             llm=llm,
@@ -449,7 +538,7 @@ def _log_workstation_input_stats(
         context_content: str,
         history_messages: list[BaseMessage],
         final_inputs: list[BaseMessage],
-        enabled: bool = False) -> None:
+        enabled: bool = True) -> None:
     if not enabled:
         return
 
@@ -944,6 +1033,8 @@ async def chat_completions(
                     conversation_id=conversationId,
                     question=data.text,
                     max_input_tokens=max_input_tokens,
+                    override_parent_message_id=data.overrideParentMessageId,
+                    response_message_id=data.responseMessageId,
                 )
                 # logger.info(
                 #     'knowledge_query_rewrite_result original_question={} rewritten_question={}',
@@ -1041,9 +1132,17 @@ async def chat_completions(
                 await ChatMessageDao.ainsert_one(message)
 
             # Prepare message history and call LLM
-            history_messages = (
-                await WorkStationService.get_chat_history(conversationId, 8)
-            )[:-1]
+            if data.overrideParentMessageId:
+                history_messages = await _get_regenerate_chat_history(
+                    conversation_id=conversationId,
+                    size=8,
+                    override_parent_message_id=data.overrideParentMessageId,
+                    response_message_id=data.responseMessageId,
+                )
+            else:
+                history_messages = (
+                    await WorkStationService.get_chat_history(conversationId, 8)
+                )[:-1]
             if max_input_tokens > 0:
                 history_messages = _fit_history_messages(
                     llm=bishengllm,
