@@ -666,8 +666,8 @@ export default function Paragraphs({ fileId, onBack }) {
             excelRule: {} // Add excel rules as needed
         }] : [],
         pageHeaderFooter: false, // Page header/footer processing
-        chunkOverlap: 200, // Chunk overlap size
-        chunkSize: 1000, // Chunk size
+        chunkOverlap: 60, // Chunk overlap size
+        chunkSize: 600, // Chunk size
         enableFormula: false, // Whether to enable formulas
         forceOcr: false, // Whether to force OCR
         knowledgeId: id, // Knowledge base ID

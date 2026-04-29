@@ -80,8 +80,8 @@ export default function RuleFile({
     const baseRules = isAdjustMode ? parsedOriginalSplitRule : { ...rules };
 
     return {
-      chunkSize: String(baseRules.chunk_size ?? baseRules.chunkSize ?? "1000"),
-      chunkOverlap: String(baseRules.chunk_overlap ?? baseRules.chunkOverlap ?? "0"),
+      chunkSize: String(baseRules.chunk_size ?? baseRules.chunkSize ?? "600"),
+      chunkOverlap: String(baseRules.chunk_overlap ?? baseRules.chunkOverlap ?? "60"),
       retainImages: toBoolean(baseRules.retain_images ?? baseRules.retainImages),
       forceOcr: toBoolean(baseRules.force_ocr ?? baseRules.forceOcr),
       enableFormula: toBoolean(baseRules.enable_formula ?? baseRules.enableFormula),
@@ -160,7 +160,7 @@ export default function RuleFile({
       if (typeof rawValue === 'boolean') {
         storedValue = rawValue;
       } else if (key === 'chunkSize' || key === 'chunkOverlap') {
-        storedValue = rawValue === '' ? (key === 'chunkSize' ? 1000 : 0) : Number(rawValue);
+        storedValue = rawValue === '' ? (key === 'chunkSize' ? 600 : 60) : Number(rawValue);
       } else {
         storedValue = rawValue;
       }
@@ -224,7 +224,7 @@ export default function RuleFile({
                   className="flex-1 min-w-[150px]"
                   onBlur={(e) => {
                     if (!e.target.value) {
-                      handleSettingChange('chunkSize', { target: { value: '1000' } });
+                      handleSettingChange('chunkSize', { target: { value: '600' } });
                     }
                   }}
                 />
@@ -249,7 +249,7 @@ export default function RuleFile({
                   className="flex-1 min-w-[150px]"
                   onBlur={(e) => {
                     if (!e.target.value) {
-                      handleSettingChange('chunkOverlap', { target: { value: '0' } });
+                      handleSettingChange('chunkOverlap', { target: { value: '60' } });
                     }
                   }}
                 />

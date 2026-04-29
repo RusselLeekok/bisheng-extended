@@ -359,8 +359,8 @@ const useFileProcessingRules = (
                 typeof s === 'string' ? s.replace(/\n/g, '\\n') : s
             ),
             separatorRule: parsedSplitRule?.separator_rule || ['after', 'after'],
-            chunkSize: parsedSplitRule?.chunk_size?.toString() || "1000",
-            chunkOverlap: parsedSplitRule?.chunk_overlap?.toString() || "0",
+            chunkSize: parsedSplitRule?.chunk_size?.toString() || "600",
+            chunkOverlap: parsedSplitRule?.chunk_overlap?.toString() || "60",
             retainImages: parsedSplitRule?.retain_images ?? true,
             enableFormula: parsedSplitRule?.enable_formula ?? true,
             forceOcr: parsedSplitRule?.force_ocr ?? true,

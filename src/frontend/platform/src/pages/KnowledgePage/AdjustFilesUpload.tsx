@@ -48,8 +48,8 @@ export default function AdjustFilesUpload() {
         knowledge_id: "",
         separator: ["\\n\\n", "\\n"],
         separator_rule: ["after", "after"],
-        chunk_size: 1000,
-        chunk_overlap: 100,
+        chunk_size: 600,
+        chunk_overlap: 60,
         retain_images: false,
         force_ocr: true,
         enable_formula: true,
@@ -75,10 +75,10 @@ export default function AdjustFilesUpload() {
         separator_rule: Array.isArray(parsed.separator_rule)
           ? parsed.separator_rule
           : ["after", "after"],
-        // Chunk size: Convert number to string (child component uses string format), default 1000
-        chunk_size: parsed.chunk_size ?? 1000,
-        // Overlap size: Default 100
-        chunk_overlap: parsed.chunk_overlap ?? 100,
+        // Chunk size: Convert number to string (child component uses string format), default 600
+        chunk_size: parsed.chunk_size ?? 600,
+        // Overlap size: Default 60
+        chunk_overlap: parsed.chunk_overlap ?? 60,
         // Boolean conversion: 0→false, 1→true, default false
         retain_images: parsed.retain_images === 1,
         force_ocr: parsed.force_ocr === 1,
@@ -99,8 +99,8 @@ export default function AdjustFilesUpload() {
         knowledge_id: "",
         separator: ["\\n\\n", "\\n"],
         separator_rule: ["after", "after"],
-        chunk_size: 1000,
-        chunk_overlap: 100,
+        chunk_size: 600,
+        chunk_overlap: 60,
         retain_images: false,
         force_ocr: true,
         enable_formula: true,

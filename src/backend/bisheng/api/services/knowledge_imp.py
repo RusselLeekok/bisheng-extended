@@ -1214,8 +1214,8 @@ def text_knowledge(
     es_client = decide_vectorstores(index_name, "ElasticKeywordsSearch", embeddings)
 
     separator = "\n\n"
-    chunk_size = 1000
-    chunk_overlap = 100
+    chunk_size = 600
+    chunk_overlap = 60
 
     text_splitter = CharacterTextSplitter(
         separator=separator,
