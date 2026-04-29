@@ -46,6 +46,7 @@ from bisheng.database.models.flow import FlowType
 from bisheng.database.models.message import ChatMessage, ChatMessageDao
 from bisheng.database.models.session import MessageSession, MessageSessionDao
 from bisheng.llm.domain import LLMService
+from bisheng.llm.domain.const import LLMServerType
 from bisheng.llm.domain.llm import BishengLLM
 from bisheng.share_link.api.dependencies import header_share_token_parser
 from bisheng.share_link.domain.models.share_link import ShareLink
@@ -62,6 +63,10 @@ promptSearch = '用户的问题是：%s \
 
 visual_model_file_types = ['png', 'jpg', 'jpeg', 'webp', 'gif']
 _token_counter_fallback_warned = False
+_qwen_tokenizer_fallback_warned = False
+BACKEND_ROOT = Path(__file__).resolve().parents[3]
+QWEN_DEFAULT_TOKENIZER = 'Qwen/Qwen3.5-27B'
+QWEN_A3B_TOKENIZER_PATH = BACKEND_ROOT / 'models' / 'Qwen3-30B-A3B-tokenizer'
 
 KNOWLEDGE_QUERY_REWRITE_PROMPT = """你是一个 RAG 检索问题重写助手。
 
@@ -104,18 +109,111 @@ def _message_text(message: BaseMessage) -> str:
     return str(content or '')
 
 
-def _count_text_message_tokens(llm: BishengLLM, messages: list[BaseMessage]) -> int:
-    global _token_counter_fallback_warned
-    text_messages = [message.__class__(content=_message_text(message)) for message in messages]
+def _message_role(message: BaseMessage) -> str:
+    role_map = {
+        'system': 'system',
+        'human': 'user',
+        'ai': 'assistant',
+        'tool': 'tool',
+    }
+    return role_map.get(getattr(message, 'type', ''), 'user')
+
+
+def _qwen_tokenizer_ref(llm: BishengLLM) -> str | None:
+    model_config = llm.get_model_info_config()
+    for key in ('tokenizer_model', 'tokenizer_name', 'tokenizer_path'):
+        tokenizer_ref = model_config.get(key)
+        if tokenizer_ref:
+            tokenizer_ref = str(tokenizer_ref)
+            tokenizer_path = Path(tokenizer_ref)
+            if not tokenizer_path.is_absolute():
+                backend_tokenizer_path = BACKEND_ROOT / tokenizer_path
+                if backend_tokenizer_path.exists():
+                    return str(backend_tokenizer_path)
+            return tokenizer_ref
+
+    model_name = llm.model_name or llm.model_info.model_name
+    if not model_name:
+        if llm.server_info and llm.server_info.type == LLMServerType.QWEN.value:
+            return QWEN_DEFAULT_TOKENIZER
+        return None
+
+    model_path = Path(model_name)
+    if model_name.startswith('Qwen/') or model_path.exists():
+        return model_name
+
+    lower_model_name = model_name.lower()
+    if 'qwen-a3b' in lower_model_name or 'qwen3-30b-a3b' in lower_model_name:
+        return str(QWEN_A3B_TOKENIZER_PATH)
+    if 'qwen3' in lower_model_name:
+        return 'Qwen/Qwen3-8B'
+    if 'qwen' in lower_model_name:
+        return QWEN_DEFAULT_TOKENIZER
+    return None
+
+
+@lru_cache(maxsize=8)
+def _qwen_tokenizer(tokenizer_ref: str):
+    from transformers import AutoTokenizer
+    return AutoTokenizer.from_pretrained(tokenizer_ref, trust_remote_code=True)
+
+
+def _count_qwen_message_tokens(
+        llm: BishengLLM,
+        messages: list[BaseMessage],
+        tokenizer_ref: str | None = None) -> tuple[int, str] | None:
+    tokenizer_ref = tokenizer_ref or _qwen_tokenizer_ref(llm)
+    if not tokenizer_ref:
+        return None
+
+    tokenizer = _qwen_tokenizer(tokenizer_ref)
+    qwen_messages = [
+        {'role': _message_role(message), 'content': _message_text(message)}
+        for message in messages
+    ]
     try:
-        return int(llm.get_num_tokens_from_messages(text_messages))
+        tokens = tokenizer.apply_chat_template(
+            qwen_messages,
+            tokenize=True,
+            add_generation_prompt=False,
+        )
+        return len(tokens), f'qwen_official:{tokenizer_ref}'
+    except Exception:
+        text = '\n'.join(f'{message["role"]}: {message["content"]}' for message in qwen_messages)
+        return len(tokenizer.encode(text, add_special_tokens=False)), f'qwen_official_encode:{tokenizer_ref}'
+
+
+def _count_text_message_tokens_with_type(llm: BishengLLM, messages: list[BaseMessage]) -> tuple[int, str]:
+    global _qwen_tokenizer_fallback_warned, _token_counter_fallback_warned
+    text_messages = [message.__class__(content=_message_text(message)) for message in messages]
+    qwen_tokenizer_ref = _qwen_tokenizer_ref(llm)
+    try:
+        qwen_result = _count_qwen_message_tokens(llm, text_messages, qwen_tokenizer_ref)
+        if qwen_result is not None:
+            return qwen_result
+    except Exception as exc:
+        if not _qwen_tokenizer_fallback_warned:
+            logger.warning(
+                'qwen_official_tokenizer_failed tokenizer_ref={} fallback=langchain_counter error={}',
+                qwen_tokenizer_ref,
+                exc,
+            )
+            _qwen_tokenizer_fallback_warned = True
+
+    try:
+        counter_llm = llm.llm or llm
+        return int(counter_llm.get_num_tokens_from_messages(text_messages)), f'langchain:{counter_llm.__class__.__name__}'
     except Exception as exc:
         if not _token_counter_fallback_warned:
             logger.warning('llm_token_counter_failed fallback=cl100k_base error={}', exc)
             _token_counter_fallback_warned = True
         encoding = _cl100k_base_encoding()
         # Fallback keeps exact text tokenization. The small per-message overhead follows the common chat format.
-        return sum(len(encoding.encode(_message_text(message))) + 4 for message in text_messages) + 3
+        return sum(len(encoding.encode(_message_text(message))) + 4 for message in text_messages) + 3, 'cl100k_base'
+
+
+def _count_text_message_tokens(llm: BishengLLM, messages: list[BaseMessage]) -> int:
+    return _count_text_message_tokens_with_type(llm, messages)[0]
 
 
 def _ordered_prompt_messages(system_content: str, history_messages: list[BaseMessage],
@@ -350,17 +448,21 @@ def _log_workstation_input_stats(
         user_prompt: str,
         context_content: str,
         history_messages: list[BaseMessage],
-        final_inputs: list[BaseMessage]) -> None:
+        final_inputs: list[BaseMessage],
+        enabled: bool = False) -> None:
+    if not enabled:
+        return
+
     system_tokens = _count_text_message_tokens(llm, [SystemMessage(content=system_content)]) if system_content else 0
     user_prompt = user_prompt or ''
     context_content = context_content or ''
     history_chars = sum(len(_message_text(message)) for message in history_messages)
     history_tokens = _count_text_message_tokens(llm, history_messages) if history_messages else 0
     final_prompt = _message_text(final_inputs[-1]) if final_inputs else ''
-    final_input_tokens = _count_text_message_tokens(llm, final_inputs)
+    final_input_tokens, tokenizer_type = _count_text_message_tokens_with_type(llm, final_inputs)
 
     logger.info(
-        'workstation_model_input_stats conversation_id={} max_input_tokens={} '
+        'workstation_model_input_stats conversation_id={} max_input_tokens={} tokenizer_type={} '
         'system_chars={} system_tokens={} '
         'user_prompt_chars={} user_prompt_tokens={} '
         'context_chars={} context_tokens={} '
@@ -369,6 +471,7 @@ def _log_workstation_input_stats(
         'final_input_tokens={}',
         conversation_id,
         max_input_tokens,
+        tokenizer_type,
         len(system_content),
         system_tokens,
         len(user_prompt),
