@@ -17,6 +17,8 @@ from bisheng.api.v1.workflow import router as workflow_router
 from bisheng.api.v1.workstation import router as workstation_router
 from bisheng.tool.api.tool import router as tool_router
 from bisheng.user.api.user import router as user_router
+from bisheng.api.v1.api_key import router as api_key_router
+
 
 __all__ = [
     'chat_router',
@@ -38,4 +40,6 @@ __all__ = [
     'workstation_router',
     "tool_router",
     "invite_code_router",
+    'api_key_router',
+
 ]
