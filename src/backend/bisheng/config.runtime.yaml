@@ -1,0 +1,28 @@
+database_url: "mysql+pymysql://root:gAAAAABp6xRN6RsGmZ-hH4_wX2fGTjnGkMa9l25Ee7XY7x80BbBgBQE4GihTQL_7qpV876IQ5be1SibEjlrK6O_aRt5lV75kiA==@127.0.0.1:3307/bisheng?charset=utf8mb4"
+
+redis_url: "redis://127.0.0.1:6379/1"
+celery_redis_url: "redis://127.0.0.1:6379/2"
+
+object_storage:
+  type: minio
+  minio:
+    schema: false
+    cert_check: false
+    endpoint: 127.0.0.1:9100
+    sharepoint: 127.0.0.1:9100
+    access_key: minioadmin
+    secret_key: minioadmin
+
+vector_stores:
+  milvus:
+    connection_args:
+      host: 127.0.0.1
+      port: "19530"
+      user: ""
+      password: ""
+      secure: false
+    is_partition: true
+    partition_suffix: "1"
+  elasticsearch:
+    url: http://127.0.0.1:9200
+    ssl_verify: {}

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="31" failures="0" errors="0" time="17.324">
+  <testsuite name="processLaTeX" errors="0" failures="0" skipped="0" timestamp="2026-04-29T03:20:06" time="2.068" tests="31">
+    <testcase classname="processLaTeX returns the same string if no LaTeX patterns are found" name="processLaTeX returns the same string if no LaTeX patterns are found" time="0.003">
+    </testcase>
+    <testcase classname="processLaTeX converts inline LaTeX expressions correctly" name="processLaTeX converts inline LaTeX expressions correctly" time="0">
+    </testcase>
+    <testcase classname="processLaTeX converts block LaTeX expressions correctly" name="processLaTeX converts block LaTeX expressions correctly" time="0">
+    </testcase>
+    <testcase classname="processLaTeX converts mixed LaTeX expressions correctly" name="processLaTeX converts mixed LaTeX expressions correctly" time="0.001">
+    </testcase>
+    <testcase classname="processLaTeX escapes dollar signs followed by a digit or space and digit" name="processLaTeX escapes dollar signs followed by a digit or space and digit" time="0">
+    </testcase>
+    <testcase classname="processLaTeX handles strings with no content" name="processLaTeX handles strings with no content" time="0">
+    </testcase>
+    <testcase classname="processLaTeX does not alter already valid inline Markdown LaTeX" name="processLaTeX does not alter already valid inline Markdown LaTeX" time="0.001">
+    </testcase>
+    <testcase classname="processLaTeX does not alter already valid block Markdown LaTeX" name="processLaTeX does not alter already valid block Markdown LaTeX" time="0">
+    </testcase>
+    <testcase classname="processLaTeX correctly processes a mix of valid Markdown LaTeX and LaTeX patterns" name="processLaTeX correctly processes a mix of valid Markdown LaTeX and LaTeX patterns" time="0">
+    </testcase>
+    <testcase classname="processLaTeX correctly handles strings with LaTeX and non-LaTeX dollar signs" name="processLaTeX correctly handles strings with LaTeX and non-LaTeX dollar signs" time="0">
+    </testcase>
+    <testcase classname="processLaTeX ignores non-LaTeX content enclosed in dollar signs" name="processLaTeX ignores non-LaTeX content enclosed in dollar signs" time="0">
+    </testcase>
+    <testcase classname="processLaTeX correctly processes complex block LaTeX with line breaks" name="processLaTeX correctly processes complex block LaTeX with line breaks" time="0.001">
+    </testcase>
+    <testcase classname="processLaTeX processLaTeX with code block exception ignores dollar signs inside inline code" name="processLaTeX processLaTeX with code block exception ignores dollar signs inside inline code" time="0">
+    </testcase>
+    <testcase classname="processLaTeX processLaTeX with code block exception ignores dollar signs inside multi-line code blocks" name="processLaTeX processLaTeX with code block exception ignores dollar signs inside multi-line code blocks" time="0">
+    </testcase>
+    <testcase classname="processLaTeX processLaTeX with code block exception processes LaTeX outside of code blocks" name="processLaTeX processLaTeX with code block exception processes LaTeX outside of code blocks" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX returns the same string if no LaTeX patterns are found" name="preprocessLaTeX returns the same string if no LaTeX patterns are found" time="0.001">
+    </testcase>
+    <testcase classname="preprocessLaTeX escapes dollar signs followed by digits" name="preprocessLaTeX escapes dollar signs followed by digits" time="0.001">
+    </testcase>
+    <testcase classname="preprocessLaTeX does not escape dollar signs not followed by digits" name="preprocessLaTeX does not escape dollar signs not followed by digits" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX preserves existing LaTeX expressions" name="preprocessLaTeX preserves existing LaTeX expressions" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX handles mixed LaTeX and currency" name="preprocessLaTeX handles mixed LaTeX and currency" time="0.001">
+    </testcase>
+    <testcase classname="preprocessLaTeX converts LaTeX delimiters" name="preprocessLaTeX converts LaTeX delimiters" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX escapes mhchem commands" name="preprocessLaTeX escapes mhchem commands" time="0.001">
+    </testcase>
+    <testcase classname="preprocessLaTeX handles complex mixed content" name="preprocessLaTeX handles complex mixed content" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX handles empty string" name="preprocessLaTeX handles empty string" time="0.001">
+    </testcase>
+    <testcase classname="preprocessLaTeX preserves code blocks" name="preprocessLaTeX preserves code blocks" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX handles multiple currency values in a sentence" name="preprocessLaTeX handles multiple currency values in a sentence" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX preserves LaTeX expressions with numbers" name="preprocessLaTeX preserves LaTeX expressions with numbers" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX preserves inline LaTeX expressions that start with numbers" name="preprocessLaTeX preserves inline LaTeX expressions that start with numbers" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX still escapes plain currency values before inline math" name="preprocessLaTeX still escapes plain currency values before inline math" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX handles currency values with commas" name="preprocessLaTeX handles currency values with commas" time="0">
+    </testcase>
+    <testcase classname="preprocessLaTeX preserves LaTeX expressions with special characters" name="preprocessLaTeX preserves LaTeX expressions with special characters" time="0">
+    </testcase>
+  </testsuite>
+</testsuites>

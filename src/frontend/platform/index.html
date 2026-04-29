@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="<%- baseUrl %>/assets/bisheng/favicon.ico" />
+    <script src="/assets/bisheng/config.js?v=<%= Date.now() %>"></script>
+    <%- aceScriptSrc %>
+    <title>loading...</title>
+    <!-- window.APP_CONFIG.baseUrl -->
+    <!-- style -->
+    <script>
+        document.title = window.BRAND_CONFIG.brandName.en
+            document.title = window.BRAND_CONFIG.brandName.en
+
+        const faviconLink = document.querySelector('link[rel="icon"]');
+        const faviconPath = window.BRAND_CONFIG?.logos?.favicon;
+        if (faviconLink && faviconPath) {
+        faviconLink.href = "<%- baseUrl %>" + faviconPath;
+        }
+
+        const watermarkText = window.BRAND_CONFIG?.text?.watermark || "RXD";
+        document.documentElement.style.setProperty("--brand-watermark-text", `"${watermarkText}"`);
+
+        
+        fetch('<%- baseUrl %>/api/v1/web/config').then(function (res) {
+            return res.json()
+        }).then(function (res) {
+            console.log('res :>> ', res.data);
+            var styleStr = res.data ? res.data.value : ''
+            var style = styleStr ? JSON.parse(styleStr) : {
+                comp: {},
+                bg: ''
+            }
+            window.ThemeStyle = style
+            Object.keys(style.comp).forEach(key => {
+                var hsl = style.comp[key]
+                var hslStr = `${hsl.h} ${hsl.s * 100}% ${hsl.l * 100}%`
+                document.documentElement.style.setProperty(key, hslStr);
+            });
+        })
+        // 兼容历史
+        const ln = localStorage.getItem('i18nextLng')
+        if (ln === 'zh') {
+            localStorage.setItem('i18nextLng', 'zh-Hans')
+        } else if (ln === 'en') {
+            localStorage.setItem('i18nextLng', 'en-US')
+        }
+    </script>
+</head>
+
+<body id='body' style="width: 100%; height:100%">
+    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <div style="width: 100vw; height:100vh" id='root'></div>
+    <script type="module" src="/src/index.tsx"></script>
+</body>
+<script>
+    // 触摸板禁止手指缩放
+    document.addEventListener('wheel', function (event) {
+        if (event.ctrlKey) {
+            event.preventDefault()
+        }
+    }, {
+        passive: false
+    })
+</script>
+
+</html>
