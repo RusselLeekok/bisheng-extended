@@ -5,7 +5,7 @@ import time
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable, Optional, Union, List, Type, Tuple
+from typing import Any, Callable, Optional, Union, List, Type, Tuple
 from urllib.parse import unquote
 from uuid import uuid4
 
@@ -13,7 +13,7 @@ import aiofiles
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from langchain_core.documents import Document
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 from loguru import logger
 from sse_starlette import EventSourceResponse
 
@@ -62,6 +62,28 @@ promptSearch = '用户的问题是：%s \
 
 visual_model_file_types = ['png', 'jpg', 'jpeg', 'webp', 'gif']
 _token_counter_fallback_warned = False
+
+KNOWLEDGE_QUERY_REWRITE_PROMPT = """你是一个 RAG 检索问题重写助手。
+
+任务：
+根据用户当前问题和历史对话，将当前问题重写为一个适合知识库检索的独立问题。
+
+要求：
+1. 只重写问题，不要回答问题。
+2. 保留用户的核心意图。
+3. 补全历史对话中的必要上下文，例如指代词、主题、实体名称。
+4. 去掉无关寒暄、口语化表达。
+5. 不要编造历史中没有的信息。
+6. 如果当前问题本身已经清晰，则尽量保持原意，只做轻微规范化。
+7. 输出一句中文检索问题，不要输出解释。
+
+历史对话：
+{history}
+
+用户当前问题：
+{question}
+
+重写后的检索问题："""
 
 
 @lru_cache(maxsize=1)
@@ -163,6 +185,114 @@ def _fit_history_messages(
             selected = [truncated, *selected]
         break
     return selected
+
+
+def _format_rewrite_history(history_messages: list[BaseMessage]) -> str:
+    formatted = []
+    for message in history_messages:
+        role = '用户' if isinstance(message, HumanMessage) else '助手'
+        formatted.append(f'{role}：{_message_text(message)}')
+    return '\n'.join(formatted)
+
+
+def _render_knowledge_query_rewrite_prompt(history: str, question: str) -> str:
+    return KNOWLEDGE_QUERY_REWRITE_PROMPT.format(history=history, question=question)
+
+
+def _fit_rewrite_history_for_budget(
+        llm: BishengLLM,
+        history_messages: list[BaseMessage],
+        question: str,
+        max_input_tokens: int) -> list[BaseMessage] | None:
+    if max_input_tokens <= 0:
+        return history_messages
+
+    base_prompt = _render_knowledge_query_rewrite_prompt('', question)
+    if _count_text_message_tokens(llm, [HumanMessage(content=base_prompt)]) > max_input_tokens:
+        return None
+
+    selected: list[BaseMessage] = []
+    for message in reversed(history_messages):
+        candidate = [message, *selected]
+        candidate_prompt = _render_knowledge_query_rewrite_prompt(
+            _format_rewrite_history(candidate),
+            question,
+        )
+        if _count_text_message_tokens(llm, [HumanMessage(content=candidate_prompt)]) <= max_input_tokens:
+            selected = candidate
+            continue
+
+        text = _message_text(message)
+        low = 0
+        high = len(text)
+        best = ''
+        while low <= high:
+            mid = (low + high) // 2
+            truncated_text = text[-mid:] if mid else ''
+            truncated_message = _clone_message_with_text(message, truncated_text)
+            truncated_prompt = _render_knowledge_query_rewrite_prompt(
+                _format_rewrite_history([truncated_message, *selected]),
+                question,
+            )
+            if _count_text_message_tokens(llm, [HumanMessage(content=truncated_prompt)]) <= max_input_tokens:
+                best = truncated_text
+                low = mid + 1
+            else:
+                high = mid - 1
+        if best:
+            selected = [_clone_message_with_text(message, best), *selected]
+        break
+    return selected
+
+
+def _normalize_rewritten_query(content: Any) -> str:
+    text = _message_text(AIMessage(content=content)) if not isinstance(content, str) else content
+    text = text.strip()
+    if not text:
+        return ''
+    if '</think>' in text:
+        text = text.split('</think>')[-1].strip()
+    for prefix in ['重写后的检索问题：', '重写后的检索问题:', '检索问题：', '检索问题:']:
+        if text.startswith(prefix):
+            text = text[len(prefix):].strip()
+    return text.splitlines()[0].strip(' "\'')
+
+
+async def _rewrite_knowledge_query(
+        llm: BishengLLM,
+        conversation_id: str,
+        question: str,
+        max_input_tokens: int) -> str:
+    try:
+        history_messages = await WorkStationService.get_chat_history(conversation_id, 8)
+        if history_messages and isinstance(history_messages[-1], HumanMessage) \
+                and _message_text(history_messages[-1]).strip() == (question or '').strip():
+            history_messages = history_messages[:-1]
+
+        fitted_history = _fit_rewrite_history_for_budget(
+            llm=llm,
+            history_messages=history_messages,
+            question=question,
+            max_input_tokens=max_input_tokens,
+        )
+        if fitted_history is None:
+            logger.warning(
+                'knowledge_query_rewrite_skipped reason=base_prompt_exceeds_max_input_tokens max_input_tokens={} question_chars={}',
+                max_input_tokens,
+                len(question or ''),
+            )
+            return question
+
+        rewrite_prompt = _render_knowledge_query_rewrite_prompt(
+            _format_rewrite_history(fitted_history),
+            question,
+        )
+        rewritten = await llm.ainvoke([HumanMessage(content=rewrite_prompt)])
+        rewritten_query = _normalize_rewritten_query(getattr(rewritten, 'content', rewritten))
+        return rewritten_query or question
+    except Exception as exc:
+        logger.warning('knowledge_query_rewrite_failed error={} fallback=original_question', exc)
+        return question
 
 
 def _fit_context_prompt(
@@ -679,6 +809,7 @@ async def chat_completions(
             if wsConfig.systemPrompt:
                 system_content = wsConfig.systemPrompt.format(cur_date=datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
+            max_input_tokens = bisheng_settings.get_max_input_tokens()
             context_text = ''
             render_prompt = lambda context: data.text
             # Prepare prompt based on different modes (search, knowledge base, files)
@@ -705,7 +836,18 @@ async def chat_completions(
             elif data.use_knowledge_base and (data.use_knowledge_base.personal_knowledge_enabled or len(
                     data.use_knowledge_base.organization_knowledge_ids) > 0):
                 knowledge_max_content = bisheng_settings.get_knowledge().retrieval.max_content
-                chunks, source_document = await WorkStationService.queryChunksFromDB(data.text,
+                retrieval_question = await _rewrite_knowledge_query(
+                    llm=bishengllm,
+                    conversation_id=conversationId,
+                    question=data.text,
+                    max_input_tokens=max_input_tokens,
+                )
+                # logger.info(
+                #     'knowledge_query_rewrite_result original_question={} rewritten_question={}',
+                #     data.text,
+                #     retrieval_question,
+                # )
+                chunks, source_document = await WorkStationService.queryChunksFromDB(retrieval_question,
                                                                                      use_knowledge_param=data.use_knowledge_base,
                                                                                      max_token=knowledge_max_content,
                                                                                      login_user=login_user)
@@ -779,7 +921,6 @@ async def chat_completions(
                     file_content=context,
                     question=data.text)
 
-            max_input_tokens = bisheng_settings.get_max_input_tokens()
             prompt, final_context_text = _fit_context_prompt(
                 llm=bishengllm,
                 system_content=system_content,
