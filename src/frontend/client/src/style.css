@@ -2020,27 +2020,42 @@ button.scroll-convo {
   }
 }
 
-.submitting .result-thinking:empty:last-child:after {
-  -webkit-font-smoothing: subpixel-antialiased;
+.submitting .result-thinking:empty:last-child {
+  align-items: center;
   -webkit-animation: pulseSize 1.25s ease-in-out infinite;
   animation: pulseSize 1.25s ease-in-out infinite;
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
+  color: var(--text-primary);
+  display: inline-flex;
+  font-size: 14px;
+  gap: 8px;
+  line-height: 20px;
+  position: absolute;
+  top: -15px;
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+  -webkit-transform-origin: center;
+  transform-origin: center;
+  white-space: nowrap;
+  will-change: transform;
+}
+
+.submitting .result-thinking:empty:last-child:before {
+  content: '正在思考';
+}
+
+.submitting .result-thinking:empty:last-child:after {
+  -webkit-font-smoothing: subpixel-antialiased;
   background-color: #0d0d0d;
   background-color: var(--text-primary);
   border-radius: 50%;
   box-sizing: border-box;
   content: ' ';
   display: block;
+  flex: 0 0 auto;
   height: 12px;
-  position: absolute;
-  top: -11px;
-  -webkit-transform: translateZ(0);
-  transform: translateZ(0);
-  -webkit-transform-origin: center;
-  transform-origin: center;
   width: 12px;
-  will-change: transform;
 }
 
 .shadow-stroke {
