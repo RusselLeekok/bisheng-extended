@@ -1,3 +1,5 @@
+import hashlib
+import math
 from typing import Any, Type, List, Optional
 
 from langchain.chains.combine_documents import create_stuff_documents_chain
@@ -48,6 +50,9 @@ class KnowledgeRetrieverTool(BaseTool):
     rrf_top_k: int = Field(default=0, description='Keep top k documents after RRF before rerank. 0 means no limit.')
     merge_contiguous_chunks: bool = Field(default=True, description='Deduplicate overlapping content in contiguous chunks.')
     merge_min_overlap_chars: int = Field(default=20, description='Minimum overlap chars required to deduplicate chunks.')
+    mmr_embedding: Optional[Any] = Field(default=None, description='Embedding model used for global MMR.')
+    mmr_top_k: int = Field(default=10, description='Keep top k documents after global MMR.')
+    mmr_lambda: float = Field(default=0.8, description='MMR lambda. 1.0 means relevance only, 0.0 means diversity only.')
 
     def _run(self, query: str, **kwargs: Any) -> List[Document]:
         milvus_docs, es_docs = [], []
@@ -91,6 +96,97 @@ class KnowledgeRetrieverTool(BaseTool):
         finally_docs, _ = self._post_process_documents(finally_docs)
         return finally_docs
 
+    async def aretrieve_queries_with_debug(self, queries: List[str], original_query: str) -> tuple[List[Document], dict]:
+        normalized_queries = self._normalize_queries(queries, original_query)
+        debug_info = {
+            "original_query": original_query[:200],
+            "queries": normalized_queries,
+            "queries_count": len(normalized_queries),
+            "per_query": [],
+            "rerank_enabled": False,
+            "mmr_enabled": False,
+            "mmr_skipped_reason": "",
+            "mmr_lambda": self.mmr_lambda,
+            "mmr_top_k": self.mmr_top_k,
+            "merge_pre_dedup_docs": 0,
+            "merge_post_dedup_docs": 0,
+            "merge_duplicate_docs": 0,
+        }
+
+        all_docs: List[Document] = []
+        for query in normalized_queries:
+            milvus_docs, es_docs = [], []
+            if self.vector_retriever:
+                milvus_docs = await self.vector_retriever.ainvoke(query)
+            if self.elastic_retriever:
+                es_docs = await self.elastic_retriever.ainvoke(query)
+
+            rrf_docs, rrf_debug = self._rrf_rerank(milvus_docs, es_docs, query)
+            rrf_truncated = self.rrf_top_k > 0 and rrf_debug["rrf_docs"] == self.rrf_top_k \
+                and (len(milvus_docs) + len(es_docs)) > self.rrf_top_k
+            logger.info(
+                "knowledge_multi_query_retrieval query={} milvus_docs={} es_docs={} rrf_docs={} rrf_top_k={} rrf_truncated={}",
+                query[:200],
+                len(milvus_docs),
+                len(es_docs),
+                len(rrf_docs),
+                self.rrf_top_k,
+                rrf_truncated,
+            )
+            debug_info["per_query"].append({
+                "query": query,
+                "milvus_docs": rrf_debug["milvus_docs"],
+                "es_docs": rrf_debug["es_docs"],
+                "rrf_docs": rrf_debug["rrf_docs"],
+                "rrf_top_k": self.rrf_top_k,
+                "rrf_truncated": rrf_truncated,
+            })
+            all_docs.extend(self._tag_retrieval_query(doc, query) for doc in rrf_docs)
+
+        debug_info["merge_pre_dedup_docs"] = len(all_docs)
+        finally_docs, merge_debug = self._deduplicate_retrieval_documents(all_docs)
+        debug_info.update(merge_debug)
+        logger.info(
+            "knowledge_multi_query_merge pre_dedup_docs={} post_dedup_docs={} duplicate_docs={}",
+            debug_info["merge_pre_dedup_docs"],
+            debug_info["merge_post_dedup_docs"],
+            debug_info["merge_duplicate_docs"],
+        )
+        self._log_debug_documents("knowledge_multi_query_merged_doc", finally_docs)
+
+        if len(normalized_queries) >= 2:
+            finally_docs, mmr_debug = await self._apply_mmr(finally_docs, original_query)
+            debug_info.update(mmr_debug)
+        else:
+            debug_info["mmr_skipped_reason"] = "queries_count < 2"
+            logger.info(
+                "knowledge_mmr_status enabled=False reason={} queries_count={}",
+                debug_info["mmr_skipped_reason"],
+                len(normalized_queries),
+            )
+
+        debug_info["pre_dedup_docs"] = len(finally_docs)
+        pre_truncate_chars = sum(len(doc.page_content) for doc in finally_docs)
+        finally_docs, dedup_groups = self._post_process_documents(finally_docs)
+        post_truncate_chars = sum(len(doc.page_content) for doc in finally_docs)
+        debug_info["post_dedup_docs"] = len(finally_docs)
+        debug_info["dedup_groups"] = dedup_groups
+        debug_info["dedup_removed_chars"] = sum(group["dedup_removed_chars"] for group in dedup_groups)
+        debug_info["final_docs"] = len(finally_docs)
+        debug_info["max_content"] = self.max_content
+        debug_info["content_truncate_enabled"] = self.enable_content_truncate
+        debug_info["content_truncated"] = self.enable_content_truncate and post_truncate_chars < pre_truncate_chars
+        logger.info(
+            "knowledge_final_context pre_dedup_docs={} post_dedup_docs={} final_docs={} max_content={} content_truncated={}",
+            debug_info["pre_dedup_docs"],
+            debug_info["post_dedup_docs"],
+            debug_info["final_docs"],
+            self.max_content,
+            debug_info["content_truncated"],
+        )
+        self._log_debug_documents("knowledge_final_doc", finally_docs)
+        return finally_docs, debug_info
+
     def _rrf_rerank(self, milvus_docs: List[Document], es_docs: List[Document], query: str) -> tuple[List[Document], dict]:
         if not milvus_docs and not es_docs:
             return [], {
@@ -109,6 +205,167 @@ class KnowledgeRetrieverTool(BaseTool):
             "es_docs": len(es_docs),
             "rrf_docs": len(finally_docs),
         }
+
+    @staticmethod
+    def _normalize_queries(queries: List[str], original_query: str) -> List[str]:
+        ret = []
+        seen = set()
+        for query in queries or []:
+            if not isinstance(query, str):
+                continue
+            query = query.strip()
+            if not query or query in seen:
+                continue
+            seen.add(query)
+            ret.append(query)
+        return ret[:5] or [original_query]
+
+    @staticmethod
+    def _tag_retrieval_query(doc: Document, query: str) -> Document:
+        metadata = doc.metadata.copy()
+        retrieval_queries = metadata.get("retrieval_queries")
+        if not isinstance(retrieval_queries, list):
+            retrieval_queries = []
+        if query not in retrieval_queries:
+            retrieval_queries.append(query)
+        metadata["retrieval_query"] = query
+        metadata["retrieval_queries"] = retrieval_queries
+        return Document(page_content=doc.page_content, metadata=metadata)
+
+    @staticmethod
+    def _document_dedup_key(doc: Document) -> tuple[Any, ...]:
+        document_id = doc.metadata.get("document_id") or doc.metadata.get("file_id")
+        chunk_index = doc.metadata.get("chunk_index")
+        if document_id is not None and chunk_index is not None:
+            return "chunk", str(document_id), str(chunk_index)
+        document_name = doc.metadata.get("document_name") or doc.metadata.get("source") or ""
+        content_hash = hashlib.sha256(doc.page_content.encode("utf-8", errors="ignore")).hexdigest()
+        return "content", str(document_name), content_hash
+
+    def _deduplicate_retrieval_documents(self, docs: List[Document]) -> tuple[List[Document], dict]:
+        deduped: List[Document] = []
+        key_to_index: dict[tuple[Any, ...], int] = {}
+        duplicate_docs = 0
+        for doc in docs:
+            key = self._document_dedup_key(doc)
+            if key not in key_to_index:
+                key_to_index[key] = len(deduped)
+                deduped.append(doc)
+                continue
+            duplicate_docs += 1
+            existing = deduped[key_to_index[key]]
+            existing_queries = existing.metadata.get("retrieval_queries")
+            if not isinstance(existing_queries, list):
+                existing_queries = []
+            for query in doc.metadata.get("retrieval_queries", []):
+                if query not in existing_queries:
+                    existing_queries.append(query)
+            metadata = existing.metadata.copy()
+            metadata["retrieval_queries"] = existing_queries
+            deduped[key_to_index[key]] = Document(page_content=existing.page_content, metadata=metadata)
+        return deduped, {
+            "merge_post_dedup_docs": len(deduped),
+            "merge_duplicate_docs": duplicate_docs,
+        }
+
+    async def _apply_mmr(self, docs: List[Document], query: str) -> tuple[List[Document], dict]:
+        debug_info = {
+            "mmr_enabled": False,
+            "mmr_skipped_reason": "",
+            "mmr_candidate_docs": len(docs),
+            "mmr_selected_docs": len(docs),
+        }
+        if not docs:
+            debug_info["mmr_skipped_reason"] = "empty docs"
+            logger.info("knowledge_mmr_status enabled=False reason=empty_docs")
+            return docs, debug_info
+        if not self.mmr_embedding:
+            debug_info["mmr_skipped_reason"] = "missing embedding"
+            logger.warning("knowledge_mmr_status enabled=False reason=missing_embedding fallback=rrf_order")
+            return docs, debug_info
+
+        try:
+            query_embedding = await self.mmr_embedding.aembed_query(query)
+            doc_embeddings = await self.mmr_embedding.aembed_documents([doc.page_content for doc in docs])
+            selected_indexes = self._maximal_marginal_relevance(
+                query_embedding=query_embedding,
+                doc_embeddings=doc_embeddings,
+                top_k=self.mmr_top_k,
+                lambda_mult=self.mmr_lambda,
+            )
+            selected_docs = [docs[index] for index in selected_indexes]
+            debug_info["mmr_enabled"] = True
+            debug_info["mmr_selected_docs"] = len(selected_docs)
+            logger.info(
+                "knowledge_mmr_status enabled=True candidates={} selected={} lambda={} top_k={}",
+                len(docs),
+                len(selected_docs),
+                self.mmr_lambda,
+                self.mmr_top_k,
+            )
+            self._log_debug_documents("knowledge_mmr_selected_doc", selected_docs)
+            return selected_docs, debug_info
+        except Exception as exc:
+            debug_info["mmr_skipped_reason"] = str(exc)
+            logger.warning("knowledge_mmr_failed error={} fallback=rrf_order", exc)
+            return docs, debug_info
+
+    @classmethod
+    def _maximal_marginal_relevance(
+            cls,
+            query_embedding: List[float],
+            doc_embeddings: List[List[float]],
+            top_k: int,
+            lambda_mult: float) -> List[int]:
+        if top_k <= 0 or not doc_embeddings:
+            return []
+        selected: List[int] = []
+        candidate_indexes = list(range(len(doc_embeddings)))
+        query_similarities = [
+            cls._cosine_similarity(query_embedding, doc_embedding)
+            for doc_embedding in doc_embeddings
+        ]
+        while candidate_indexes and len(selected) < top_k:
+            best_index = candidate_indexes[0]
+            best_score = -math.inf
+            for index in candidate_indexes:
+                max_selected_similarity = 0.0
+                if selected:
+                    max_selected_similarity = max(
+                        cls._cosine_similarity(doc_embeddings[index], doc_embeddings[selected_index])
+                        for selected_index in selected
+                    )
+                score = lambda_mult * query_similarities[index] - (1 - lambda_mult) * max_selected_similarity
+                if score > best_score:
+                    best_score = score
+                    best_index = index
+            selected.append(best_index)
+            candidate_indexes.remove(best_index)
+        return selected
+
+    @staticmethod
+    def _cosine_similarity(left: List[float], right: List[float]) -> float:
+        if not left or not right or len(left) != len(right):
+            return 0.0
+        dot = sum(a * b for a, b in zip(left, right))
+        left_norm = math.sqrt(sum(a * a for a in left))
+        right_norm = math.sqrt(sum(b * b for b in right))
+        if left_norm == 0 or right_norm == 0:
+            return 0.0
+        return dot / (left_norm * right_norm)
+
+    @staticmethod
+    def _log_debug_documents(prefix: str, docs: List[Document]) -> None:
+        for index, doc in enumerate(docs):
+            logger.debug(
+                "{} index={} document_id={} document_name={} chunk_index={} retrieval_queries={}",
+                prefix,
+                index,
+                doc.metadata.get("document_id") or doc.metadata.get("file_id"),
+                doc.metadata.get("document_name") or doc.metadata.get("source"),
+                doc.metadata.get("chunk_index"),
+                doc.metadata.get("retrieval_queries"),
+            )
 
     def _post_process_documents(self, finally_docs: List[Document]) -> tuple[List[Document], List[dict]]:
         dedup_groups = []

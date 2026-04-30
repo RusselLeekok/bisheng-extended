@@ -68,6 +68,37 @@ BACKEND_ROOT = Path(__file__).resolve().parents[3]
 QWEN_DEFAULT_TOKENIZER = 'Qwen/Qwen3.5-27B'
 QWEN_A3B_TOKENIZER_PATH = BACKEND_ROOT / 'models' / 'Qwen3-30B-A3B-tokenizer'
 
+KNOWLEDGE_QUERY_PLAN_PROMPT = """你是一个 RAG 查询规划助手。
+
+你的任务：
+根据用户问题和历史对话，判断需要生成几个检索问题，并输出适合知识库检索的查询列表。
+
+要求：
+1. 不回答用户问题。
+2. 只生成检索问题。
+3. 检索问题数量由你自己决定，最少 1 个，最多 5 个。
+4. 如果问题简单，只生成 1 个。
+5. 如果问题复杂、多条件、多实体、多步骤，则拆成多个检索问题。
+6. 每个检索问题必须独立、清晰、适合向量检索。
+7. 不要编造用户没有提到的实体。
+8. 输出严格 JSON，不要输出解释说明。
+
+输出格式：
+{{
+  "need_multi_search": true,
+  "queries": [
+    "检索问题1",
+    "检索问题2"
+  ]
+}}
+
+历史对话：
+{history}
+
+用户问题：
+{question}
+"""
+
 KNOWLEDGE_QUERY_REWRITE_PROMPT = """你是一个 RAG 检索问题重写助手。
 
 任务：
@@ -297,6 +328,10 @@ def _render_knowledge_query_rewrite_prompt(history: str, question: str) -> str:
     return KNOWLEDGE_QUERY_REWRITE_PROMPT.format(history=history, question=question)
 
 
+def _render_knowledge_query_plan_prompt(history: str, question: str) -> str:
+    return KNOWLEDGE_QUERY_PLAN_PROMPT.format(history=history, question=question)
+
+
 def _fit_rewrite_history_for_budget(
         llm: BishengLLM,
         history_messages: list[BaseMessage],
@@ -329,6 +364,52 @@ def _fit_rewrite_history_for_budget(
             truncated_text = text[-mid:] if mid else ''
             truncated_message = _clone_message_with_text(message, truncated_text)
             truncated_prompt = _render_knowledge_query_rewrite_prompt(
+                _format_rewrite_history([truncated_message, *selected]),
+                question,
+            )
+            if _count_text_message_tokens(llm, [HumanMessage(content=truncated_prompt)]) <= max_input_tokens:
+                best = truncated_text
+                low = mid + 1
+            else:
+                high = mid - 1
+        if best:
+            selected = [_clone_message_with_text(message, best), *selected]
+        break
+    return selected
+
+
+def _fit_query_plan_history_for_budget(
+        llm: BishengLLM,
+        history_messages: list[BaseMessage],
+        question: str,
+        max_input_tokens: int) -> list[BaseMessage] | None:
+    if max_input_tokens <= 0:
+        return history_messages
+
+    base_prompt = _render_knowledge_query_plan_prompt('', question)
+    if _count_text_message_tokens(llm, [HumanMessage(content=base_prompt)]) > max_input_tokens:
+        return None
+
+    selected: list[BaseMessage] = []
+    for message in reversed(history_messages):
+        candidate = [message, *selected]
+        candidate_prompt = _render_knowledge_query_plan_prompt(
+            _format_rewrite_history(candidate),
+            question,
+        )
+        if _count_text_message_tokens(llm, [HumanMessage(content=candidate_prompt)]) <= max_input_tokens:
+            selected = candidate
+            continue
+
+        text = _message_text(message)
+        low = 0
+        high = len(text)
+        best = ''
+        while low <= high:
+            mid = (low + high) // 2
+            truncated_text = text[-mid:] if mid else ''
+            truncated_message = _clone_message_with_text(message, truncated_text)
+            truncated_prompt = _render_knowledge_query_plan_prompt(
                 _format_rewrite_history([truncated_message, *selected]),
                 question,
             )
@@ -480,6 +561,113 @@ async def _rewrite_knowledge_query(
     except Exception as exc:
         logger.warning('knowledge_query_rewrite_failed error={} fallback=original_question', exc)
         return question
+
+
+def _extract_json_object_text(text: str) -> str:
+    text = (text or '').strip()
+    if not text:
+        return ''
+    if '</think>' in text:
+        text = text.split('</think>')[-1].strip()
+    if text.startswith('```'):
+        lines = text.splitlines()
+        if lines and lines[0].startswith('```'):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith('```'):
+            lines = lines[:-1]
+        text = '\n'.join(lines).strip()
+    start = text.find('{')
+    end = text.rfind('}')
+    if start == -1 or end == -1 or end < start:
+        return text
+    return text[start:end + 1]
+
+
+def _parse_knowledge_query_plan(content: Any, question: str) -> tuple[list[str], bool]:
+    text = _message_text(AIMessage(content=content)) if not isinstance(content, str) else content
+    try:
+        data = json.loads(_extract_json_object_text(text))
+    except Exception:
+        return [question], True
+    queries = data.get('queries') if isinstance(data, dict) else None
+    if not isinstance(queries, list):
+        return [question], True
+    ret = []
+    seen = set()
+    for query in queries:
+        if not isinstance(query, str):
+            continue
+        query = query.strip()
+        if not query or query in seen:
+            continue
+        seen.add(query)
+        ret.append(query)
+        if len(ret) >= 5:
+            break
+    if not ret:
+        return [question], True
+    return ret, False
+
+
+async def _plan_knowledge_queries(
+        llm: BishengLLM,
+        conversation_id: str,
+        question: str,
+        max_input_tokens: int,
+        override_parent_message_id: str | None = None,
+        response_message_id: str | None = None) -> list[str]:
+    fallback = False
+    planned_queries = [question]
+    try:
+        if override_parent_message_id:
+            history_messages = await _get_regenerate_chat_history(
+                conversation_id=conversation_id,
+                size=8,
+                override_parent_message_id=override_parent_message_id,
+                response_message_id=response_message_id,
+            )
+        else:
+            history_messages = await WorkStationService.get_chat_history(conversation_id, 8)
+            if history_messages and isinstance(history_messages[-1], HumanMessage) \
+                    and _message_text(history_messages[-1]).strip() == (question or '').strip():
+                history_messages = history_messages[:-1]
+
+        fitted_history = _fit_query_plan_history_for_budget(
+            llm=llm,
+            history_messages=history_messages,
+            question=question,
+            max_input_tokens=max_input_tokens,
+        )
+        if fitted_history is None:
+            logger.warning(
+                'knowledge_query_plan_skipped reason=base_prompt_exceeds_max_input_tokens max_input_tokens={} question_chars={}',
+                max_input_tokens,
+                len(question or ''),
+            )
+            fallback = True
+            planned_queries = [question]
+            return [question]
+
+        plan_prompt = _render_knowledge_query_plan_prompt(
+            _format_rewrite_history(fitted_history),
+            question,
+        )
+        planned = await llm.ainvoke([HumanMessage(content=plan_prompt)])
+        planned_queries, fallback = _parse_knowledge_query_plan(getattr(planned, 'content', planned), question)
+        return planned_queries
+    except Exception as exc:
+        logger.warning('knowledge_query_plan_failed error={} fallback=original_question', exc)
+        fallback = True
+        planned_queries = [question]
+        return [question]
+    finally:
+        logger.info(
+            'knowledge_query_plan_result question={} queries_count={} queries={} fallback={}',
+            (question or '')[:200],
+            len(planned_queries),
+            planned_queries,
+            fallback,
+        )
 
 
 def _fit_context_prompt(
@@ -1028,7 +1216,7 @@ async def chat_completions(
             elif data.use_knowledge_base and (data.use_knowledge_base.personal_knowledge_enabled or len(
                     data.use_knowledge_base.organization_knowledge_ids) > 0):
                 knowledge_max_content = bisheng_settings.get_knowledge().retrieval.max_content
-                retrieval_question = await _rewrite_knowledge_query(
+                retrieval_queries = await _plan_knowledge_queries(
                     llm=bishengllm,
                     conversation_id=conversationId,
                     question=data.text,
@@ -1036,15 +1224,11 @@ async def chat_completions(
                     override_parent_message_id=data.overrideParentMessageId,
                     response_message_id=data.responseMessageId,
                 )
-                # logger.info(
-                #     'knowledge_query_rewrite_result original_question={} rewritten_question={}',
-                #     data.text,
-                #     retrieval_question,
-                # )
-                chunks, source_document = await WorkStationService.queryChunksFromDB(retrieval_question,
+                chunks, source_document = await WorkStationService.queryChunksFromDB(retrieval_queries,
                                                                                      use_knowledge_param=data.use_knowledge_base,
                                                                                      max_token=knowledge_max_content,
-                                                                                     login_user=login_user)
+                                                                                     login_user=login_user,
+                                                                                     original_question=data.text)
                 context_str = '\n'.join(chunks)
                 context_text = context_str
                 if wsConfig.knowledgeBase.prompt:

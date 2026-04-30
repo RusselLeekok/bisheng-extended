@@ -171,9 +171,10 @@ class WorkStationService(BaseService):
         return res, total
 
     @classmethod
-    async def queryChunksFromDB(cls, question: str, use_knowledge_param: UseKnowledgeBaseParam,
+    async def queryChunksFromDB(cls, question: str | list[str], use_knowledge_param: UseKnowledgeBaseParam,
                                 max_token: int,
-                                login_user: UserPayload) -> tuple[list[Any], None] | tuple[list[Any], Any]:
+                                login_user: UserPayload,
+                                original_question: str | None = None) -> tuple[list[Any], None] | tuple[list[Any], Any]:
         """
         Query relevant knowledge blocks from the database
         
@@ -188,6 +189,23 @@ class WorkStationService(BaseService):
                 "[file name]:The file name\n[file content begin]\nContents\n[file content end]\n"
         """
         try:
+            if isinstance(question, list):
+                queries = []
+                seen_queries = set()
+                for one in question:
+                    if not isinstance(one, str):
+                        continue
+                    one = one.strip()
+                    if not one or one in seen_queries:
+                        continue
+                    seen_queries.add(one)
+                    queries.append(one)
+                queries = queries[:5]
+            else:
+                queries = [question] if question else []
+            original_question = original_question or (queries[0] if queries else "")
+            enable_mmr = len(queries) >= 2
+
             knowledge_ids = []
 
             if use_knowledge_param.organization_knowledge_ids:
@@ -209,13 +227,38 @@ class WorkStationService(BaseService):
             all_milvus, all_milvus_filter = [], []
             all_es, all_es_filter = [], []
             multi_milvus_retriever, multi_es_retriever = None, None
+            mmr_embedding = None
+            embedding_model_ids = set()
             for knowledge_id, vectorstore_info in knowledge_vector_list.items():
+                knowledge_info = vectorstore_info.get("knowledge")
+                if enable_mmr and knowledge_info and knowledge_info.model:
+                    embedding_model_ids.add(str(knowledge_info.model))
+                    if mmr_embedding is None:
+                        try:
+                            mmr_embedding = await LLMService.get_bisheng_knowledge_embedding(
+                                login_user.user_id,
+                                int(knowledge_info.model),
+                            )
+                        except Exception as exc:
+                            logger.warning(
+                                "knowledge_mmr_embedding_init_failed knowledge_id={} model_id={} error={} fallback_without_mmr=True",
+                                knowledge_id,
+                                knowledge_info.model,
+                                exc,
+                            )
                 milvus_vectorstore = vectorstore_info.get("milvus")
                 es_vectorstore = vectorstore_info.get("es")
-                all_milvus.append(milvus_vectorstore)
-                all_milvus_filter.append({"k": 25, "param": {"ef": 50}})
-                all_es.append(es_vectorstore)
-                all_es_filter.append({"k": 25})
+                if milvus_vectorstore:
+                    all_milvus.append(milvus_vectorstore)
+                    all_milvus_filter.append({"k": 25, "param": {"ef": 50}})
+                if es_vectorstore:
+                    all_es.append(es_vectorstore)
+                    all_es_filter.append({"k": 25})
+            if len(embedding_model_ids) > 1:
+                logger.warning(
+                    "knowledge_mmr_multiple_embedding_models model_ids={} use_first_available=True",
+                    sorted(embedding_model_ids),
+                )
             if all_milvus:
                 multi_milvus_retriever = MultiRetriever(
                     vectors=all_milvus,
@@ -229,55 +272,29 @@ class WorkStationService(BaseService):
                     finally_k=25
                 )
             workstation_conf = bisheng_settings.get_workstation_conf()
-            rerank_model = None
-            if workstation_conf.rerank_flag and workstation_conf.rerank_model:
-                rerank_model_info = await cls._resolve_rerank_model(workstation_conf.rerank_model)
-                if not rerank_model_info:
-                    logger.warning(
-                        "knowledge_retrieval_rerank_model_not_found rerank_model_ref={} skip_rerank=True",
-                        workstation_conf.rerank_model,
-                    )
-                elif rerank_model_info.model_type != LLMModelType.RERANK.value:
-                    logger.warning(
-                        "knowledge_retrieval_rerank_model_type_invalid rerank_model_ref={} resolved_model_id={} model_type={} skip_rerank=True",
-                        workstation_conf.rerank_model,
-                        rerank_model_info.id,
-                        rerank_model_info.model_type,
-                    )
-                else:
-                    try:
-                        rerank_model = await LLMService.get_bisheng_rerank(
-                            model_id=rerank_model_info.id,
-                            app_id='workstation',
-                            app_name='Workstation Chat',
-                            app_type=ApplicationTypeEnum.DAILY_CHAT,
-                            user_id=login_user.user_id,
-                        )
-                    except Exception:
-                        logger.exception(
-                            "knowledge_retrieval_rerank_init_failed rerank_model_ref={} resolved_model_id={} skip_rerank=True",
-                            workstation_conf.rerank_model,
-                            rerank_model_info.id,
-                        )
-            # logger.info(
-            #     "knowledge_retrieval_rerank_status configured_flag={} configured_model={} enabled={} resolved_model_id={}",
-            #     workstation_conf.rerank_flag,
-            #     workstation_conf.rerank_model,
-            #     bool(rerank_model),
-            #     getattr(getattr(rerank_model, 'model_info', None), 'id', None),
-            # )
+            if workstation_conf.rerank_flag:
+                logger.info(
+                    "knowledge_retrieval_rerank_disabled_for_workstation_multi_query configured_model={}",
+                    workstation_conf.rerank_model,
+                )
             knowledge_retriever_tool = KnowledgeRetrieverTool(
                 vector_retriever=multi_milvus_retriever,
                 elastic_retriever=multi_es_retriever,
                 max_content=max_token,
-                rerank=rerank_model,
+                rerank=None,
                 enable_content_truncate=True,
-                rrf_top_k=15,
+                rrf_top_k=10,
                 rrf_remove_zero_score=True,
-                sort_by_source_and_index=True
+                sort_by_source_and_index=True,
+                mmr_embedding=mmr_embedding,
+                mmr_top_k=12,
+                mmr_lambda=0.8,
             )
 
-            finally_docs = await knowledge_retriever_tool.ainvoke({"query": question})
+            finally_docs, _ = await knowledge_retriever_tool.aretrieve_queries_with_debug(
+                queries=queries,
+                original_query=original_question,
+            )
 
             # Format the retrieval results to the specified template format
             formatted_results = []
