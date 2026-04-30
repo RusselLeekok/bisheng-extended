@@ -229,7 +229,7 @@ class RagUtils(BaseNode):
             rrf_weights=[self._vector_weight, self._keyword_weight],
             rrf_remove_zero_score=True,
             rerank=self._rerank_model,
-            enable_content_truncate=False,
+            enable_content_truncate=True,
             sort_by_source_and_index=True
         )
         finally_docs = knowledge_retriever_tool.invoke(input={"query": question})
