@@ -161,6 +161,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
                     '/filelib': 'knowledge',
                     '/model/management': 'model',
                     '/evaluation': 'evaluation',
+                    '/api-keys': 'api_key',
                 }
                 const menuName = MENU_KEY_MAP[pathName]
                 if (menuName && res.role !== 'admin' && !web_menu.includes(menuName)) {

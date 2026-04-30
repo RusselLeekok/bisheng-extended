@@ -45,6 +45,8 @@ class WebMenuResource(Enum):
 
     CREATE_DASHBOARD = 'create_dashboard'  # Create board permissions
 
+    API_KEY = 'api_key'  # API Key Permissions
+
 
 class AccessType(Enum):
     """Type of the role_access"""

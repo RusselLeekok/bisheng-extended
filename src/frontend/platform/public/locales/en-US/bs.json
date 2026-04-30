@@ -115,6 +115,8 @@
     "models": "Models",
     "system": "System",
     "log": "Logs",
+
+    "apiKey": "API Management",
     "dataset": "Dataset",
     "dashboard": "Dashboard",
     "themeSwitch": "Theme Switch",
