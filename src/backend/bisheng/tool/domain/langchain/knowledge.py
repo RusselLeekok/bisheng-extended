@@ -46,6 +46,8 @@ class KnowledgeRetrieverTool(BaseTool):
     rrf_weights: List[float] = Field(default=None)
     rrf_remove_zero_score: bool = Field(default=False)
     rrf_top_k: int = Field(default=0, description='Keep top k documents after RRF before rerank. 0 means no limit.')
+    merge_contiguous_chunks: bool = Field(default=True, description='Deduplicate overlapping content in contiguous chunks.')
+    merge_min_overlap_chars: int = Field(default=20, description='Minimum overlap chars required to deduplicate chunks.')
 
     def _run(self, query: str, **kwargs: Any) -> List[Document]:
         milvus_docs, es_docs = [], []
@@ -65,7 +67,8 @@ class KnowledgeRetrieverTool(BaseTool):
                     query[:200],
                     len(finally_docs),
                 )
-        return self._post_process_documents(finally_docs)
+        finally_docs, _ = self._post_process_documents(finally_docs)
+        return finally_docs
 
     async def _arun(self, query: str, **kwargs: Any) -> List[Document]:
         milvus_docs, es_docs = [], []
@@ -85,7 +88,8 @@ class KnowledgeRetrieverTool(BaseTool):
                     query[:200],
                     len(finally_docs),
                 )
-        return self._post_process_documents(finally_docs)
+        finally_docs, _ = self._post_process_documents(finally_docs)
+        return finally_docs
 
     def _rrf_rerank(self, milvus_docs: List[Document], es_docs: List[Document], query: str) -> tuple[List[Document], dict]:
         if not milvus_docs and not es_docs:
@@ -106,7 +110,11 @@ class KnowledgeRetrieverTool(BaseTool):
             "rrf_docs": len(finally_docs),
         }
 
-    def _post_process_documents(self, finally_docs: List[Document]) -> List[Document]:
+    def _post_process_documents(self, finally_docs: List[Document]) -> tuple[List[Document], List[dict]]:
+        dedup_groups = []
+        if self.merge_contiguous_chunks:
+            finally_docs, dedup_groups = self._deduplicate_overlapping_contiguous_chunks(finally_docs)
+
         if self.enable_content_truncate:
             finally_docs = self._truncate_documents(finally_docs)
 
@@ -118,7 +126,106 @@ class KnowledgeRetrieverTool(BaseTool):
         if self.sort_by_source_and_index and len(same_file_id) == 1:
             finally_docs = sorted(finally_docs,
                                   key=lambda x: (x.metadata.get('document_name', ""), x.metadata.get('chunk_index', 0)))
-        return finally_docs
+        return finally_docs, dedup_groups
+
+    def _deduplicate_overlapping_contiguous_chunks(self, docs: List[Document]) -> tuple[List[Document], List[dict]]:
+        if len(docs) < 2:
+            return docs, []
+
+        indexed_docs = list(enumerate(docs))
+        grouped_docs: dict[tuple[Any, Any], list[tuple[int, Document]]] = {}
+        for rank, doc in indexed_docs:
+            chunk_index = doc.metadata.get('chunk_index')
+            if chunk_index is None:
+                continue
+            try:
+                int(chunk_index)
+            except (TypeError, ValueError):
+                continue
+            group_key = (doc.metadata.get('document_id'), doc.metadata.get('document_name'))
+            if not group_key[0] or not group_key[1]:
+                continue
+            grouped_docs.setdefault(group_key, []).append((rank, doc))
+
+        output_docs = list(docs)
+        dedup_groups: list[dict] = []
+        for group_key, group_docs in grouped_docs.items():
+            group_docs = sorted(group_docs, key=lambda item: int(item[1].metadata.get('chunk_index')))
+            previous_chunk_index = int(group_docs[0][1].metadata.get('chunk_index'))
+            previous_rank = group_docs[0][0]
+
+            for rank, doc in group_docs[1:]:
+                chunk_index = int(doc.metadata.get('chunk_index'))
+                if chunk_index != previous_chunk_index + 1:
+                    previous_rank = rank
+                    previous_chunk_index = chunk_index
+                    continue
+
+                deduped_doc = self._deduplicate_document_content(output_docs[previous_rank], output_docs[rank])
+                if deduped_doc:
+                    output_docs[rank] = deduped_doc
+                    dedup_groups.append(
+                        self._build_dedup_group_debug(
+                            previous_doc=output_docs[previous_rank],
+                            deduped_doc=deduped_doc,
+                            previous_rank=previous_rank,
+                            current_rank=rank,
+                            group_key=group_key,
+                        )
+                    )
+                previous_rank = rank
+                previous_chunk_index = chunk_index
+
+        return output_docs, dedup_groups
+
+    def _build_dedup_group_debug(self,
+                                 previous_doc: Document,
+                                 deduped_doc: Document,
+                                 previous_rank: int,
+                                 current_rank: int,
+                                 group_key: tuple[Any, Any]) -> dict:
+        return {
+            "document_id": group_key[0],
+            "document_name": group_key[1],
+            "chunk_indices": [
+                int(previous_doc.metadata.get('chunk_index')),
+                int(deduped_doc.metadata.get('chunk_index')),
+            ],
+            "rank": current_rank,
+            "previous_rank": previous_rank,
+            "dedup_removed_chars": deduped_doc.metadata.get("dedup_removed_chars", 0),
+        }
+
+    def _deduplicate_document_content(self, previous_doc: Document, next_doc: Document) -> Optional[Document]:
+        _, previous_body, _ = self._split_paragraph_content(previous_doc.page_content)
+        next_prefix, next_body, next_suffix = self._split_paragraph_content(next_doc.page_content)
+        overlap_size = self._find_overlap_size(previous_body, next_body)
+        if overlap_size < self.merge_min_overlap_chars:
+            return None
+        metadata = next_doc.metadata.copy()
+        metadata["dedup_removed_chars"] = metadata.get("dedup_removed_chars", 0) + overlap_size
+        metadata["dedup_previous_chunk_index"] = previous_doc.metadata.get("chunk_index")
+        return Document(page_content=f"{next_prefix}{next_body[overlap_size:]}{next_suffix}",
+                        metadata=metadata)
+
+    @staticmethod
+    def _split_paragraph_content(content: str) -> tuple[str, str, str]:
+        start_tag = "<paragraph_content>"
+        end_tag = "</paragraph_content>"
+        start_index = content.find(start_tag)
+        end_index = content.rfind(end_tag)
+        if start_index == -1 or end_index == -1 or end_index < start_index:
+            return "", content, ""
+        body_start = start_index + len(start_tag)
+        return content[:body_start], content[body_start:end_index], content[end_index:]
+
+    @staticmethod
+    def _find_overlap_size(previous_text: str, next_text: str) -> int:
+        max_overlap = min(len(previous_text), len(next_text))
+        for overlap_size in range(max_overlap, 0, -1):
+            if previous_text[-overlap_size:] == next_text[:overlap_size]:
+                return overlap_size
+        return 0
 
     def _truncate_documents(self, finally_docs: List[Document]) -> List[Document]:
         if self.max_content <= 0:
@@ -164,7 +271,14 @@ class KnowledgeRetrieverTool(BaseTool):
                 )
         debug_info["post_rerank_docs"] = len(finally_docs)
 
-        finally_docs = self._post_process_documents(finally_docs)
+        debug_info["pre_dedup_docs"] = len(finally_docs)
+        finally_docs, dedup_groups = self._post_process_documents(finally_docs)
+        debug_info["post_dedup_docs"] = len(finally_docs)
+        debug_info["dedup_groups"] = dedup_groups
+        debug_info["dedup_removed_chars"] = sum(
+            group["dedup_removed_chars"]
+            for group in dedup_groups
+        )
         debug_info["final_docs"] = len(finally_docs)
         debug_info["content_truncate_enabled"] = self.enable_content_truncate
         return finally_docs, debug_info

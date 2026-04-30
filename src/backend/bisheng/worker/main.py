@@ -67,3 +67,8 @@ def on_worker_shutdown(*args, **kwargs):
     logger.debug("Celery worker shutting down.")
     global _WORKER_START
     _WORKER_START = False
+    try:
+        from bisheng.core.context.manager import app_context
+        app_context.get_registry().sync_close_all()
+    except Exception as e:
+        logger.warning(f"Failed to close app context during worker shutdown: {e}")

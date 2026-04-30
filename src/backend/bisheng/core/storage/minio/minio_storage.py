@@ -1,5 +1,6 @@
 import json
 import os
+import asyncio
 from abc import ABC
 from datetime import timedelta
 from io import BytesIO
@@ -426,7 +427,17 @@ class MinioStorage(BaseStorage, ABC):
     async def close(self) -> None:
         """Close Minio Client link"""
         await self.minio_client.close_session()
+        self.close_sync()
 
     def close_sync(self) -> None:
         """Sync off Minio Client link"""
-        del self.minio_client_sync
+        try:
+            session = getattr(self.minio_client, "_session", None)
+            if session:
+                try:
+                    asyncio.run(self.minio_client.close_session())
+                except RuntimeError:
+                    logger.warning("Unable to close async Minio session from sync cleanup")
+        finally:
+            if hasattr(self, "minio_client_sync"):
+                del self.minio_client_sync
