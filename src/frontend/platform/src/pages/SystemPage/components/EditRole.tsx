@@ -53,6 +53,8 @@ const enum MenuType {
   FRONTEND = 'frontend',
   BACKEND = 'backend',
   CREATE_DASHBOARD = 'create_dashboard',
+
+  API_KEY = 'api_key',
 }
 
 
@@ -62,6 +64,7 @@ const MENU_LIST = [
   { id: MenuType.KNOWLEDGE, name: 'menu.knowledge', user_name: '-' },
   { id: MenuType.MODEL, name: 'menu.models', user_name: '-' },
   { id: MenuType.EVALUATION, name: 'menu.evaluation', user_name: '-' },
+  { id: MenuType.API_KEY, name: 'menu.apiKey', user_name: '-' },
 ];
 
 const SearchPanne = ({

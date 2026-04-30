@@ -1,15 +1,15 @@
-database_url: "mysql+pymysql://root:gAAAAABp6xRN6RsGmZ-hH4_wX2fGTjnGkMa9l25Ee7XY7x80BbBgBQE4GihTQL_7qpV876IQ5be1SibEjlrK6O_aRt5lV75kiA==@127.0.0.1:3307/bisheng?charset=utf8mb4"
+database_url: "mysql+pymysql://bisheng:gAAAAABp8q5u3kUirHPaVrzEDsattD3X0f_TJcnWzNjY_gqB96in1T4VxvdWBqGA59IsUN4Le3ZMr68Q8hv0IRBf1wgYg9RBKw==@127.0.0.1:3306/bisheng?charset=utf8mb4"
 
-redis_url: "redis://127.0.0.1:6379/1"
-celery_redis_url: "redis://127.0.0.1:6379/2"
+redis_url: "redis://:gAAAAABp8q4yJefqV1EXaYVzzfRM9aNMFs9xpi39MSG-udYRykSSQVsJZauBC7qEwBd2LT1a1znv7Zz5zMK-320MKC95-rQcTA==@127.0.0.1:6379/1"
+celery_redis_url: "redis://:gAAAAABp8q4yJefqV1EXaYVzzfRM9aNMFs9xpi39MSG-udYRykSSQVsJZauBC7qEwBd2LT1a1znv7Zz5zMK-320MKC95-rQcTA==@127.0.0.1:6379/2"
 
 object_storage:
   type: minio
   minio:
     schema: false
     cert_check: false
-    endpoint: 127.0.0.1:9100
-    sharepoint: 127.0.0.1:9100
+    endpoint: 127.0.0.1:9000
+    sharepoint: 127.0.0.1:9000
     access_key: minioadmin
     secret_key: minioadmin
 

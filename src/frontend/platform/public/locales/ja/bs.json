@@ -116,6 +116,9 @@
     "models": "モデ ル",
     "system": "システム",
     "log": "監査ログ",
+
+    "apiKey": "API管理",
+
     "dataset": "データ",
     "dashboard": "看  板",
     "themeSwitch": "テーマ切替",

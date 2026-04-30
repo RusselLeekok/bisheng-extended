@@ -25,7 +25,7 @@ export default function index() {
                 <TabsTrigger value="user" className="roundedrounded-xl">{t('system.userManagement')}</TabsTrigger>
                 {user.role === 'admin' && <TabsTrigger value="userGroup">{t('system.userGroupsM')}</TabsTrigger>}
                 <TabsTrigger value="role">{t('system.roleManagement')}</TabsTrigger>
-                {user.role === 'admin' && <TabsTrigger value="apiKey">API 管理</TabsTrigger>}
+             
                 {user.role === 'admin' && <TabsTrigger value="system">{t('system.systemConfiguration')}</TabsTrigger>}
                 {user.role === 'admin' && <TabsTrigger value="theme">{t('system.themeColor')}</TabsTrigger>}
             </TabsList>
@@ -38,9 +38,9 @@ export default function index() {
             <TabsContent value="role">
                 <Roles></Roles>
             </TabsContent>
-            <TabsContent value="apiKey">
+            {/* <TabsContent value="apiKey">
                 <ApiKeys />
-            </TabsContent>
+            </TabsContent> */}
             <TabsContent value="system">
                 <Config></Config>
             </TabsContent>

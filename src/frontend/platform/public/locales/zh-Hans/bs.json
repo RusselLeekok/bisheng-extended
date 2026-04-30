@@ -119,6 +119,8 @@
     "dataset": "数据集",
     "dashboard": "看  板",
     "themeSwitch": "主题切换",
+    
+    "apiKey": "API 管理",
     "document": "文档",
     "logout": "退出",
     "logoutDescription": "退出登录",

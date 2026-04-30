@@ -18,7 +18,9 @@ import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 import { SelectHover, SelectHoverItem } from "@/components/bs-ui/select/hover";
 import { locationContext } from "@/contexts/locationContext";
 import i18next from "i18next";
-import { Check, ChevronDown, GanttChartIcon, Lock, MoonStar, Sun } from "lucide-react";
+
+import { Check, ChevronDown, GanttChartIcon, KeyRound, Lock, MoonStar, Sun } from 'lucide-react';
+
 import { Suspense, useContext, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
@@ -31,6 +33,7 @@ import { captureAndAlertRequestErrorHoc } from "../controllers/request";
 import { User } from "../types/api/user";
 import HeaderMenu from "./HeaderMenu";
 import { brand } from "@/config/brand";
+
 
 export default function MainLayout() {
     const { dark, setDark } = useContext(darkContext);
@@ -69,6 +72,7 @@ export default function MainLayout() {
     const isMenu = (menu) => {
         return user.web_menu.includes(menu) || user.role === 'admin'
     }
+
 
     return <div className="flex">
         <div className="bg-background-main w-full h-screen">
@@ -195,6 +199,16 @@ export default function MainLayout() {
                                 </NavLink>
                             </>
                         }
+                        {
+                            isMenu('api_key') && <>
+                                <NavLink to='/api-keys' className={`navlink inline-flex rounded-lg w-full px-6 hover:bg-nav-hover h-12 mb-[3.5px]`}>
+                                <KeyRound className="h-6 w-6 my-[12px]" />
+                                <span className="mx-[14px] max-w-[56px] text-[14px] leading-[48px]">{t('menu.apiKey')}</span>
+                                </NavLink>
+                            </>
+                        }
+
+
                     </nav>
                     {!appConfig.noFace && <div className="absolute left-0 bottom-0 w-[180px] p-2">
                         <div className="help flex items-between my-3">
