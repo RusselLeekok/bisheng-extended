@@ -259,13 +259,20 @@ class WorkStationService(BaseService):
                             workstation_conf.rerank_model,
                             rerank_model_info.id,
                         )
+            logger.info(
+                "knowledge_retrieval_rerank_status configured_flag={} configured_model={} enabled={} resolved_model_id={}",
+                workstation_conf.rerank_flag,
+                workstation_conf.rerank_model,
+                bool(rerank_model),
+                getattr(getattr(rerank_model, 'model_info', None), 'id', None),
+            )
             knowledge_retriever_tool = KnowledgeRetrieverTool(
                 vector_retriever=multi_milvus_retriever,
                 elastic_retriever=multi_es_retriever,
                 max_content=max_token,
                 rerank=rerank_model,
                 enable_content_truncate=True,
-                rrf_top_k=10,
+                rrf_top_k=15,
                 rrf_remove_zero_score=True,
                 sort_by_source_and_index=True
             )

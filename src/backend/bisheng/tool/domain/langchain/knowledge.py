@@ -121,14 +121,22 @@ class KnowledgeRetrieverTool(BaseTool):
         return finally_docs
 
     def _truncate_documents(self, finally_docs: List[Document]) -> List[Document]:
-        doc_num, doc_content_sum = 0, 0
+        if self.max_content <= 0:
+            return []
 
+        ret = []
+        doc_content_sum = 0
         for doc in finally_docs:
-            if doc_content_sum > self.max_content:
+            remaining_content = self.max_content - doc_content_sum
+            if remaining_content <= 0:
                 break
+            if len(doc.page_content) > remaining_content:
+                ret.append(Document(page_content=doc.page_content[:remaining_content],
+                                    metadata=doc.metadata.copy()))
+                break
+            ret.append(doc)
             doc_content_sum += len(doc.page_content)
-            doc_num += 1
-        return finally_docs[:doc_num]
+        return ret
 
     async def aretrieve_with_debug(self, query: str) -> tuple[List[Document], dict]:
         milvus_docs, es_docs = [], []
