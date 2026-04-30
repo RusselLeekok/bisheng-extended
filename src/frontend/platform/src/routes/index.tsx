@@ -44,7 +44,7 @@ const Finetune = lazy(() => import("@/pages/ModelPage/finetune").then(module => 
 const Management = lazy(() => import("@/pages/ModelPage/manage"));
 const Report = lazy(() => import("@/pages/Report"));
 const SystemPage = lazy(() => import("@/pages/SystemPage"));
-const ApiKeyPage = lazy(() => import("@/pages/ApiKeyPage"));
+const ApiKeyPage = lazy(() => import("@/pages/ApiKey"));
 const ResoucePage = lazy(() => import("@/pages/resoucePage"));
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
 
@@ -70,6 +70,16 @@ const AdminEntry = () => {
     : MENU_ROUTE_MAP.find(item => webMenu.includes(item.key));
 
   return <Navigate to={target?.path || '/label'} replace />;
+};
+
+const ApiKeyGuard = () => {
+  const { user } = useContext(userContext);
+
+  if (user?.role !== 'admin' && !user?.web_menu?.includes('api_key')) {
+    return <Page403 />;
+  }
+
+  return <ApiKeyPage />;
 };
 
 const privateRouter = [
@@ -101,7 +111,7 @@ const privateRouter = [
       { path: "model", element: <Navigate to="management" replace /> },
       { path: "sys", element: <SystemPage />, permission: 'sys' },
 
-      { path: "api-keys", element: <ApiKeyPage />, permission: 'api_key' },
+      { path: "api-keys", element: <ApiKeyGuard />, permission: 'api_key' },
       { path: "log", element: <LogPage /> },
       { path: "log/chatlog/:fid/:cid/:type", element: <AppChatDetail /> },
       { path: "log/chatlog/:cid", element: <DailyChatDetail /> },

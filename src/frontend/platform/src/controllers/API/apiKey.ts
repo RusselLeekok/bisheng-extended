@@ -1,5 +1,28 @@
 import axios from "../request";
 
+export type ApiKeyResource = {
+  resource_type: "assistant" | "workflow";
+  resource_id: string;
+  resource_name?: string;
+};
+
+export type ApiKeyResourceOption = {
+  id: string;
+  name: string;
+  user_id?: number;
+  user_name?: string;
+  resource_type: "assistant" | "workflow";
+  status?: number;
+};
+
+type AppListItem = {
+  id: string;
+  name: string;
+  user_id?: number;
+  user_name?: string;
+  status?: number;
+};
+
 export type ApiKey = {
   id: string;
   name: string;
@@ -12,6 +35,7 @@ export type ApiKey = {
   updated_by?: number;
   create_time?: string;
   update_time?: string;
+  resources?: ApiKeyResource[];
 };
 
 export function getApiKeysApi({ name = "", page, pageSize }) {
@@ -24,10 +48,62 @@ export function getApiKeysApi({ name = "", page, pageSize }) {
   });
 }
 
+export async function getApiKeyResourcesApi(): Promise<{
+  data: ApiKeyResourceOption[];
+  total: number;
+}> {
+  const pageParams = {
+    page_num: 1,
+    page_size: 10000,
+    status: 2,
+    managed: true,
+  };
+
+  const [assistantRes, workflowRes] = await Promise.all([
+    axios.get("/api/v1/workflow/list", {
+      params: {
+        ...pageParams,
+        flow_type: 5,
+      },
+    }),
+    axios.get("/api/v1/workflow/list", {
+      params: {
+        ...pageParams,
+        flow_type: 10,
+      },
+    }),
+  ]);
+
+  const assistants = ((assistantRes?.data || []) as AppListItem[]).map((item) => ({
+    id: item.id,
+    name: item.name,
+    user_id: item.user_id,
+    user_name: item.user_name,
+    status: item.status,
+    resource_type: "assistant" as const,
+  }));
+
+  const workflows = ((workflowRes?.data || []) as AppListItem[]).map((item) => ({
+    id: item.id,
+    name: item.name,
+    user_id: item.user_id,
+    user_name: item.user_name,
+    status: item.status,
+    resource_type: "workflow" as const,
+  }));
+
+  const data = [...assistants, ...workflows];
+  return {
+    data,
+    total: data.length,
+  };
+}
+
 export function createApiKeyApi(data: {
   name: string;
   description?: string;
   expire_time?: string;
+  resources?: ApiKeyResource[];
 }) {
   return axios.post("/api/v1/api_key/create", data);
 }
@@ -39,6 +115,7 @@ export function updateApiKeyApi(
     description?: string;
     expire_time?: string;
     status?: number;
+    resources?: ApiKeyResource[];
   }
 ) {
   return axios.patch(`/api/v1/api_key/${id}`, data);

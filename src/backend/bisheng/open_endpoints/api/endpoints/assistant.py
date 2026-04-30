@@ -17,11 +17,17 @@ from bisheng.api.v1.schemas import (OpenAIChatCompletionReq,
                                     OpenAIChatCompletionResp, OpenAIChoice)
 from bisheng.chat.types import WorkType
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum, ApplicationTypeEnum
+from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.schemas.api import resp_200, PageData
 from bisheng.common.schemas.telemetry.event_data_schema import ApplicationAliveEventData, ApplicationProcessEventData
 from bisheng.common.services import telemetry_service
 from bisheng.common.services.config_service import settings
 from bisheng.core.logger import trace_id_var
+from bisheng.database.models.api_key import (
+    ApiKeyResourceType,
+    get_api_key_from_request,
+    verify_api_key_resource,
+)
 from bisheng.open_endpoints.domain.utils import get_default_operator
 from bisheng.utils import generate_uuid
 from bisheng.utils import get_request_ip
@@ -45,11 +51,9 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
     logger.info(
         f'act=assistant_chat_completions assistant_id={req_data.model}, stream={req_data.stream}, ip={get_request_ip(request)}'
     )
-    try:
-        # Get the default user information configured in the system configuration
-        login_user = get_default_operator()
-    except Exception as e:
-        return ORJSONResponse(status_code=500, content=str(e), media_type='application/json')
+    api_key_value = get_api_key_from_request(request)
+    api_key = verify_api_key_resource(api_key_value, ApiKeyResourceType.ASSISTANT.value, assistant_id)
+    login_user = UserPayload.init_login_user_sync(api_key.created_by, '')
     # Find Assistant Information
     try:
         assistant_info = await AssistantService.get_assistant_info(assistant_id, login_user)

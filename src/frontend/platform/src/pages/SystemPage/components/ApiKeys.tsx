@@ -28,22 +28,6 @@ import { Check, Clipboard, Eye, EyeOff } from "lucide-react";
 import { useMemo, useState } from "react";
 import CreateApiKey from "./CreateApiKey";
 
-const mockApiKeys: ApiKey[] = [
-  {
-    id: "mock-api-key-001",
-    name: "合同审核工作流调用",
-    api_key: "bk_R4nWlWf3dQ9YxA2pB7sK8mTzV1uE6cHjN0aPqLr5",
-    status: 1,
-    description: "给外部系统调用合同审核工作流",
-    expire_time: "2026-12-31T23:59:59",
-    last_used_time: "2026-04-29T15:20:11",
-    created_by: 1,
-    updated_by: 1,
-    create_time: "2026-04-29T14:00:00",
-    update_time: "2026-04-29T14:00:00",
-  },
-];
-
 function formatTime(value?: string) {
   if (!value) return "-";
   return value.replace("T", " ").slice(0, 19);
@@ -77,7 +61,7 @@ function ApiKeyValue({ value }: { value: string }) {
         size="icon"
         className="size-8"
         onClick={() => setVisible(!visible)}
-        title={visible ? "隐藏" : "查看"}
+        title={visible ? "隐藏" : "显示"}
       >
         {visible ? <EyeOff size={16} /> : <Eye size={16} />}
       </Button>
@@ -90,6 +74,28 @@ function ApiKeyValue({ value }: { value: string }) {
       >
         {copied ? <Check size={16} /> : <Clipboard size={16} />}
       </Button>
+    </div>
+  );
+}
+
+function ResourceSummary({ item }: { item: ApiKey }) {
+  const resources = item.resources || [];
+
+  if (!resources.length) {
+    return <span className="text-gray-400">未授权功能</span>;
+  }
+
+  return (
+    <div className="flex flex-wrap gap-1">
+      {resources.map((resource) => (
+        <span
+          key={`${resource.resource_type}-${resource.resource_id}`}
+          className="rounded bg-muted px-2 py-1 text-xs"
+        >
+          {resource.resource_type === "assistant" ? "助手" : "工作流"}：
+          {resource.resource_name || resource.resource_id}
+        </span>
+      ))}
     </div>
   );
 }
@@ -107,11 +113,7 @@ export default function ApiKeys() {
   const [openCreate, setOpenCreate] = useState(false);
   const [current, setCurrent] = useState<ApiKey | null>(null);
 
-  const tableData = useMemo(() => {
-    const apiKeys = (data || []) as ApiKey[];
-    return apiKeys.length ? apiKeys : mockApiKeys;
-  }, [data]);
-
+  const tableData = useMemo(() => (data || []) as ApiKey[], [data]);
   const tableTotal = total || tableData.length;
 
   const openEdit = (item: ApiKey) => {
@@ -173,7 +175,7 @@ export default function ApiKeys() {
             }}
           >
             <PlusIcon className="text-primary" />
-            <span className="text-[#fff] mx-4">创建</span>
+            <span className="text-[#fff] mx-4">新增</span>
           </Button>
         </div>
 
@@ -182,85 +184,81 @@ export default function ApiKeys() {
             <TableRow>
               <TableHead className="w-[180px]">名称</TableHead>
               <TableHead>API Key</TableHead>
+              <TableHead className="w-[240px]">可调用功能</TableHead>
               <TableHead className="w-[90px]">状态</TableHead>
               <TableHead className="w-[180px]">过期时间</TableHead>
-              <TableHead className="w-[180px]">最近使用</TableHead>
+              <TableHead className="w-[180px]">最后使用时间</TableHead>
               <TableHead className="w-[180px]">更新时间</TableHead>
               <TableHead className="text-right w-[220px]">操作</TableHead>
             </TableRow>
           </TableHeader>
 
           <TableBody>
-            {tableData.map((item) => {
-                const isMock = item.id.startsWith("mock-");
-
-                return (
-                  <TableRow key={item.id}>
-                    <TableCell className="font-medium max-w-[180px] truncate">
-                      {item.name}
-                    </TableCell>
-                    <TableCell>
-                      <ApiKeyValue value={item.api_key} />
-                    </TableCell>
-                    <TableCell>
-                      <span
-                        className={
-                          item.status === 1 ? "text-green-600" : "text-gray-400"
-                        }
-                      >
-                        {item.status === 1 ? "启用" : "禁用"}
-                      </span>
-                    </TableCell>
-                    <TableCell>{formatTime(item.expire_time)}</TableCell>
-                    <TableCell>{formatTime(item.last_used_time)}</TableCell>
-                    <TableCell>{formatTime(item.update_time)}</TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
-                      <Button
-                        variant="link"
-                        className="px-0"
-                        disabled={isMock}
-                        onClick={() => openEdit(item)}
-                      >
-                        编辑
-                      </Button>
-                      <Button
-                        variant="link"
-                        className="px-0 pl-4"
-                        disabled={isMock}
-                        onClick={() => handleReset(item)}
-                      >
-                        重置
-                      </Button>
-                      <Button
-                        variant="link"
-                        disabled={isMock}
-                        className={
-                          item.status === 1
-                            ? "text-red-500 px-0 pl-4"
-                            : "text-green-500 px-0 pl-4"
-                        }
-                        onClick={() => handleToggleStatus(item)}
-                      >
-                        {item.status === 1 ? "禁用" : "启用"}
-                      </Button>
-                      <Button
-                        variant="link"
-                        className="text-red-500 px-0 pl-4"
-                        disabled={isMock}
-                        onClick={() => handleDelete(item)}
-                      >
-                        删除
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                );
-            })}
+            {tableData.map((item) => (
+              <TableRow key={item.id}>
+                <TableCell className="font-medium max-w-[180px] truncate">
+                  {item.name}
+                </TableCell>
+                <TableCell>
+                  <ApiKeyValue value={item.api_key} />
+                </TableCell>
+                <TableCell>
+                  <ResourceSummary item={item} />
+                </TableCell>
+                <TableCell>
+                  <span
+                    className={
+                      item.status === 1 ? "text-green-600" : "text-gray-400"
+                    }
+                  >
+                    {item.status === 1 ? "启用" : "禁用"}
+                  </span>
+                </TableCell>
+                <TableCell>{formatTime(item.expire_time)}</TableCell>
+                <TableCell>{formatTime(item.last_used_time)}</TableCell>
+                <TableCell>{formatTime(item.update_time)}</TableCell>
+                <TableCell className="text-right whitespace-nowrap">
+                  <Button
+                    variant="link"
+                    className="px-0"
+                    onClick={() => openEdit(item)}
+                  >
+                    编辑
+                  </Button>
+                  <Button
+                    variant="link"
+                    className="px-0 pl-4"
+                    onClick={() => handleReset(item)}
+                  >
+                    重置
+                  </Button>
+                  <Button
+                    variant="link"
+                    className={
+                      item.status === 1
+                        ? "text-red-500 px-0 pl-4"
+                        : "text-green-500 px-0 pl-4"
+                    }
+                    onClick={() => handleToggleStatus(item)}
+                  >
+                    {item.status === 1 ? "禁用" : "启用"}
+                  </Button>
+                  <Button
+                    variant="link"
+                    className="text-red-500 px-0 pl-4"
+                    onClick={() => handleDelete(item)}
+                  >
+                    删除
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
           </TableBody>
 
           <TableFooter>
             {!tableData.length && (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-gray-400">
+                <TableCell colSpan={8} className="text-center text-gray-400">
                   暂无数据
                 </TableCell>
               </TableRow>
