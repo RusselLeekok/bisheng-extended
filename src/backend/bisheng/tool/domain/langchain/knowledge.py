@@ -111,6 +111,7 @@ class KnowledgeRetrieverTool(BaseTool):
             "merge_pre_dedup_docs": 0,
             "merge_post_dedup_docs": 0,
             "merge_duplicate_docs": 0,
+            "per_query_docs": [],
         }
 
         all_docs: List[Document] = []
@@ -124,24 +125,37 @@ class KnowledgeRetrieverTool(BaseTool):
             rrf_docs, rrf_debug = self._rrf_rerank(milvus_docs, es_docs, query)
             rrf_truncated = self.rrf_top_k > 0 and rrf_debug["rrf_docs"] == self.rrf_top_k \
                 and (len(milvus_docs) + len(es_docs)) > self.rrf_top_k
+            tagged_rrf_docs = [self._tag_retrieval_query(doc, query) for doc in rrf_docs]
+            query_docs, query_dedup_debug = self._deduplicate_query_documents(tagged_rrf_docs)
             logger.info(
-                "knowledge_multi_query_retrieval query={} milvus_docs={} es_docs={} rrf_docs={} rrf_top_k={} rrf_truncated={}",
+                "knowledge_multi_query_retrieval query={} milvus_docs={} es_docs={} rrf_docs={} rrf_top_k={} "
+                "rrf_truncated={} query_dedup_docs={} query_duplicate_docs={} query_overlap_dedup_removed_chars={}",
                 query[:200],
                 len(milvus_docs),
                 len(es_docs),
                 len(rrf_docs),
                 self.rrf_top_k,
                 rrf_truncated,
+                query_dedup_debug["query_dedup_docs"],
+                query_dedup_debug["query_duplicate_docs"],
+                query_dedup_debug["query_overlap_dedup_removed_chars"],
             )
-            debug_info["per_query"].append({
+            per_query_debug = {
                 "query": query,
                 "milvus_docs": rrf_debug["milvus_docs"],
                 "es_docs": rrf_debug["es_docs"],
                 "rrf_docs": rrf_debug["rrf_docs"],
+                "rrf_docs_before_query_dedup": len(rrf_docs),
                 "rrf_top_k": self.rrf_top_k,
                 "rrf_truncated": rrf_truncated,
+            }
+            per_query_debug.update(query_dedup_debug)
+            debug_info["per_query"].append(per_query_debug)
+            debug_info["per_query_docs"].append({
+                "query": query,
+                "docs": query_docs,
             })
-            all_docs.extend(self._tag_retrieval_query(doc, query) for doc in rrf_docs)
+            all_docs.extend(query_docs)
 
         debug_info["merge_pre_dedup_docs"] = len(all_docs)
         finally_docs, merge_debug = self._deduplicate_retrieval_documents(all_docs)
@@ -266,6 +280,23 @@ class KnowledgeRetrieverTool(BaseTool):
         return deduped, {
             "merge_post_dedup_docs": len(deduped),
             "merge_duplicate_docs": duplicate_docs,
+        }
+
+    def _deduplicate_query_documents(self, docs: List[Document]) -> tuple[List[Document], dict]:
+        deduped_docs, dedup_debug = self._deduplicate_retrieval_documents(docs)
+        overlap_dedup_groups: list[dict] = []
+        if self.merge_contiguous_chunks:
+            deduped_docs, overlap_dedup_groups = self._deduplicate_overlapping_contiguous_chunks(deduped_docs)
+        return deduped_docs, {
+            "query_dedup_docs": len(deduped_docs),
+            "query_duplicate_docs": dedup_debug["merge_duplicate_docs"],
+            "query_overlap_dedup_groups": overlap_dedup_groups,
+            "query_overlap_dedup_removed_chars": sum(
+                group["dedup_removed_chars"]
+                for group in overlap_dedup_groups
+            ),
+            "sub_answer_context_docs": len(deduped_docs),
+            "sub_answer_context_chars": sum(len(doc.page_content) for doc in deduped_docs),
         }
 
     async def _apply_mmr(self, docs: List[Document], query: str) -> tuple[List[Document], dict]:

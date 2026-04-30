@@ -1228,7 +1228,8 @@ async def chat_completions(
                                                                                      use_knowledge_param=data.use_knowledge_base,
                                                                                      max_token=knowledge_max_content,
                                                                                      login_user=login_user,
-                                                                                     original_question=data.text)
+                                                                                     original_question=data.text,
+                                                                                     llm=bishengllm)
                 context_str = '\n'.join(chunks)
                 context_text = context_str
                 if wsConfig.knowledgeBase.prompt:
