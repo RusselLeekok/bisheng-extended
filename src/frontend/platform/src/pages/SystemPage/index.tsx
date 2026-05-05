@@ -12,7 +12,6 @@ import Roles from "./components/Roles";
 import Theme from "./theme";
 import UserGroups from "./components/UserGroup";
 import Users from "./components/Users";
-import ApiKeys from "./components/ApiKeys";
 
 export default function index() {
     const { user } = useContext(userContext);
@@ -38,9 +37,6 @@ export default function index() {
             <TabsContent value="role">
                 <Roles></Roles>
             </TabsContent>
-            {/* <TabsContent value="apiKey">
-                <ApiKeys />
-            </TabsContent> */}
             <TabsContent value="system">
                 <Config></Config>
             </TabsContent>

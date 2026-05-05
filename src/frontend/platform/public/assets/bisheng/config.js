@@ -33,7 +33,8 @@ window.BRAND_CONFIG = {
         loginBig: "/assets/bisheng/login-logo-big-2.png",                // 登录页大尺寸Logo（浅色模式）
         loginDark: "/assets/bisheng/login-logo-dark-2.png",                // 登录页Logo（深色模式）
         officeLogo: "/assets/bisheng/logo-1.png",                         // 办公/企业Logo
-        appStartLogo: "/assets/bisheng/application-start-logo-1.png"       // 应用启动页/加载页Logo
+        appStartLogo: "/assets/bisheng/application-start-logo-1.png",      // 应用启动页/加载页Logo
+        changePasswordLogo: "/assets/bisheng/login-logo-small-1.png"                // 修改密码页Logo（浅色模式）
     },
 
     // 6. 外链

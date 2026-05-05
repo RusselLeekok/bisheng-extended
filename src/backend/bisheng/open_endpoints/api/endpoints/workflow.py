@@ -16,10 +16,16 @@ from bisheng.api.v1.schema.workflow import WorkflowStream, WorkflowEvent, Workfl
 from bisheng.api.v1.schemas import resp_200
 from bisheng.chat.types import WorkType
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum, ApplicationTypeEnum
+from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.http_error import NotFoundError, ServerError
 from bisheng.common.schemas.telemetry.event_data_schema import ApplicationAliveEventData
 from bisheng.common.services import telemetry_service
 from bisheng.core.logger import trace_id_var
+from bisheng.database.models.api_key import (
+    ApiKeyResourceType,
+    get_api_key_from_request,
+    verify_api_key_resource,
+)
 from bisheng.database.models.flow import FlowDao, FlowType
 from bisheng.open_endpoints.domain.utils import get_default_operator, get_default_operator_async
 from bisheng.worker.workflow.redis_callback import RedisCallback
@@ -48,8 +54,11 @@ async def invoke_workflow(request: Request,
                                                            description='MessageID,Once,Unique identifier of user input message'),
                           session_id: Optional[str] = Body(default=None,
                                                            description='会话ID,一次workflow调用的唯一标识')):
-    login_user = get_default_operator()
     workflow_id = workflow_id.hex
+    api_key_value = get_api_key_from_request(request)
+    api_key = verify_api_key_resource(api_key_value, ApiKeyResourceType.WORKFLOW.value, workflow_id)
+    login_user = UserPayload.init_login_user_sync(api_key.created_by, '')
+
     # Query workflow information
     workflow_info = await FlowDao.aget_flow_by_id(workflow_id)
     if not workflow_info:
@@ -158,7 +167,10 @@ async def stop_workflow(request: Request,
                         workflow_id: UUID = Body(..., description='Workflow UniqueID'),
                         session_id: str = Body(description='SessionsID,Once,workflowUnique identifier of the call')):
     workflow_id = workflow_id.hex
-    login_user = await get_default_operator_async()
+    api_key_value = get_api_key_from_request(request)
+    api_key = verify_api_key_resource(api_key_value, ApiKeyResourceType.WORKFLOW.value, workflow_id)
+    login_user = UserPayload.init_login_user_sync(api_key.created_by, '')
+
     chat_id = session_id.split('_', 1)[0]
     unique_id = session_id
     workflow = RedisCallback(unique_id, workflow_id, chat_id, login_user.user_id, source="api")

@@ -29,6 +29,7 @@ declare global {
                 loginDark?: string;
                 officeLogo?: string;
                 appStartLogo?: string;
+                changePasswordLogo?: string;
             };
             links?: {
                 github?: string;

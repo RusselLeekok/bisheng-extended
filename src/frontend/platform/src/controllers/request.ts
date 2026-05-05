@@ -35,7 +35,8 @@ customAxios.interceptors.response.use(function (response) {
     if (response.data.status_code === 403 && response.config.url !== '/api/v1/user/info') {
         // 修改不跳转
         localStorage.setItem('noAccessUrl', response.request.responseURL)
-        if (response.config.method === 'get') {
+        const apiKeyManageRequest = response.config.url?.startsWith('/api/v1/api_key');
+        if (response.config.method === 'get' && !apiKeyManageRequest) {
             location.href = __APP_ENV__.BASE_URL + '/403'
         }
         return Promise.reject(errorMessage);
