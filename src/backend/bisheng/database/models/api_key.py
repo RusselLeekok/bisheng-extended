@@ -205,19 +205,19 @@ def get_api_key_from_request(request: Request) -> str:
 def verify_api_key_resource(api_key_value: str, resource_type: str, resource_id: str) -> ApiKey:
     api_key = ApiKeyDao.get_by_api_key(api_key_value)
     if not api_key:
-        raise HTTPException(status_code=401, detail='Invalid API Key')
+        raise HTTPException(status_code=401, detail='API Key 不可用')
 
     if api_key.status != ApiKeyStatus.ENABLED.value:
-        raise HTTPException(status_code=403, detail='API Key disabled')
+        raise HTTPException(status_code=403, detail='API Key 已禁用')
 
     if api_key.expire_time and api_key.expire_time < datetime.now():
-        raise HTTPException(status_code=403, detail='API Key expired')
+        raise HTTPException(status_code=403, detail='API Key 已过期')
 
     if not ApiKeyResourceDao.has_resource(api_key.id, resource_type, resource_id):
-        raise HTTPException(status_code=403, detail='API Key has no permission for this resource')
+        raise HTTPException(status_code=403, detail='API Key 没有此资源的权限')
 
     if not api_key.created_by:
-        raise HTTPException(status_code=403, detail='API Key owner not found')
+        raise HTTPException(status_code=403, detail='API Key 创建者信息缺失')
 
     api_key.last_used_time = datetime.now()
     ApiKeyDao.update(api_key)

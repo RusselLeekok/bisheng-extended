@@ -13,11 +13,12 @@ type BrandConfig = {
         loginDark?: string;
         officeLogo?: string;
         appStartLogo?: string;
+        changePasswordLogo?: string;
     };
     links?: {
         github?: string;
         docs?: string;
-        showGithub?; boolean;
+        showGithub?: boolean;
         showDocs?: boolean;
     };
     version?: {
@@ -54,7 +55,8 @@ export const brand = {
         loginBig: withBase(cfg.logos?.loginBig || "/assets/bisheng/login-logo-big.png"),
         loginDark: withBase(cfg.logos?.loginDark || "/assets/bisheng/login-logo-dark.png"),
         officeLogo: withBase(cfg.logos?.officeLogo || "/assets/bisheng/logo.jpeg"),
-        appStartLogo: withBase(cfg.logos?.appStartLogo || "/assets/application-start-logo.png")
+        appStartLogo: withBase(cfg.logos?.appStartLogo || "/assets/application-start-logo.png"),
+        changePasswordLogo: withBase(cfg.logos?.changePasswordLogo || "/assets/bisheng/login-logo-small-1.png")
     },
     links: {
         github: cfg.links?.github || "https://github.com/dataelement/bisheng",
