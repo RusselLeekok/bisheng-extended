@@ -62,7 +62,7 @@ environment:
 # 可根据loguru的文档配置不同 handlers
 logger_conf:
   # 默认输出到sys.stdout的日志级别, 大于等于此级别都会输出
-  level: DEBUG
+  level: INFO
   # 默认输出格式
   format: '<level>[{time:YYYY-MM-DD HH:mm:ss.SSSSSS}] [{level.name} process-{process.id}-{thread.id} {name}:{line}]</level> - <level>trace={extra[trace_id]} {message}</level>'
   # 参考loguru.add()中的参数可以配置多个handler

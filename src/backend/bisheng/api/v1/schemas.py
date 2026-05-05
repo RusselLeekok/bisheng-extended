@@ -429,6 +429,15 @@ class FileProcessBase(BaseModel):
                                                 description='Segmentation before or after the segmentation rule;before/after')
     chunk_size: Optional[int] = Field(default=600, description='Split text length, default if not passed')
     chunk_overlap: Optional[int] = Field(default=60, description='Split text overlap length, default if not passed')
+    chunking_strategy: Optional[int] = Field(
+        default=2, description='Chunking strategy: 1=fixed, 2=semantic'
+    )
+    semantic_min_chunk_size: Optional[int] = Field(default=100, description='Semantic min chunk length')
+    semantic_max_chunk_size: Optional[int] = Field(default=1200, description='Semantic max chunk length')
+    semantic_chunk_overlap: Optional[int] = Field(default=80, description='Semantic chunk overlap length')
+    semantic_max_chars_per_request: Optional[int] = Field(
+        default=4800, description='Semantic chunking max chars per LLM request'
+    )
     retain_images: Optional[int] = Field(default=1, description='Keep document image')
     force_ocr: Optional[int] = Field(default=0, description='EnableOCR')
     enable_formula: Optional[int] = Field(default=1, description='latexFormula Recognition')
@@ -448,6 +457,16 @@ class FileProcessBase(BaseModel):
             values['chunk_size'] = 600
         if values.get('chunk_overlap') is None:
             values['chunk_overlap'] = 60
+        if values.get('chunking_strategy') is None:
+            values['chunking_strategy'] = 2
+        if values.get('semantic_min_chunk_size') is None:
+            values['semantic_min_chunk_size'] = 100
+        if values.get('semantic_max_chunk_size') is None:
+            values['semantic_max_chunk_size'] = 1200
+        if values.get('semantic_chunk_overlap') is None:
+            values['semantic_chunk_overlap'] = 80
+        if values.get('semantic_max_chars_per_request') is None:
+            values['semantic_max_chars_per_request'] = 4800
         if values.get('filter_page_header_footer') is None:
             values['filter_page_header_footer'] = 0
         if values.get('force_ocr') is None:

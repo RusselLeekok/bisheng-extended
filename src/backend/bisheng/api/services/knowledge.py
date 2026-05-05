@@ -410,7 +410,7 @@ class KnowledgeService(KnowledgeUtils):
     @classmethod
     async def get_preview_file_chunk(
             cls, request: Request, login_user: UserPayload, req_data: KnowledgeFileProcess
-    ) -> (str, str, List[FileChunk], Any):
+    ) -> (str, str, List[FileChunk], Any, str):
         """
         0Parse Mode: uns or local
         1: Converted file path
@@ -435,6 +435,7 @@ class KnowledgeService(KnowledgeUtils):
                 parse_type = await redis_client.aget(f"{cache_key}_parse_type")
                 file_share_url = await redis_client.aget(f"{cache_key}_file_path")
                 partitions = await redis_client.aget(f"{cache_key}_partitions")
+                chunking_warning = await redis_client.aget(f"{cache_key}_chunking_warning") or ""
                 res = []
 
                 # Sort by segment order
@@ -442,14 +443,14 @@ class KnowledgeService(KnowledgeUtils):
 
                 for key, val in cache_value.items():
                     res.append(FileChunk(text=val["text"], metadata=val["metadata"]))
-                return parse_type, file_share_url, res, partitions
+                return parse_type, file_share_url, res, partitions, chunking_warning
 
         filepath, file_name = await async_file_download(file_path)
         file_ext = file_name.split(".")[-1].lower()
         file_name = cls.get_upload_file_original_name(file_name)
 
         # Split text
-        texts, metadatas, parse_type, partitions = await async_read_chunk_text(
+        texts, metadatas, parse_type, partitions, chunking_warning = await async_read_chunk_text(
             login_user.user_id,
             filepath,
             file_name,
@@ -464,6 +465,12 @@ class KnowledgeService(KnowledgeUtils):
             retain_images=req_data.retain_images,
             excel_rule=excel_rule,
             no_summary=True,
+            chunking_strategy=req_data.chunking_strategy,
+            semantic_min_chunk_size=req_data.semantic_min_chunk_size,
+            semantic_max_chunk_size=req_data.semantic_max_chunk_size,
+            semantic_chunk_overlap=req_data.semantic_chunk_overlap,
+            semantic_max_chars_per_request=req_data.semantic_max_chars_per_request,
+            return_chunking_warning=True,
         )
         if len(texts) == 0:
             raise ValueError("File resolution is empty")
@@ -490,7 +497,8 @@ class KnowledgeService(KnowledgeUtils):
         await redis_client.aset(f"{cache_key}_parse_type", parse_type)
         await redis_client.aset(f"{cache_key}_file_path", file_share_url)
         await redis_client.aset(f"{cache_key}_partitions", partitions)
-        return parse_type, file_share_url, res, partitions
+        await redis_client.aset(f"{cache_key}_chunking_warning", chunking_warning)
+        return parse_type, file_share_url, res, partitions, chunking_warning
 
     @classmethod
     async def update_preview_file_chunk(

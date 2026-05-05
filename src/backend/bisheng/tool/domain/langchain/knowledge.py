@@ -48,7 +48,7 @@ class KnowledgeRetrieverTool(BaseTool):
     rrf_weights: List[float] = Field(default=None)
     rrf_remove_zero_score: bool = Field(default=False)
     rrf_top_k: int = Field(default=0, description='Keep top k documents after RRF before rerank. 0 means no limit.')
-    merge_contiguous_chunks: bool = Field(default=True, description='Deduplicate overlapping content in contiguous chunks.')
+    merge_contiguous_chunks: bool = Field(default=False, description='Deduplicate overlapping content in contiguous chunks.')
     merge_min_overlap_chars: int = Field(default=20, description='Minimum overlap chars required to deduplicate chunks.')
     mmr_embedding: Optional[Any] = Field(default=None, description='Embedding model used for global MMR.')
     mmr_top_k: int = Field(default=10, description='Keep top k documents after global MMR.')

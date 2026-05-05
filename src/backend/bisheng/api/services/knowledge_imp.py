@@ -64,6 +64,10 @@ from bisheng.knowledge.domain.models.knowledge_file import (
     QAKnowledgeUpsert,
     QAStatus,
 )
+from bisheng.knowledge.domain.services.semantic_chunking import (
+    SemanticChunkingError,
+    SemanticChunkingStrategy,
+)
 from bisheng.knowledge.domain.schemas.knowledge_rag_schema import Metadata
 from bisheng.llm.domain.services import LLMService
 from bisheng.user.domain.models.user import UserDao
@@ -124,13 +128,18 @@ class KnowledgeUtils:
             cls, cache_key, mapping: dict = None, chunk_index: int = 0, value: dict = None
     ):
         redis_client = await get_redis_client()
-        if mapping:
+        if mapping is not None:
+            if not mapping:
+                return
             for key, val in mapping.items():
-                mapping[key] = json.dumps(val, ensure_ascii=False)
-            await redis_client.ahset(cache_key, mapping=mapping)
+                await redis_client.ahset(
+                    cache_key,
+                    key=str(key),
+                    value=json.dumps(val, ensure_ascii=False)
+                )
         else:
             await redis_client.ahset(
-                cache_key, key=chunk_index, value=json.dumps(value, ensure_ascii=False)
+                cache_key, key=str(chunk_index), value=json.dumps(value, ensure_ascii=False)
             )
 
     @classmethod
@@ -141,6 +150,7 @@ class KnowledgeUtils:
             redis_client.delete(f"{cache_key}_parse_type")
             redis_client.delete(f"{cache_key}_file_path")
             redis_client.delete(f"{cache_key}_partitions")
+            redis_client.delete(f"{cache_key}_chunking_warning")
         else:
             redis_client.hdel(cache_key, chunk_index)
 
@@ -568,13 +578,25 @@ def add_file_embedding(
 
     # Convert split_rule string to dict if needed
     excel_rule = ExcelRule()
+    chunking_strategy = 2
+    semantic_min_chunk_size = 100
+    semantic_max_chunk_size = 1200
+    semantic_chunk_overlap = 80
+    semantic_max_chars_per_request = 4800
     if db_file.split_rule and isinstance(db_file.split_rule, str):
         split_rule = json.loads(db_file.split_rule)
         if "excel_rule" in split_rule:
             excel_rule = ExcelRule(**split_rule["excel_rule"])
+        chunking_strategy = split_rule.get("chunking_strategy", 2)
+        semantic_min_chunk_size = split_rule.get("semantic_min_chunk_size", semantic_min_chunk_size)
+        semantic_max_chunk_size = split_rule.get("semantic_max_chunk_size", semantic_max_chunk_size)
+        semantic_chunk_overlap = split_rule.get("semantic_chunk_overlap", semantic_chunk_overlap)
+        semantic_max_chars_per_request = split_rule.get(
+            "semantic_max_chars_per_request", semantic_max_chars_per_request
+        )
     # # extract text from file
     try:
-        texts, metadatas, parse_type, partitions = read_chunk_text(
+        texts, metadatas, parse_type, partitions, chunking_warning = read_chunk_text(
             db_file.user_id,
             filepath,
             db_file.file_name,
@@ -588,6 +610,12 @@ def add_file_embedding(
             force_ocr=force_ocr,
             filter_page_header_footer=filter_page_header_footer,
             excel_rule=excel_rule,
+            chunking_strategy=chunking_strategy,
+            semantic_min_chunk_size=semantic_min_chunk_size,
+            semantic_max_chunk_size=semantic_max_chunk_size,
+            semantic_chunk_overlap=semantic_chunk_overlap,
+            semantic_max_chars_per_request=semantic_max_chars_per_request,
+            return_chunking_warning=True,
         )
     except EtlException as e:
         db_file.parse_type = ParseType.ETL4LM.value
@@ -619,6 +647,8 @@ def add_file_embedding(
         texts[index] = KnowledgeUtils.aggregate_chunk_metadata(one, metadatas[index].model_dump())
 
     db_file.parse_type = parse_type
+    if chunking_warning:
+        db_file.remark = chunking_warning
     # StorageocrIdentifiedpartitions<g id="Bold">Result</g>
     if partitions:
         partition_data = json.dumps(partitions, ensure_ascii=False).encode("utf-8")
@@ -640,6 +670,7 @@ def add_file_embedding(
     else:
         updater = uploader
     for metadata in metadatas:
+        _normalize_vector_metadata(metadata)
         metadata.document_id = db_file.id
         metadata.knowledge_id = db_file.knowledge_id
         if extra_meta:
@@ -786,6 +817,107 @@ def parse_document_title(title: str) -> str:
     return title
 
 
+def _metadata_source_offset(value: Any) -> int:
+    return value if isinstance(value, int) else -1
+
+
+def _metadata_text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _normalize_vector_metadata(metadata: Metadata):
+    metadata.source_start = _metadata_source_offset(metadata.source_start)
+    metadata.source_end = _metadata_source_offset(metadata.source_end)
+    metadata.overlap_context = _metadata_text(metadata.overlap_context)
+
+
+def _build_fixed_text_splitter(
+        separator: Optional[List[str]],
+        separator_rule: Optional[List[str]],
+        chunk_size: int,
+        chunk_overlap: int,
+) -> ElemCharacterTextSplitter:
+    return ElemCharacterTextSplitter(
+        separators=separator,
+        separator_rule=separator_rule,
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        is_separator_regex=True,
+    )
+
+
+def _split_documents_by_strategy(
+        invoke_user_id: int,
+        documents: List[Document],
+        separator: Optional[List[str]],
+        separator_rule: Optional[List[str]],
+        chunk_size: int,
+        chunk_overlap: int,
+        chunking_strategy: int,
+        semantic_min_chunk_size: int,
+        semantic_max_chunk_size: int,
+        semantic_chunk_overlap: int,
+        semantic_max_chars_per_request: int,
+) -> tuple[List[Document], str]:
+    fixed_splitter = _build_fixed_text_splitter(separator, separator_rule, chunk_size, chunk_overlap)
+    if chunking_strategy != 2:
+        return fixed_splitter.split_documents(documents), ""
+
+    try:
+        llm = decide_knowledge_llm(invoke_user_id)
+        if not llm:
+            raise SemanticChunkingError("knowledge semantic chunking llm is not configured")
+        semantic_splitter = SemanticChunkingStrategy(
+            llm=llm,
+            min_chunk_size=semantic_min_chunk_size,
+            max_chunk_size=semantic_max_chunk_size,
+            chunk_overlap=semantic_chunk_overlap,
+            max_chars_per_request=semantic_max_chars_per_request,
+        )
+        semantic_documents = semantic_splitter.split_documents(documents)
+        return semantic_documents, ""
+    except Exception as exc:
+        logger.warning("semantic_chunking_failed fallback=fixed error={}", exc)
+        warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
+        return fixed_splitter.split_documents(documents), warning
+
+
+async def _async_split_documents_by_strategy(
+        invoke_user_id: int,
+        documents: List[Document],
+        separator: Optional[List[str]],
+        separator_rule: Optional[List[str]],
+        chunk_size: int,
+        chunk_overlap: int,
+        chunking_strategy: int,
+        semantic_min_chunk_size: int,
+        semantic_max_chunk_size: int,
+        semantic_chunk_overlap: int,
+        semantic_max_chars_per_request: int,
+) -> tuple[List[Document], str]:
+    fixed_splitter = _build_fixed_text_splitter(separator, separator_rule, chunk_size, chunk_overlap)
+    if chunking_strategy != 2:
+        return fixed_splitter.split_documents(documents), ""
+
+    try:
+        llm = await async_decide_knowledge_llm(invoke_user_id)
+        if not llm:
+            raise SemanticChunkingError("knowledge semantic chunking llm is not configured")
+        semantic_splitter = SemanticChunkingStrategy(
+            llm=llm,
+            min_chunk_size=semantic_min_chunk_size,
+            max_chunk_size=semantic_max_chunk_size,
+            chunk_overlap=semantic_chunk_overlap,
+            max_chars_per_request=semantic_max_chars_per_request,
+        )
+        semantic_documents = await semantic_splitter.async_split_documents(documents)
+        return semantic_documents, ""
+    except Exception as exc:
+        logger.warning("semantic_chunking_failed fallback=fixed error={}", exc)
+        warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
+        return fixed_splitter.split_documents(documents), warning
+
+
 def read_chunk_text(
         invoke_user_id: int,
         input_file: str,
@@ -801,6 +933,12 @@ def read_chunk_text(
         filter_page_header_footer: int = 0,
         excel_rule: ExcelRule = None,
         no_summary: bool = False,
+        chunking_strategy: int = 1,
+        semantic_min_chunk_size: int = 100,
+        semantic_max_chunk_size: int = 1200,
+        semantic_chunk_overlap: int = 80,
+        semantic_max_chars_per_request: int = 4800,
+        return_chunking_warning: bool = False,
 ) -> (List[str], List[dict], str, Any):  # type: ignore
     """
     0：chunks text
@@ -815,22 +953,20 @@ def read_chunk_text(
             llm = decide_knowledge_llm(invoke_user_id)
             knowledge_llm = LLMService.get_knowledge_llm()
         except Exception as e:
-            logger.exception("knowledge_llm_error:")
-            raise KnowledgeLLMError()
+            if chunking_strategy != 2:
+                logger.exception("knowledge_llm_error:")
+                raise KnowledgeLLMError()
+            logger.warning("knowledge_llm_error skip_summary_for_semantic_fallback error={}", e)
+            llm = None
+            knowledge_llm = None
 
-    text_splitter = ElemCharacterTextSplitter(
-        separators=separator,
-        separator_rule=separator_rule,
-        chunk_size=chunk_size,
-        chunk_overlap=chunk_overlap,
-        is_separator_regex=True,
-    )
     # Load document content
     logger.info(f"start_file_loader file_name={file_name}")
     parse_type = ParseType.UN_ETL4LM.value
     # excel File processing comes out separately
     partitions = []
     texts = []
+    chunking_warning = ""
     etl_for_lm_url = settings.get_knowledge().etl4lm.url
     file_extension_name = file_name.split(".")[-1].lower()
 
@@ -973,7 +1109,19 @@ def read_chunk_text(
             one.metadata["title"] = documents[0].metadata.get("title", "")
     else:
         logger.info(f"start_split_text file_name={file_name}")
-        texts = text_splitter.split_documents(documents)
+        texts, chunking_warning = _split_documents_by_strategy(
+            invoke_user_id,
+            documents,
+            separator,
+            separator_rule,
+            chunk_size,
+            chunk_overlap,
+            chunking_strategy,
+            semantic_min_chunk_size,
+            semantic_max_chunk_size,
+            semantic_chunk_overlap,
+            semantic_max_chars_per_request,
+        )
 
     raw_texts = [t.page_content for t in texts]
     logger.info(f"start_process_metadata file_name={file_name}")
@@ -989,11 +1137,16 @@ def read_chunk_text(
             document_name=file_name,
             abstract=t.metadata.get("title", ""),
             chunk_index=t_index,
+            source_start=_metadata_source_offset(t.metadata.get("source_start")),
+            source_end=_metadata_source_offset(t.metadata.get("source_end")),
+            overlap_context=_metadata_text(t.metadata.get("overlap_context")),
             user_metadata={}
         )
         for t_index, t in enumerate(texts)
     ]
     logger.info(f"file_chunk_over file_name=={file_name}")
+    if return_chunking_warning:
+        return raw_texts, metadatas, parse_type, partitions, chunking_warning
     return raw_texts, metadatas, parse_type, partitions
 
 
@@ -1012,6 +1165,12 @@ async def async_read_chunk_text(
         filter_page_header_footer: int = 0,
         excel_rule: ExcelRule = None,
         no_summary: bool = False,
+        chunking_strategy: int = 1,
+        semantic_min_chunk_size: int = 100,
+        semantic_max_chunk_size: int = 1200,
+        semantic_chunk_overlap: int = 80,
+        semantic_max_chars_per_request: int = 4800,
+        return_chunking_warning: bool = False,
 ) -> (List[str], List[Metadata], str, Any):  # type: ignore
     """Asynchronous version of read_chunk_text"""
     llm = None
@@ -1020,24 +1179,22 @@ async def async_read_chunk_text(
             llm = await async_decide_knowledge_llm(invoke_user_id)
             knowledge_llm = await LLMService.aget_knowledge_llm()
         except Exception as e:
-            logger.exception("knowledge_llm_error:")
-            raise Exception(
-                f"Documentation Knowledge Base Summary Model is no longer valid, please go to Model Management-Configure in System Model Settings.{str(e)}"
-            )
+            if chunking_strategy != 2:
+                logger.exception("knowledge_llm_error:")
+                raise Exception(
+                    f"Documentation Knowledge Base Summary Model is no longer valid, please go to Model Management-Configure in System Model Settings.{str(e)}"
+                )
+            logger.warning("knowledge_llm_error skip_summary_for_semantic_fallback error={}", e)
+            llm = None
+            knowledge_llm = None
 
-    text_splitter = ElemCharacterTextSplitter(
-        separators=separator,
-        separator_rule=separator_rule,
-        chunk_size=chunk_size,
-        chunk_overlap=chunk_overlap,
-        is_separator_regex=True,
-    )
     # Load document content
     logger.info(f"start_file_loader file_name={file_name}")
     parse_type = ParseType.UN_ETL4LM.value
     # excel File processing comes out separately
     partitions = []
     texts = []
+    chunking_warning = ""
     etl_for_lm_url = (await settings.async_get_knowledge()).etl4lm.url
     file_extension_name = file_name.split(".")[-1].lower()
 
@@ -1103,11 +1260,11 @@ async def async_read_chunk_text(
             )
 
         # Handle it the same way you didmdDoc.
-        loader = filetype_load_map["md"](file_path=md_file_name, autodetect_encoding=True)
+        loader = filetype_load_map["md"](file_path=md_file_name, encoding="utf-8")
         documents = await loader.aload()
 
     elif file_extension_name in ["txt", "md"]:
-        loader = filetype_load_map[file_extension_name](file_path=input_file, autodetect_encoding=True)
+        loader = filetype_load_map[file_extension_name](file_path=input_file, encoding="utf-8")
         documents = await loader.aload()
     else:
         if etl_for_lm_url:
@@ -1149,7 +1306,7 @@ async def async_read_chunk_text(
                         doc_id=doc_id,
                     )
                     # Handle it the same way you didmdDoc.
-                loader = filetype_load_map["md"](file_path=md_file_name)
+                loader = filetype_load_map["md"](file_path=md_file_name, encoding="utf-8")
                 documents = await loader.aload()
             else:
                 if file_extension_name not in filetype_load_map:
@@ -1176,7 +1333,19 @@ async def async_read_chunk_text(
             one.metadata["title"] = documents[0].metadata.get("title", "")
     else:
         logger.info(f"start_split_text file_name={file_name}")
-        texts = text_splitter.split_documents(documents)
+        texts, chunking_warning = await _async_split_documents_by_strategy(
+            invoke_user_id,
+            documents,
+            separator,
+            separator_rule,
+            chunk_size,
+            chunk_overlap,
+            chunking_strategy,
+            semantic_min_chunk_size,
+            semantic_max_chunk_size,
+            semantic_chunk_overlap,
+            semantic_max_chars_per_request,
+        )
 
     raw_texts = [t.page_content for t in texts]
     logger.info(f"start_process_metadata file_name={file_name}")
@@ -1192,11 +1361,16 @@ async def async_read_chunk_text(
             document_name=file_name,
             abstract=t.metadata.get("title", ""),
             chunk_index=t_index,
+            source_start=_metadata_source_offset(t.metadata.get("source_start")),
+            source_end=_metadata_source_offset(t.metadata.get("source_end")),
+            overlap_context=_metadata_text(t.metadata.get("overlap_context")),
             user_metadata={}
         )
         for t_index, t in enumerate(texts)
     ]
     logger.info(f"file_chunk_over file_name=={file_name}")
+    if return_chunking_warning:
+        return raw_texts, metadatas, parse_type, partitions, chunking_warning
     return raw_texts, metadatas, parse_type, partitions
 
 

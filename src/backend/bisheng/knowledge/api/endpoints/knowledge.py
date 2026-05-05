@@ -128,16 +128,19 @@ async def preview_file_chunk(*,
 
     async def exec_task():
         try:
-            parse_type, file_share_url, res, partitions = await KnowledgeService.get_preview_file_chunk(request,
-                                                                                                        login_user,
-                                                                                                        req_data)
+            parse_type, file_share_url, res, partitions, chunking_warning = await KnowledgeService.get_preview_file_chunk(
+                request,
+                login_user,
+                req_data,
+            )
             await redis_client.aset(redis_key, {
                 "status": "completed",
                 "data": {
                     'parse_type': parse_type,
                     'file_url': file_share_url,
                     'chunks': [one.model_dump() for one in res],
-                    'partitions': partitions
+                    'partitions': partitions,
+                    'chunking_warning': chunking_warning
                 }
             })
         except Exception as exc:

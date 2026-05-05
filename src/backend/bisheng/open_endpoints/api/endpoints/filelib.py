@@ -33,6 +33,10 @@ from bisheng.utils.util import sync_func_to_async
 router = APIRouter(prefix='/filelib', tags=['OpenAPI', 'Knowledge'])
 
 
+def _semantic_chunking_kwargs() -> Dict:
+    return {"chunking_strategy": 2}
+
+
 @router.post('/', status_code=201)
 def create(request: Request, knowledge: KnowledgeCreate):
     """Create Knowledge Base."""
@@ -123,7 +127,8 @@ async def upload_file(
                                     enable_formula=enable_formula,
                                     filter_page_header_footer=filter_page_header_footer,
                                     callback_url=callback_url,
-                                    file_list=[KnowledgeFileOne(file_path=file_path, excel_rule=excel_rule)])
+                                    file_list=[KnowledgeFileOne(file_path=file_path, excel_rule=excel_rule)],
+                                    **_semantic_chunking_kwargs())
 
     res = await sync_func_to_async(KnowledgeService.process_knowledge_file)(request=request,
                                                                             login_user=loging_user,
@@ -185,7 +190,8 @@ async def post_chunks(request: Request,
                                     chunk_size=chunk_size,
                                     chunk_overlap=chunk_overlap,
                                     file_list=[KnowledgeFileOne(file_path=file_path)],
-                                    extra=metadata)
+                                    extra=metadata,
+                                    **_semantic_chunking_kwargs())
 
     res = await sync_func_to_async(KnowledgeService.sync_process_knowledge_file)(request, login_user, req_data)
     return resp_200(data=res[0])

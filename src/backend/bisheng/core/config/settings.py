@@ -28,7 +28,7 @@ def decrypt_url_password(password: str):
 
 class LoggerConf(BaseModel):
     """Looger Config"""
-    level: str = 'DEBUG'
+    level: str = 'INFO'
     format: str = '<level>[{level.name} process-{process.id}-{thread.id} {name}:{line}]</level> - <level>trace={extra[trace_id]} {message}</level>'  # noqa
     handlers: List[Dict] = Field(default_factory=list, description='Log Processor')
 
