@@ -49,6 +49,10 @@ def _build_workflow(redis_callback: RedisCallback, workflow_data: dict) -> Workf
 def _restore_workflow_from_snapshot(redis_callback: RedisCallback) -> Workflow:
     snapshot = redis_callback.get_workflow_snapshot()
     workflow_data = redis_callback.get_workflow_data()
+    if not snapshot:
+        logger.warning(f'workflow snapshot not found: unique_id={redis_callback.unique_id}')
+    if not workflow_data:
+        logger.warning(f'workflow data not found while restoring snapshot: unique_id={redis_callback.unique_id}')
     if not snapshot or not workflow_data:
         raise Exception(_SNAPSHOT_NOT_FOUND)
     workflow = _build_workflow(redis_callback, workflow_data)
