@@ -1,0 +1,108 @@
+services:
+  backend:
+    container_name: bisheng-test-backend
+    image: bisheng-backend:test
+    build:
+      context: /opt/bisheng-source/src/backend
+      dockerfile: Dockerfile
+    environment:
+      TZ: Asia/Shanghai
+      BS_MILVUS_CONNECTION_ARGS: '{"host":"milvus","port":"19530","user":"","password":"","secure":false}'
+      BS_MILVUS_IS_PARTITION: 'true'
+      BS_MILVUS_PARTITION_SUFFIX: 'test'
+      BS_ELASTICSEARCH_URL: 'http://elasticsearch:9200'
+      BS_ELASTICSEARCH_SSL_VERIFY: '{}'
+      BS_MINIO_SCHEMA: 'false'
+      BS_MINIO_CERT_CHECK: 'false'
+      BS_MINIO_ENDPOINT: 'minio:9000'
+      BS_MINIO_SHAREPOINT: 'minio:9000'
+      BS_MINIO_ACCESS_KEY: 'minioadmin'
+      BS_MINIO_SECRET_KEY: 'minioadmin'
+    volumes:
+      - /opt/bisheng-source/src/backend:/app
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/bisheng/config/config.yaml:/app/bisheng/config.yaml
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/bisheng/entrypoint.sh:/app/entrypoint.sh
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/data/bisheng:/app/data
+    security_opt:
+      - seccomp:unconfined
+    command: uvicorn bisheng.main:app --host 0.0.0.0 --port 7860 --reload --no-access-log
+    restart: on-failure
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7860/health"]
+      start_period: 30s
+      interval: 90s
+      timeout: 30s
+      retries: 3
+
+  backend_worker:
+    container_name: bisheng-test-backend-worker
+    image: bisheng-backend:test
+    environment:
+      TZ: Asia/Shanghai
+      BS_MILVUS_CONNECTION_ARGS: '{"host":"milvus","port":"19530","user":"","password":"","secure":false}'
+      BS_MILVUS_IS_PARTITION: 'true'
+      BS_MILVUS_PARTITION_SUFFIX: 'test'
+      BS_ELASTICSEARCH_URL: 'http://elasticsearch:9200'
+      BS_ELASTICSEARCH_SSL_VERIFY: '{}'
+      BS_MINIO_SCHEMA: 'false'
+      BS_MINIO_CERT_CHECK: 'false'
+      BS_MINIO_ENDPOINT: 'minio:9000'
+      BS_MINIO_SHAREPOINT: 'minio:9000'
+      BS_MINIO_ACCESS_KEY: 'minioadmin'
+      BS_MINIO_SECRET_KEY: 'minioadmin'
+    volumes:
+      - /opt/bisheng-source/src/backend:/app
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/bisheng/config/config.yaml:/app/bisheng/config.yaml
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/bisheng/entrypoint.sh:/app/entrypoint.sh
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/data/bisheng:/app/data
+    security_opt:
+      - seccomp:unconfined
+    command: sh entrypoint.sh worker
+    restart: on-failure
+
+  frontend:
+    container_name: bisheng-test-frontend-platform
+    image: bisheng-frontend-platform:test
+    build:
+      context: /opt/bisheng-source/src/frontend/platform
+      dockerfile: Dockerfile.test
+    ports:
+      - "3002:3001"
+    environment:
+      TZ: Asia/Shanghai
+      VITE_PROXY_TARGET: http://bisheng-test-backend:7860
+      VITE_FILE_SERVICE_TARGET: http://minio:9000
+      VITE_WORKSPACE_CLIENT_TARGET: http://bisheng-test-frontend-client:4001
+    volumes:
+      - /opt/bisheng-source/src/frontend/platform:/app
+      - frontend_platform_node_modules:/app/node_modules
+    command: npm run dev:docker
+    restart: on-failure
+    depends_on:
+      - backend
+      - frontend_client
+
+  frontend_client:
+    container_name: bisheng-test-frontend-client
+    image: bisheng-frontend-client:test
+    build:
+      context: /opt/bisheng-source/src/frontend/client
+      dockerfile: Dockerfile.test
+    environment:
+      TZ: Asia/Shanghai
+      VITE_PROXY_TARGET: http://bisheng-test-backend:7860
+      VITE_FILE_SERVICE_TARGET: http://minio:9000
+    volumes:
+      - /opt/bisheng-source/src/frontend/client:/app
+      - frontend_client_node_modules:/app/node_modules
+    command: npm run start -- --host 0.0.0.0
+    restart: on-failure
+
+networks:
+  default:
+    name: bisheng_default
+    external: true
+
+volumes:
+  frontend_platform_node_modules:
+  frontend_client_node_modules:

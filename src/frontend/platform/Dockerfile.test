@@ -1,0 +1,10 @@
+FROM node:20-alpine
+
+WORKDIR /app
+
+COPY package*.json ./
+COPY local-packages ./local-packages
+
+RUN npm install --registry=https://registry.npmmirror.com
+
+CMD ["npm", "run", "dev:docker"]
