@@ -14,6 +14,13 @@ import {
 } from "@/components/bs-ui/table";
 import { useToast } from "@/components/bs-ui/toast/use-toast";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/bs-ui/dialog";
+
+import {
   ApiKey,
   deleteApiKeyApi,
   disableApiKeyApi,
@@ -100,6 +107,48 @@ function ResourceSummary({ item }: { item: ApiKey }) {
   );
 }
 
+function ResourceDetail({ item }: { item: ApiKey }) {
+  const resources = item.resources || [];
+
+  if (!resources.length) {
+    return (
+      <div className="flex h-[180px] items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
+        暂无可调用功能
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="text-sm text-muted-foreground">
+        共 {resources.length} 个可调用功能
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {resources.map((resource) => (
+          <div
+            key={`${resource.resource_type}-${resource.resource_id}`}
+            className="rounded-md border bg-background px-4 py-3"
+          >
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <span className="truncate font-medium">
+                {resource.resource_name || resource.resource_id}
+              </span>
+              <span className="shrink-0 rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
+                {resource.resource_type === "assistant" ? "助手" : "工作流"}
+              </span>
+            </div>
+
+            <div className="truncate text-xs text-muted-foreground">
+              ID：{resource.resource_id}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function ApiKeys() {
   const { page, pageSize, data, total, setPage, search, reload } = useTable(
     { pageSize: 20 },
@@ -109,6 +158,7 @@ export default function ApiKeys() {
         name: param.keyword,
       })
   );
+  const [viewResourceItem, setViewResourceItem] = useState<ApiKey | null>(null);
 
   const [openCreate, setOpenCreate] = useState(false);
   const [current, setCurrent] = useState<ApiKey | null>(null);
@@ -184,12 +234,12 @@ export default function ApiKeys() {
             <TableRow>
               <TableHead className="w-[180px]">名称</TableHead>
               <TableHead>API Key</TableHead>
-              <TableHead className="w-[240px]">可调用功能</TableHead>
+
               <TableHead className="w-[90px]">状态</TableHead>
               <TableHead className="w-[180px]">过期时间</TableHead>
               <TableHead className="w-[180px]">最后使用时间</TableHead>
               <TableHead className="w-[180px]">更新时间</TableHead>
-              <TableHead className="text-right w-[220px]">操作</TableHead>
+              <TableHead className="text-right w-[260px]">操作</TableHead>
             </TableRow>
           </TableHeader>
 
@@ -202,9 +252,7 @@ export default function ApiKeys() {
                 <TableCell>
                   <ApiKeyValue value={item.api_key} />
                 </TableCell>
-                <TableCell>
-                  <ResourceSummary item={item} />
-                </TableCell>
+
                 <TableCell>
                   <span
                     className={
@@ -221,6 +269,14 @@ export default function ApiKeys() {
                   <Button
                     variant="link"
                     className="px-0"
+                    onClick={() => setViewResourceItem(item)}
+                  >
+                    查看
+                  </Button>
+
+                  <Button
+                    variant="link"
+                    className="px-0 pl-4"
                     onClick={() => openEdit(item)}
                   >
                     编辑
@@ -258,7 +314,7 @@ export default function ApiKeys() {
           <TableFooter>
             {!tableData.length && (
               <TableRow>
-                <TableCell colSpan={8} className="text-center text-gray-400">
+                <TableCell colSpan={7} className="text-center text-gray-400">
                   暂无数据
                 </TableCell>
               </TableRow>
@@ -284,6 +340,24 @@ export default function ApiKeys() {
         onClose={closeModal}
         onSave={reload}
       />
+      <Dialog
+        open={!!viewResourceItem}
+        onOpenChange={(open) => {
+          if (!open) setViewResourceItem(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-[760px]">
+          <DialogHeader>
+            <DialogTitle>可调用功能</DialogTitle>
+          </DialogHeader>
+
+          <div className="max-h-[68vh] overflow-y-auto pr-1">
+            {viewResourceItem && <ResourceDetail item={viewResourceItem} />}
+          </div>
+
+        </DialogContent>
+      </Dialog>
+
     </div>
   );
 }

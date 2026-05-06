@@ -22,6 +22,7 @@ const target = process.env.VITE_PROXY_TARGET || "http://127.0.0.1:7860";
 const fileServiceTarget = process.env.VITE_FILE_SERVICE_TARGET || "http://127.0.0.1:9100";
 const workspaceClientTarget = process.env.VITE_WORKSPACE_CLIENT_TARGET || "http://127.0.0.1:4001";
 
+
 // 公共代理配置
 const commonProxyOptions = {
   changeOrigin: true,
