@@ -23,6 +23,7 @@ export default defineConfig(({ command }) => ({
     host: '0.0.0.0',
     port: 4001,
     strictPort: false,
+    allowedHosts: ['bisheng-test-frontend-client'],
     proxy: {
       // '^/api/': {
       //   target: 'http://192.168.106.116:7861',

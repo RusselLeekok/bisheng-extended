@@ -1,0 +1,15 @@
+services:
+  backend:
+    build:
+      context: ../src/backend
+      dockerfile: Dockerfile
+
+  frontend:
+    build:
+      context: ../src/frontend/platform
+      dockerfile: Dockerfile.test
+
+  frontend_client:
+    build:
+      context: ../src/frontend/client
+      dockerfile: Dockerfile.test
