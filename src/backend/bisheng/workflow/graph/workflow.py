@@ -17,7 +17,9 @@ class Workflow:
                  async_mode: bool = False,
                  max_steps: int = 0,
                  timeout: int = 0,
-                 callback: BaseCallback = None):
+                 callback: BaseCallback = None,
+                 unique_id: str = None,
+                 snapshot: dict = None):
 
         # Unique identifier of the run, unique saved to the databaseID
         self.workflow_id = workflow_id
@@ -33,7 +35,9 @@ class Workflow:
                                         workflow_name=workflow_name or workflow_id,
                                         workflow_data=workflow_data,
                                         max_steps=max_steps,
-                                        callback=callback)
+                                        callback=callback,
+                                        unique_id=unique_id,
+                                        snapshot=snapshot)
 
     def save_user_input_history(self, input_data: dict | None):
         if not input_data:
@@ -83,6 +87,9 @@ class Workflow:
 
     def stop(self):
         self.graph_engine.stop()
+
+    def snapshot(self) -> dict:
+        return self.graph_engine.dump_snapshot()
 
     def status(self):
         return self.graph_engine.status

@@ -40,6 +40,7 @@ def _judge_workflow_status(redis_callback: RedisCallback, workflow: Workflow):
         return
     if workflow.status() == WorkflowStatus.INPUT.value:
         # If it is an input state, place the object in memory
+        redis_callback.set_workflow_snapshot(workflow.snapshot())
         _global_workflow[redis_callback.unique_id] = workflow
         # redis_callback.save_workflow_object(workflow)
         redis_callback.set_workflow_status(status, reason)
@@ -68,7 +69,8 @@ def _execute_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: i
                             user_id, workflow_data, False,
                             workflow_conf.max_steps,
                             workflow_conf.timeout,
-                            redis_callback)
+                            redis_callback,
+                            unique_id=unique_id)
         redis_callback.workflow = workflow
         status, reason = workflow.run()
         _judge_workflow_status(redis_callback, workflow)
@@ -118,7 +120,21 @@ def _continue_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: 
     try:
         workflow = _global_workflow.get(redis_callback.unique_id, None)
         if not workflow:
-            raise Exception('workflow object not found maybe data is expired')
+            workflow_data = redis_callback.get_workflow_data()
+            snapshot = redis_callback.get_workflow_snapshot()
+            if not workflow_data or not snapshot:
+                raise Exception('workflow object not found maybe data is expired')
+            workflow_conf = settings.get_workflow_conf()
+            workflow_info = FlowDao.get_flow_by_id(workflow_id)
+            workflow_name = workflow_info.name if workflow_info else workflow_id
+            workflow = Workflow(workflow_id, workflow_name,
+                                user_id, workflow_data, False,
+                                workflow_conf.max_steps,
+                                workflow_conf.timeout,
+                                redis_callback,
+                                unique_id=unique_id,
+                                snapshot=snapshot)
+            redis_callback.workflow = workflow
         if workflow.status() not in [WorkflowStatus.INPUT.value, WorkflowStatus.INPUT_OVER.value]:
             raise Exception(f'workflow status is {workflow.status()} not INPUT')
         user_input = redis_callback.get_user_input()

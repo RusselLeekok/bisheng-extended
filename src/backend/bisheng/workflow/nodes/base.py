@@ -126,6 +126,24 @@ class BaseNode(ABC):
         # Update the data entered by the user to the number of nodes
         self.node_params.update(user_input)
 
+    def dump_snapshot(self) -> Dict[str, Any]:
+        return {
+            'node_params': copy.deepcopy(self.node_params),
+            'other_node_variable': copy.deepcopy(self.other_node_variable),
+            'current_step': self.current_step,
+            'exec_unique_id': self.exec_unique_id,
+        }
+
+    def load_snapshot(self, snapshot: Dict[str, Any] | None):
+        if not snapshot:
+            return
+        if 'node_params' in snapshot:
+            self.node_params = copy.deepcopy(snapshot['node_params'])
+        if 'other_node_variable' in snapshot:
+            self.other_node_variable = copy.deepcopy(snapshot['other_node_variable'])
+        self.current_step = snapshot.get('current_step', self.current_step)
+        self.exec_unique_id = snapshot.get('exec_unique_id', self.exec_unique_id)
+
     def route_node(self, state: dict) -> str:
         """
         counterpart&apos;slanggraphright of privacycondition_edgeright of privacyfunction, only special nodes need

@@ -1,3 +1,4 @@
+import copy
 import json
 from typing import Any
 
@@ -43,6 +44,28 @@ class OutputNode(BaseNode):
         self.graph_state.save_context(content=json.dumps(user_input, ensure_ascii=False), msg_sender='human')
         self._handled_output_result = user_input['output_result']
         self.graph_state.set_variable(self.id, 'output_result', user_input['output_result'])
+
+    def dump_snapshot(self) -> dict:
+        snapshot = super().dump_snapshot()
+        snapshot.update({
+            'handled_output_result': copy.deepcopy(self._handled_output_result),
+            'parsed_output_msg': self._parsed_output_msg,
+            'parsed_files': copy.deepcopy(self._parsed_files),
+            'source_documents': copy.deepcopy(self._source_documents),
+            'next_node_id': copy.deepcopy(self._next_node_id),
+        })
+        return snapshot
+
+    def load_snapshot(self, snapshot: dict | None):
+        super().load_snapshot(snapshot)
+        if not snapshot:
+            return
+        self._handled_output_result = copy.deepcopy(
+            snapshot.get('handled_output_result', self._handled_output_result))
+        self._parsed_output_msg = snapshot.get('parsed_output_msg', self._parsed_output_msg)
+        self._parsed_files = copy.deepcopy(snapshot.get('parsed_files', self._parsed_files))
+        self._source_documents = copy.deepcopy(snapshot.get('source_documents', self._source_documents))
+        self._next_node_id = copy.deepcopy(snapshot.get('next_node_id', self._next_node_id))
 
     def get_input_schema(self) -> Any:
         # Explain that no interaction is required

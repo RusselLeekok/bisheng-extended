@@ -22,7 +22,7 @@ services:
 
   redis:
     container_name: bisheng-redis
-    image: redis:7.0.4
+    image: redis/redis-stack-server:latest
     ports:
       - "6379:6379"
     environment:
@@ -30,7 +30,7 @@ services:
     volumes:
       - ${DOCKER_VOLUME_DIRECTORY:-.}/data/redis:/data
       - ${DOCKER_VOLUME_DIRECTORY:-.}/redis/redis.conf:/etc/redis.conf
-    command: redis-server /etc/redis.conf
+    command: redis-stack-server /etc/redis.conf
     healthcheck:
       test: ["CMD-SHELL", 'redis-cli ping|grep -e "PONG\|NOAUTH"']
       interval: 10s

@@ -79,6 +79,23 @@ class InputNode(BaseNode):
             return False
         raise IgnoreException(f'{self.name} -- workflow node is update')
 
+    def dump_snapshot(self) -> Dict[str, Any]:
+        snapshot = super().dump_snapshot()
+        snapshot.update({
+            'node_params_map': copy.deepcopy(self._node_params_map),
+            'file_key_map': copy.deepcopy(self._file_key_map),
+        })
+        return snapshot
+
+    def load_snapshot(self, snapshot: Dict[str, Any] | None):
+        super().load_snapshot(snapshot)
+        if not snapshot:
+            return
+        if 'node_params_map' in snapshot:
+            self._node_params_map = copy.deepcopy(snapshot['node_params_map'])
+        if 'file_key_map' in snapshot:
+            self._file_key_map = copy.deepcopy(snapshot['file_key_map'])
+
     def get_input_schema(self) -> Any:
         if self.is_dialog_input():
             try:

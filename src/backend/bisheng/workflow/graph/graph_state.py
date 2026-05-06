@@ -14,6 +14,35 @@ class GraphState(BaseModel):
     # Global Variable Pool
     variables_pool: Dict[str, Dict[str, Any]] = Field(default_factory=dict, description='Global Variable Pool: {node_id: {key: value}}')
 
+    def dump_snapshot(self) -> Dict[str, Any]:
+        messages = []
+        if self.history_memory:
+            for message in self.history_memory.chat_memory.messages:
+                messages.append({
+                    'type': 'human' if isinstance(message, HumanMessage) else 'ai',
+                    'content': message.content,
+                })
+        return {
+            'variables_pool': self.variables_pool,
+            'history_k': self.history_memory.k if self.history_memory else 10,
+            'history': messages,
+        }
+
+    @classmethod
+    def from_snapshot(cls, snapshot: Optional[Dict[str, Any]] = None) -> "GraphState":
+        state = cls()
+        if not snapshot:
+            return state
+        state.variables_pool = snapshot.get('variables_pool', {})
+        state.history_memory = ConversationBufferWindowMemory(k=snapshot.get('history_k', 10))
+        for message in snapshot.get('history', []):
+            content = message.get('content', '')
+            if message.get('type') == 'human':
+                state.history_memory.chat_memory.add_messages([HumanMessage(content=content)])
+            else:
+                state.history_memory.chat_memory.add_messages([AIMessage(content=content)])
+        return state
+
     def get_history_memory(self, count: int) -> str:
         """ Get chat history
         'Cause it's not.1Right.1, so rewrite buffer_as_str"""

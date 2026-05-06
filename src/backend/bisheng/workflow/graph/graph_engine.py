@@ -7,6 +7,7 @@ from langgraph.graph import StateGraph
 from loguru import logger
 from typing_extensions import TypedDict
 
+from bisheng.common.services.config_service import settings
 from bisheng.utils.exceptions import IgnoreException
 from bisheng.workflow.callback.base_callback import BaseCallback
 from bisheng.workflow.callback.event import UserInputData
@@ -33,13 +34,17 @@ class GraphEngine:
                  workflow_data: Dict = None,
                  async_mode: bool = False,
                  max_steps: int = 0,
-                 callback: BaseCallback = None):
+                 callback: BaseCallback = None,
+                 unique_id: str = None,
+                 snapshot: Dict[str, Any] = None):
         self.user_id = user_id
         self.workflow_id = workflow_id
         self.workflow_name = workflow_name
         self.workflow_data = workflow_data
         self.max_steps = max_steps
         self.async_mode = async_mode
+        self.unique_id = unique_id or workflow_id
+        self.snapshot = snapshot or {}
         # Callbacks
         self.callback = callback
 
@@ -56,15 +61,22 @@ class GraphEngine:
         self.condition_nodes = []
 
         self.edges = None
-        self.graph_state = GraphState()
+        self.graph_state = GraphState.from_snapshot(self.snapshot.get('graph_state'))
 
         # init langgraph state graph
         self.graph_builder = StateGraph(TempState)
         self.graph = None
-        self.graph_config = {'configurable': {'thread_id': '1'}, 'recursion_limit': 50}
+        self.graph_config = {
+            'configurable': {
+                'thread_id': self.unique_id,
+                'checkpoint_ns': '',
+            },
+            'recursion_limit': 50,
+        }
+        self._checkpointer_ctx = None
 
-        self.status = WorkflowStatus.RUNNING.value
-        self.reason = ''  # Failure Reason
+        self.status = self.snapshot.get('status', WorkflowStatus.RUNNING.value)
+        self.reason = self.snapshot.get('reason', '')  # Failure Reason
 
         self.build_edges()
         self.build_nodes()
@@ -197,6 +209,45 @@ class GraphEngine:
 
         mark_node_level(start_node, {}, 0)
 
+    def build_checkpointer(self):
+        if not isinstance(settings.redis_url, str):
+            logger.warning('workflow redis checkpoint disabled because redis_url is not a plain redis url')
+            return MemorySaver()
+        try:
+            from langgraph.checkpoint.redis import RedisSaver
+        except Exception as e:
+            logger.warning(f'workflow redis checkpoint disabled: {e}')
+            return MemorySaver()
+
+        try:
+            ttl_minutes = settings.get_workflow_conf().timeout + 60
+            saver_or_ctx = RedisSaver.from_conn_string(
+                settings.redis_url,
+                ttl={'default_ttl': ttl_minutes, 'refresh_on_read': True},
+            )
+            if hasattr(saver_or_ctx, '__enter__'):
+                self._checkpointer_ctx = saver_or_ctx
+                saver = saver_or_ctx.__enter__()
+            else:
+                saver = saver_or_ctx
+            saver.setup()
+            return saver
+        except Exception as e:
+            logger.warning(f'workflow redis checkpoint setup failed, fallback to memory checkpoint: {e}')
+            return MemorySaver()
+
+    def dump_snapshot(self) -> Dict[str, Any]:
+        nodes_snapshot = {}
+        for node_id, node_instance in self.nodes_map.items():
+            if hasattr(node_instance, 'dump_snapshot'):
+                nodes_snapshot[node_id] = node_instance.dump_snapshot()
+        return {
+            'status': self.status,
+            'reason': self.reason,
+            'graph_state': self.graph_state.dump_snapshot(),
+            'nodes': nodes_snapshot,
+        }
+
     def init_nodes(self, nodes):
         """ return node id """
         start_node = None
@@ -219,6 +270,7 @@ class GraphEngine:
                                                       max_steps=self.max_steps,
                                                       callback=self.callback,
                                                       workflow_name=self.workflow_name)
+            node_instance.load_snapshot(self.snapshot.get('nodes', {}).get(node_data.id))
             if node_instance.is_condition_node():
                 self.condition_nodes.append(node_instance.id)
             self.nodes_map[node_data.id] = node_instance
@@ -275,7 +327,7 @@ class GraphEngine:
         self.build_more_fan_in_node()
 
         # compile langgraph
-        self.graph = self.graph_builder.compile(checkpointer=MemorySaver(),
+        self.graph = self.graph_builder.compile(checkpointer=self.build_checkpointer(),
                                                 interrupt_before=interrupt_nodes)
         self.graph_config['recursion_limit'] = max(
             (len(nodes) - len(end_nodes) - 1) * self.max_steps, 1) + len(end_nodes) + 1
