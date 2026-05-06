@@ -1,7 +1,14 @@
 from typing import Any, Dict, Optional, List
 
 from langchain.memory import ConversationBufferWindowMemory
-from langchain_core.messages import AIMessage, HumanMessage, get_buffer_string, BaseMessage
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    get_buffer_string,
+    BaseMessage,
+    messages_from_dict,
+    messages_to_dict,
+)
 from pydantic import BaseModel, Field
 
 
@@ -13,6 +20,35 @@ class GraphState(BaseModel):
 
     # Global Variable Pool
     variables_pool: Dict[str, Dict[str, Any]] = Field(default_factory=dict, description='Global Variable Pool: {node_id: {key: value}}')
+
+    def dump_runtime_state(self) -> Dict[str, Any]:
+        """Dump picklable graph state for workflow resume."""
+        history_state = None
+        if self.history_memory:
+            history_state = {
+                'k': self.history_memory.k,
+                'human_prefix': self.history_memory.human_prefix,
+                'ai_prefix': self.history_memory.ai_prefix,
+                'messages': messages_to_dict(self.history_memory.chat_memory.messages),
+            }
+        return {
+            'variables_pool': self.variables_pool,
+            'history_memory': history_state,
+        }
+
+    def restore_runtime_state(self, state: Dict[str, Any]):
+        """Restore graph state dumped by dump_runtime_state."""
+        self.variables_pool = state.get('variables_pool') or {}
+        history_state = state.get('history_memory')
+        if not history_state:
+            return
+        self.history_memory = ConversationBufferWindowMemory(
+            k=history_state.get('k', 10),
+            human_prefix=history_state.get('human_prefix', 'Human'),
+            ai_prefix=history_state.get('ai_prefix', 'AI'),
+        )
+        self.history_memory.chat_memory.add_messages(
+            messages_from_dict(history_state.get('messages') or []))
 
     def get_history_memory(self, count: int) -> str:
         """ Get chat history

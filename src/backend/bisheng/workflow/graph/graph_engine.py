@@ -1,4 +1,5 @@
 import operator
+from collections import defaultdict
 from typing import Annotated, Any, Dict
 
 from langgraph.checkpoint.memory import MemorySaver
@@ -33,13 +34,15 @@ class GraphEngine:
                  workflow_data: Dict = None,
                  async_mode: bool = False,
                  max_steps: int = 0,
-                 callback: BaseCallback = None):
+                 callback: BaseCallback = None,
+                 run_id: str = None):
         self.user_id = user_id
         self.workflow_id = workflow_id
         self.workflow_name = workflow_name
         self.workflow_data = workflow_data
         self.max_steps = max_steps
         self.async_mode = async_mode
+        self.run_id = run_id or workflow_id or '1'
         # Callbacks
         self.callback = callback
 
@@ -61,7 +64,14 @@ class GraphEngine:
         # init langgraph state graph
         self.graph_builder = StateGraph(TempState)
         self.graph = None
-        self.graph_config = {'configurable': {'thread_id': '1'}, 'recursion_limit': 50}
+        self.checkpointer = None
+        self.graph_config = {
+            'configurable': {
+                'thread_id': self.run_id,
+                'checkpoint_ns': '',
+            },
+            'recursion_limit': 50,
+        }
 
         self.status = WorkflowStatus.RUNNING.value
         self.reason = ''  # Failure Reason
@@ -275,8 +285,9 @@ class GraphEngine:
         self.build_more_fan_in_node()
 
         # compile langgraph
-        self.graph = self.graph_builder.compile(checkpointer=MemorySaver(),
-                                                interrupt_before=interrupt_nodes)
+        self.checkpointer = MemorySaver()
+        self.graph = self.graph_builder.compile(checkpointer=self.checkpointer,
+                                                 interrupt_before=interrupt_nodes)
         self.graph_config['recursion_limit'] = max(
             (len(nodes) - len(end_nodes) - 1) * self.max_steps, 1) + len(end_nodes) + 1
 
@@ -284,6 +295,98 @@ class GraphEngine:
         # with open(f"./bisheng/data/graph/graph_{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.png",
         #           'wb') as f:
         #     f.write(self.graph.get_graph().draw_mermaid_png())
+
+    @staticmethod
+    def _plain_checkpointer_storage(storage):
+        return {
+            thread_id: {checkpoint_ns: dict(checkpoints)
+                        for checkpoint_ns, checkpoints in namespaces.items()}
+            for thread_id, namespaces in storage.items()
+        }
+
+    @staticmethod
+    def _restore_checkpointer_storage(storage):
+        restored = defaultdict(lambda: defaultdict(dict))
+        for thread_id, namespaces in (storage or {}).items():
+            restored[thread_id] = defaultdict(dict, {
+                checkpoint_ns: dict(checkpoints)
+                for checkpoint_ns, checkpoints in namespaces.items()
+            })
+        return restored
+
+    def dump_runtime_snapshot(self) -> Dict[str, Any]:
+        node_state = {}
+        for node_id, node_instance in self.nodes_map.items():
+            if node_instance.type == NodeType.FAKE_OUTPUT.value:
+                continue
+            one_state = {
+                'current_step': node_instance.current_step,
+                'node_params': node_instance.node_params,
+                'exec_unique_id': node_instance.exec_unique_id,
+                'other_node_variable': node_instance.other_node_variable,
+            }
+            for attr in [
+                    '_handled_output_result',
+                    '_parsed_output_msg',
+                    '_parsed_files',
+                    '_source_documents',
+                    '_next_node_id',
+                    '_variable_key_value',
+            ]:
+                if hasattr(node_instance, attr):
+                    one_state[attr] = getattr(node_instance, attr)
+            node_state[node_id] = one_state
+
+        return {
+            'snapshot_version': 1,
+            'run_id': self.run_id,
+            'status': self.status,
+            'reason': self.reason,
+            'graph_config': self.graph_config,
+            'graph_state': self.graph_state.dump_runtime_state(),
+            'nodes': node_state,
+            'checkpointer': {
+                'storage': self._plain_checkpointer_storage(self.checkpointer.storage),
+                'writes': {key: dict(value) for key, value in self.checkpointer.writes.items()},
+                'blobs': dict(self.checkpointer.blobs),
+            },
+        }
+
+    def restore_runtime_snapshot(self, snapshot: Dict[str, Any]):
+        if snapshot.get('snapshot_version') != 1:
+            raise ValueError('workflow snapshot version mismatch')
+        self.status = snapshot.get('status') or WorkflowStatus.INPUT.value
+        self.reason = snapshot.get('reason') or ''
+        self.graph_config = snapshot.get('graph_config') or self.graph_config
+        self.graph_config.setdefault('configurable', {})
+        self.graph_config['configurable'].setdefault('thread_id', self.run_id)
+        self.graph_config['configurable'].setdefault('checkpoint_ns', '')
+
+        self.graph_state.restore_runtime_state(snapshot.get('graph_state') or {})
+        for node_id, one_state in (snapshot.get('nodes') or {}).items():
+            node_instance = self.nodes_map.get(node_id)
+            if not node_instance:
+                continue
+            node_instance.current_step = one_state.get('current_step', node_instance.current_step)
+            node_instance.node_params = one_state.get('node_params', node_instance.node_params)
+            node_instance.exec_unique_id = one_state.get('exec_unique_id')
+            node_instance.other_node_variable = one_state.get('other_node_variable') or {}
+            for attr in [
+                    '_handled_output_result',
+                    '_parsed_output_msg',
+                    '_parsed_files',
+                    '_source_documents',
+                    '_next_node_id',
+                    '_variable_key_value',
+            ]:
+                if attr in one_state and hasattr(node_instance, attr):
+                    setattr(node_instance, attr, one_state[attr])
+
+        checkpointer_state = snapshot.get('checkpointer') or {}
+        self.checkpointer.storage = self._restore_checkpointer_storage(
+            checkpointer_state.get('storage'))
+        self.checkpointer.writes = defaultdict(dict, checkpointer_state.get('writes') or {})
+        self.checkpointer.blobs = dict(checkpointer_state.get('blobs') or {})
 
     def _run(self, input_data: Any):
         try:

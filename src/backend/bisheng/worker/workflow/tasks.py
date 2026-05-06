@@ -20,6 +20,7 @@ from bisheng.workflow.graph.workflow import Workflow
 workflow_stateful_worker = StatefulWorker(queue_prefix="workflow_celery", bound_nodes_prefix="workflow_bound_nodes:")
 # Stores global workflow objects
 _global_workflow: dict[str, Workflow] = {}
+_SNAPSHOT_NOT_FOUND = 'workflow snapshot expired or not found'
 
 
 def _clear_workflow_obj(unique_id: str):
@@ -29,6 +30,32 @@ def _clear_workflow_obj(unique_id: str):
         logger.debug(f'clear workflow object for unique_id: {unique_id}')
     else:
         logger.warning(f'workflow object not found for unique_id: {unique_id}')
+
+
+def _build_workflow(redis_callback: RedisCallback, workflow_data: dict) -> Workflow:
+    workflow_conf = settings.get_workflow_conf()
+    workflow_info = FlowDao.get_flow_by_id(redis_callback.workflow_id)
+    workflow_name = workflow_info.name if workflow_info else redis_callback.workflow_id
+    workflow = Workflow(redis_callback.workflow_id, workflow_name,
+                        redis_callback.user_id, workflow_data, False,
+                        workflow_conf.max_steps,
+                        workflow_conf.timeout,
+                        redis_callback,
+                        run_id=redis_callback.unique_id)
+    redis_callback.workflow = workflow
+    return workflow
+
+
+def _restore_workflow_from_snapshot(redis_callback: RedisCallback) -> Workflow:
+    snapshot = redis_callback.get_workflow_snapshot()
+    workflow_data = redis_callback.get_workflow_data()
+    if not snapshot or not workflow_data:
+        raise Exception(_SNAPSHOT_NOT_FOUND)
+    workflow = _build_workflow(redis_callback, workflow_data)
+    workflow.restore_runtime_snapshot(snapshot)
+    _global_workflow[redis_callback.unique_id] = workflow
+    logger.info(f'restore workflow from redis snapshot: unique_id={redis_callback.unique_id}')
+    return workflow
 
 
 def _judge_workflow_status(redis_callback: RedisCallback, workflow: Workflow):
@@ -41,7 +68,7 @@ def _judge_workflow_status(redis_callback: RedisCallback, workflow: Workflow):
     if workflow.status() == WorkflowStatus.INPUT.value:
         # If it is an input state, place the object in memory
         _global_workflow[redis_callback.unique_id] = workflow
-        # redis_callback.save_workflow_object(workflow)
+        redis_callback.save_workflow_snapshot(workflow.dump_runtime_snapshot())
         redis_callback.set_workflow_status(status, reason)
         return
     logger.error(f'unexpected workflow status error: {status}')
@@ -61,15 +88,7 @@ def _execute_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: i
             raise Exception('workflow data not found maybe data is expired')
 
         # init workflow
-        workflow_conf = settings.get_workflow_conf()
-        workflow_info = FlowDao.get_flow_by_id(workflow_id)
-        workflow_name = workflow_info.name if workflow_info else workflow_id
-        workflow = Workflow(workflow_id, workflow_name,
-                            user_id, workflow_data, False,
-                            workflow_conf.max_steps,
-                            workflow_conf.timeout,
-                            redis_callback)
-        redis_callback.workflow = workflow
+        workflow = _build_workflow(redis_callback, workflow_data)
         status, reason = workflow.run()
         _judge_workflow_status(redis_callback, workflow)
     except IgnoreException as e:
@@ -118,7 +137,7 @@ def _continue_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: 
     try:
         workflow = _global_workflow.get(redis_callback.unique_id, None)
         if not workflow:
-            raise Exception('workflow object not found maybe data is expired')
+            workflow = _restore_workflow_from_snapshot(redis_callback)
         if workflow.status() not in [WorkflowStatus.INPUT.value, WorkflowStatus.INPUT_OVER.value]:
             raise Exception(f'workflow status is {workflow.status()} not INPUT')
         user_input = redis_callback.get_user_input()
@@ -187,5 +206,6 @@ def stop_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: int):
         status = WorkflowStatus.FAILED.value
         reason = 'workflow stop by user'
         redis_callback.set_workflow_status(status, reason)
+    redis_callback.clear_workflow_snapshot()
     _clear_workflow_obj(unique_id)
     logger.info(f'workflow stop by user {user_id}')
