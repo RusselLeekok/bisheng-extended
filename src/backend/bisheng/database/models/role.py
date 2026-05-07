@@ -9,6 +9,8 @@ from bisheng.core.database import get_sync_db_session, get_async_db_session
 from bisheng.database.constants import AdminRole
 from bisheng.database.models.role_access import RoleAccess
 from bisheng.user.domain.models.user_role import UserRole
+from sqlalchemy import Column, DateTime, text, func, delete, UniqueConstraint
+
 
 
 class RoleBase(SQLModelSerializable):
@@ -107,18 +109,34 @@ class RoleDao(RoleBase):
             result = await session.execute(select(Role).where(Role.id == role_id))
             return result.scalars().first()
 
+    # @classmethod
+    # def delete_role_by_group_id(cls, group_id: int):
+    #     """
+    #     Delete all roles under the grouping and clean up the corresponding roles for the user
+    #     """
+    #     from bisheng.user.domain.models.user_role import UserRole
+    #     with get_sync_db_session() as session:
+    #         # Clean corresponding users
+    #         all_user = select(UserRole, Role).join(
+    #             Role, and_(UserRole.role_id == Role.id,
+    #                        Role.group_id == group_id)).group_by(UserRole.id)
+    #         all_user = session.exec(all_user).all()
+    #         session.exec(delete(UserRole).where(UserRole.id.in_([one.UserRole.id for one in all_user])))
+    #         session.exec(delete(Role).where(Role.group_id == group_id))
+    #         session.commit()
+
     @classmethod
     def delete_role_by_group_id(cls, group_id: int):
         """
         Delete all roles under the grouping and clean up the corresponding roles for the user
         """
-        from bisheng.user.domain.models.user_role import UserRole
         with get_sync_db_session() as session:
-            # Clean corresponding users
-            all_user = select(UserRole, Role).join(
-                Role, and_(UserRole.role_id == Role.id,
-                           Role.group_id == group_id)).group_by(UserRole.id)
-            all_user = session.exec(all_user).all()
-            session.exec(delete(UserRole).where(UserRole.id.in_([one.UserRole.id for one in all_user])))
+            role_ids = session.exec(select(Role.id).where(Role.group_id == group_id)).all()
+
+            if role_ids:
+                session.exec(delete(UserRole).where(UserRole.role_id.in_(role_ids)))
+                session.exec(delete(RoleAccess).where(RoleAccess.role_id.in_(role_ids)))
+
             session.exec(delete(Role).where(Role.group_id == group_id))
             session.commit()
+
