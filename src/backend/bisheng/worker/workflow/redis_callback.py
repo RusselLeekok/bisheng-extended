@@ -88,8 +88,14 @@ class RedisCallback(BaseCallback):
     def set_workflow_snapshot(self, data: dict):
         self.redis_client.set(self.workflow_snapshot_key, data, expiration=self.workflow_expire_time)
 
+    def save_workflow_snapshot(self, snapshot: dict):
+        self.set_workflow_snapshot(snapshot)
+
     def get_workflow_snapshot(self) -> dict | None:
         return self.redis_client.get(self.workflow_snapshot_key)
+
+    def clear_workflow_snapshot(self):
+        self.redis_client.delete(self.workflow_snapshot_key)
 
     def set_workflow_status(self, status: str, reason: str = None):
         self.redis_client.set(self.workflow_status_key,
@@ -130,19 +136,6 @@ class RedisCallback(BaseCallback):
         await self.redis_client.adelete(self.workflow_stop_key)
         await self.redis_client.adelete(self.workflow_data_key)
         await self.redis_client.adelete(self.workflow_snapshot_key)
-<<<<<<< HEAD
-=======
-
-    def save_workflow_snapshot(self, snapshot: dict):
-        self.redis_client.set(self.workflow_snapshot_key, snapshot,
-                              expiration=self.workflow_expire_time)
-
-    def get_workflow_snapshot(self) -> dict | None:
-        return self.redis_client.get(self.workflow_snapshot_key)
-
-    def clear_workflow_snapshot(self):
-        self.redis_client.delete(self.workflow_snapshot_key)
->>>>>>> 93a9fa72d5d43587dfae5aca9aff877f37dd795b
 
     def insert_workflow_response(self, event: dict):
         self.redis_client.rpush(self.workflow_event_key, json.dumps(event), expiration=self.workflow_expire_time)
