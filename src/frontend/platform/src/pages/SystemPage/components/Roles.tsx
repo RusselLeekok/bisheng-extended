@@ -83,10 +83,6 @@ export default function Roles() {
     useEffect(() => {
         getUserGroupsApi().then((res: any) => {
             const groups = res.records.map(ug => ({ label: ug.group_name, value: ug.id }))
-            // const gourps = res.records.map(ug => ({
-            //     label: ug.group_name,
-            //     value: String(ug.id)
-            // }))
             // 获取最近修改用户组
             dispatch({ type: 'SET_GROUP', payload: groups[0].value });
             dispatch({ type: 'SET_GROUPS', payload: groups });

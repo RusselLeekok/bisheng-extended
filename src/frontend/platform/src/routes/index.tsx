@@ -106,22 +106,22 @@ const privateRouter = [
       { path: "build/skill", element: <L2Edit />, permission: 'build', },
       { path: "build/skill/:id/:vid", element: <L2Edit />, permission: 'build', },
       { path: "build/temps/:type", element: <Templates />, permission: 'build', },
-      { path: "model/management", element: <Management />, permission: 'model' },
-      { path: "model/finetune", element: <Finetune />, permission: 'model' },
-      { path: "model", element: <Navigate to="management" replace />, permission: 'model' },
+      { path: "model/management", element: <Management /> },
+      { path: "model/finetune", element: <Finetune /> },
+      { path: "model", element: <Navigate to="management" replace /> },
       { path: "sys", element: <SystemPage />, permission: 'sys' },
 
       { path: "api-keys", element: <ApiKeyGuard />, permission: 'api_key' },
-      { path: "log", element: <LogPage />, permission: 'log' },
-      { path: "log/chatlog/:fid/:cid/:type", element: <AppChatDetail />, permission: 'log' },
-      { path: "log/chatlog/:cid", element: <DailyChatDetail />, permission: 'log' },
-      { path: "evaluation", element: <EvaluatingPage />, permission: 'evaluation' },
-      { path: "evaluation/create", element: <EvaluatingCreate />, permission: 'evaluation' },
-      { path: "dataset", element: <DataSetPage />, permission: 'admin' },
+      { path: "log", element: <LogPage /> },
+      { path: "log/chatlog/:fid/:cid/:type", element: <AppChatDetail /> },
+      { path: "log/chatlog/:cid", element: <DailyChatDetail /> },
+      { path: "evaluation", element: <EvaluatingPage /> },
+      { path: "evaluation/create", element: <EvaluatingCreate /> },
+      { path: "dataset", element: <DataSetPage /> },
       { path: "label", element: <LabelPage /> },
       { path: "label/:id", element: <TaskApps /> },
       { path: "label/chat/:id/:fid/:cid/:type", element: <TaskAppChats /> },
-      { path: "dashboard", element: <Dashboard />, permission: 'board' },
+      { path: "dashboard", element: <Dashboard /> },
     ],
   },
   { path: "dashboard/:id", element: <EditorPage />, errorElement: <RouteErrorBoundary />, permission: 'board', },
@@ -173,14 +173,16 @@ export const getPrivateRouter = (permissions) => {
   const filterMenuItem = (_privateRouter) => {
     const result = _privateRouter.reduce((res, cur) => {
       // 递归
-      const children = cur.children?.length ? filterMenuItem(cur.children) : undefined
+      if (cur.children?.length) {
+        cur.children = filterMenuItem(cur.children)
+      }
 
-      const { permission, children: _children, ...other } = cur
+      const { permission, ...other } = cur
       if (permission && !permissions.includes(permission)) {
         return res
       }
 
-      res.push(children ? { ...other, children } : other)
+      res.push(other)
       return res
     }, [])
 
