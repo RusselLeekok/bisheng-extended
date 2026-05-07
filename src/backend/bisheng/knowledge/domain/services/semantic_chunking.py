@@ -131,13 +131,30 @@ JSON 格式：
     def _parse_response(self, response: Any, source_text: str) -> List[str]:
         if not isinstance(response, str):
             response = str(response)
-        payload = self._extract_json(response)
+        try:
+            payload = self._extract_json(response)
+        except SemanticChunkingError as exc:
+            result = self._extract_plain_text_chunks(response)
+            if result:
+                try:
+                    self._validate_chunks(result, source_text)
+                    return result
+                except SemanticChunkingError:
+                    pass
+            raise exc
         try:
             data = json.loads(payload)
         except json.JSONDecodeError as exc:
-            raise SemanticChunkingError(f"invalid semantic chunking json: {exc}") from exc
+            try:
+                data = json.loads(self._repair_json_backslashes(payload))
+            except json.JSONDecodeError:
+                result = self._extract_content_fields_loose(payload)
+                if result:
+                    self._validate_chunks(result, source_text)
+                    return result
+                raise SemanticChunkingError(f"invalid semantic chunking json: {exc}") from exc
 
-        chunks = data.get("chunks")
+        chunks = data.get("chunks") if isinstance(data, dict) else data
         if not isinstance(chunks, list):
             raise SemanticChunkingError("semantic chunking json missing chunks")
 
@@ -157,11 +174,135 @@ JSON 格式：
         fenced = re.search(r'```(?:json)?\s*(.*?)```', text, flags=re.S | re.I)
         if fenced:
             text = fenced.group(1).strip()
-        start = text.find('{')
-        end = text.rfind('}')
+        object_start = text.find('{')
+        array_start = text.find('[')
+        candidates = [pos for pos in (object_start, array_start) if pos != -1]
+        if not candidates:
+            raise SemanticChunkingError("semantic chunking response is not json")
+        start = min(candidates)
+        end_char = '}' if start == object_start else ']'
+        end = text.rfind(end_char)
         if start == -1 or end == -1 or end <= start:
             raise SemanticChunkingError("semantic chunking response is not json")
         return text[start:end + 1]
+
+    @staticmethod
+    def _extract_plain_text_chunks(text: str) -> List[str]:
+        text = re.sub(r'```(?:json|text)?', '', text, flags=re.I).replace('```', '').strip()
+        if not text:
+            return []
+
+        bullet_pattern = re.compile(r'(?m)^\s*(?:[-*]|\d+[.)、])\s+(.+?)(?=^\s*(?:[-*]|\d+[.)、])\s+|\Z)', re.S)
+        bullet_chunks = [match.group(1).strip() for match in bullet_pattern.finditer(text)]
+        if bullet_chunks:
+            return [chunk for chunk in bullet_chunks if chunk]
+
+        blocks = [block.strip() for block in re.split(r'\n\s*\n', text) if block.strip()]
+        if len(blocks) > 1:
+            return blocks
+        return [text]
+
+    @staticmethod
+    def _escape_invalid_json_backslashes(text: str) -> str:
+        result = []
+        in_string = False
+        escaped = False
+        valid_escapes = {'"', '\\', '/', 'b', 'f', 'n', 'r', 't', 'u'}
+        for index, char in enumerate(text):
+            if not in_string:
+                result.append(char)
+                if char == '"':
+                    in_string = True
+                continue
+
+            if escaped:
+                if char not in valid_escapes:
+                    result.append('\\\\')
+                    result.append(char)
+                else:
+                    result.append('\\')
+                    result.append(char)
+                escaped = False
+                continue
+
+            if char == '\\':
+                escaped = True
+                continue
+            if char == '"':
+                in_string = False
+            result.append(char)
+
+        if escaped:
+            result.append('\\\\')
+        return ''.join(result)
+
+    @classmethod
+    def _extract_content_fields_loose(cls, text: str) -> List[str]:
+        chunks: List[str] = []
+        key_pattern = re.compile(r'"content"\s*:\s*"')
+        cursor = 0
+        while True:
+            match = key_pattern.search(text, cursor)
+            if not match:
+                break
+            pos = match.end()
+            chars: List[str] = []
+            escaped = False
+            while pos < len(text):
+                char = text[pos]
+                if escaped:
+                    chars.append('\\')
+                    chars.append(char)
+                    escaped = False
+                    pos += 1
+                    continue
+                if char == '\\':
+                    escaped = True
+                    pos += 1
+                    continue
+                if char == '"' and cls._looks_like_json_string_end(text, pos):
+                    break
+                chars.append(char)
+                pos += 1
+            if pos >= len(text):
+                break
+            content = cls._decode_loose_json_string(''.join(chars)).strip()
+            if content:
+                chunks.append(content)
+            cursor = pos + 1
+        return chunks
+
+    @staticmethod
+    def _looks_like_json_string_end(text: str, quote_pos: int) -> bool:
+        pos = quote_pos + 1
+        while pos < len(text) and text[pos].isspace():
+            pos += 1
+        if pos >= len(text) or text[pos] not in "},":
+            return False
+        return True
+
+    @classmethod
+    def _decode_loose_json_string(cls, value: str) -> str:
+        repaired = cls._repair_json_backslashes(value)
+        repaired = repaired.replace('"', '\\"')
+        try:
+            return json.loads(f'"{repaired}"')
+        except json.JSONDecodeError:
+            return value.replace('\\n', '\n').replace('\\r', '\r').replace('\\"', '"')
+
+    @classmethod
+    def _repair_json_backslashes(cls, text: str) -> str:
+        text = cls._escape_windows_path_backslashes(text)
+        return cls._escape_invalid_json_backslashes(text)
+
+    @staticmethod
+    def _escape_windows_path_backslashes(text: str) -> str:
+        pattern = re.compile(r'([A-Za-z]:\\(?:[^"\\]|\\.)*)')
+
+        def replace(match: re.Match) -> str:
+            return match.group(1).replace('\\', '\\\\')
+
+        return pattern.sub(replace, text)
 
     @staticmethod
     def _normalize_text(text: str) -> str:
@@ -416,9 +557,19 @@ JSON 格式：
         cursor = 0
         covered_ranges: List[tuple[int, int]] = []
         unmapped_count = 0
+        unmapped_table_count = 0
         for chunk in chunks:
             start, end = self._find_chunk_range(source_text, chunk, cursor)
             if start == -1:
+                if self._is_table_like_chunk(chunk):
+                    unmapped_table_count += 1
+                    logger.warning(
+                        "semantic_chunk_unmapped_table_accepted index={} head={} tail={}",
+                        unmapped_table_count,
+                        self._preview_text(chunk),
+                        self._tail_text(chunk),
+                    )
+                    continue
                 unmapped_count += 1
                 logger.warning(
                     "semantic_chunk_unmapped_ignored index={} head={} tail={}",
@@ -431,16 +582,40 @@ JSON 格式：
             covered_ranges.append((start, end))
 
         if not covered_ranges:
+            if unmapped_table_count:
+                logger.warning(
+                    "semantic_chunking_only_unmapped_tables_accepted count={}",
+                    unmapped_table_count,
+                )
+                return
             raise SemanticChunkingError("semantic chunking returned no mappable chunks")
         coverage_ratio = self._calculate_source_coverage(source_text, covered_ranges)
+        if unmapped_count and coverage_ratio < 0.7:
+            raise SemanticChunkingError("semantic chunking contains rewritten chunks")
         if coverage_ratio < 0.7:
-            raise SemanticChunkingError("semantic chunking lost too much source content")
-        if unmapped_count:
             logger.warning(
-                "semantic_chunking_continue_with_unmapped_chunks ignored={} coverage={:.3f}",
-                unmapped_count,
+                "semantic_chunking_low_coverage coverage={:.3f} action=preserve_source_gaps",
                 coverage_ratio,
             )
+        if unmapped_count:
+            logger.warning(
+                "semantic_chunking_continue_with_unmapped_chunks ignored={} accepted_tables={} coverage={:.3f}",
+                unmapped_count,
+                unmapped_table_count,
+                coverage_ratio,
+            )
+
+    @staticmethod
+    def _is_table_like_chunk(text: str) -> bool:
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        table_lines = [line for line in lines if line.count("|") >= 2]
+        if len(table_lines) >= 2:
+            return True
+        aligned_columns = [
+            line for line in lines
+            if len(re.split(r'\s{2,}|\t+', line)) >= 3
+        ]
+        return len(aligned_columns) >= 2
 
     @classmethod
     def _calculate_source_coverage(cls, source_text: str, covered_ranges: List[tuple[int, int]]) -> float:
@@ -934,6 +1109,8 @@ JSON 格式：
         for chunk in chunks:
             search_text = chunk
             start, end = self._find_chunk_range(source_text, search_text, cursor)
+            if start != -1 and start > cursor:
+                self._append_source_gap_documents(documents, source_doc.metadata, source_text, cursor, start - 1)
             if start != -1 and self._looks_like_mid_sentence_start(source_text, start, search_text):
                 boundary = self._find_nearest_boundary(source_text, cursor, start)
                 if boundary < start:
@@ -953,6 +1130,17 @@ JSON 格式：
             if start != -1:
                 cursor = max(cursor, end + 1)
             else:
+                if self._is_table_like_chunk(search_text):
+                    logger.warning(
+                        "semantic_chunk_create_accept_unmapped_table head={} tail={}",
+                        self._preview_text(search_text),
+                        self._tail_text(search_text),
+                    )
+                    metadata = self._metadata_for_range(source_doc.metadata, source_text, -1, -1)
+                    metadata['semantic_unmapped_table'] = True
+                    for final_content in self._finalize_page_content(search_text):
+                        documents.append(Document(page_content=final_content, metadata=copy.deepcopy(metadata)))
+                    continue
                 logger.warning(
                     "semantic_chunk_create_skip_unmapped head={} tail={}",
                     self._preview_text(search_text),
@@ -963,11 +1151,37 @@ JSON 格式：
             page_content = source_text[start:end + 1] if start != -1 else search_text
             for final_content in self._finalize_page_content(page_content):
                 documents.append(Document(page_content=final_content, metadata=copy.deepcopy(metadata)))
+        if cursor < len(source_text):
+            self._append_source_gap_documents(documents, source_doc.metadata, source_text, cursor, len(source_text) - 1)
         if not documents:
             raise SemanticChunkingError("semantic chunking returned no mappable documents")
         documents = self._merge_small_documents(documents, source_text)
         documents = self._add_title_context(documents, source_text)
         return self._add_overlap_context(documents, source_text)
+
+    def _append_source_gap_documents(
+            self,
+            documents: List[Document],
+            metadata: dict,
+            source_text: str,
+            start: int,
+            end: int,
+    ):
+        gap_text = source_text[start:end + 1]
+        if not self._is_meaningful_source_gap(gap_text):
+            return
+        gap_metadata = self._metadata_for_range(metadata, source_text, start, end)
+        gap_metadata['semantic_gap_filled'] = True
+        for final_content in self._finalize_page_content(gap_text):
+            documents.append(Document(page_content=final_content, metadata=copy.deepcopy(gap_metadata)))
+
+    @classmethod
+    def _is_meaningful_source_gap(cls, text: str) -> bool:
+        normalized = cls._normalize_for_match(
+            cls._remove_source_noise(cls._remove_image_markdown_lines(text)),
+            ignore_punctuation=True,
+        )
+        return len(normalized) >= 10
 
     def _finalize_page_content(self, page_content: str) -> List[str]:
         page_content = self._remove_image_markdown_lines(page_content)

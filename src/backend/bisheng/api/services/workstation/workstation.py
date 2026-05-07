@@ -305,11 +305,11 @@ class WorkStationService(BaseService):
                 max_content=max_token,
                 rerank=None,
                 enable_content_truncate=True,
-                rrf_top_k=15,
+                rrf_top_k=50,
                 rrf_remove_zero_score=True,
                 sort_by_source_and_index=True,
                 mmr_embedding=mmr_embedding,
-                mmr_top_k=25,
+                mmr_top_k=100,
                 mmr_lambda=0.8,
             )
 

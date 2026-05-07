@@ -62,6 +62,50 @@ def test_semantic_chunking_accepts_fenced_json():
     assert len(docs) == 2
 
 
+def test_semantic_chunking_repairs_invalid_json_backslash_escape():
+    text = "Path C:\\tmp\\image.png is preserved."
+    llm = FakeLLM('{"chunks": [{"content": "Path C:\\tmp\\image.png is preserved."}]}')
+    splitter = SemanticChunkingStrategy(llm=llm, min_chunk_size=1, chunk_overlap=0)
+
+    docs = splitter.split_documents([Document(page_content=text, metadata={})])
+
+    assert docs[0].page_content == text
+
+
+def test_semantic_chunking_extracts_content_when_json_has_unescaped_quotes():
+    text = 'The "quoted" policy stays.'
+    llm = FakeLLM('{"chunks": [{"content": "The "quoted" policy stays."}]}')
+    splitter = SemanticChunkingStrategy(llm=llm, min_chunk_size=1, chunk_overlap=0)
+
+    docs = splitter.split_documents([Document(page_content=text, metadata={})])
+
+    assert docs[0].page_content == text
+
+
+def test_semantic_chunking_accepts_top_level_json_array():
+    text = "First paragraph complete.\n\nSecond paragraph complete."
+    llm = FakeLLM('["First paragraph complete.", "Second paragraph complete."]')
+    splitter = SemanticChunkingStrategy(llm=llm, min_chunk_size=1, chunk_overlap=0)
+    splitter.small_chunk_merge_size = 1
+
+    docs = splitter.split_documents([Document(page_content=text, metadata={})])
+
+    assert [doc.page_content for doc in docs] == [
+        "First paragraph complete.",
+        "Second paragraph complete.",
+    ]
+
+
+def test_semantic_chunking_accepts_plain_text_response():
+    text = "Only one complete paragraph."
+    llm = FakeLLM(text)
+    splitter = SemanticChunkingStrategy(llm=llm, min_chunk_size=1, chunk_overlap=0)
+
+    docs = splitter.split_documents([Document(page_content=text, metadata={})])
+
+    assert docs[0].page_content == text
+
+
 def test_semantic_chunking_maps_whitespace_normalized_chunks_to_source_text():
     text = "Policy title\n\nArticle 1: mentor\nqualification rules.\n\nArticle 2: review process."
     llm = FakeLLM(
@@ -144,6 +188,21 @@ def test_semantic_chunking_coverage_deduplicates_overlapping_ranges():
     assert ratio == 0.75
 
 
+def test_semantic_chunking_fills_omitted_source_gaps():
+    text = "第一段正文内容。\n\n第二段被模型漏掉的正文内容。\n\n第三段正文内容。"
+    llm = FakeLLM(
+        '{"chunks": [{"content": "第一段正文内容。"}, {"content": "第三段正文内容。"}]}'
+    )
+    splitter = SemanticChunkingStrategy(llm=llm, min_chunk_size=1, chunk_overlap=0)
+    splitter.small_chunk_merge_size = 1
+
+    docs = splitter.split_documents([Document(page_content=text, metadata={})])
+
+    contents = [doc.page_content for doc in docs]
+    assert "第二段被模型漏掉的正文内容。" in contents
+    assert any(doc.metadata.get("semantic_gap_filled") for doc in docs)
+
+
 def test_semantic_chunking_can_map_chunk_already_covered_by_previous_cursor():
     text = (
         "前置内容。"
@@ -219,6 +278,32 @@ def test_semantic_chunking_rejects_rewritten_content():
 
     with pytest.raises(SemanticChunkingError):
         splitter.split_documents([Document(page_content=text, metadata={})])
+
+
+def test_semantic_chunking_accepts_unmapped_table_chunk():
+    text = "前置正文。"
+    table = (
+        "**9.国际标准和中国标准分**表9.标准分计算\n"
+        "| 标准分类 | 计算单位 | 分值 |\n"
+        "| 国家标准 | 项 | 100 |"
+    )
+    llm = FakeLLM(
+        '{"chunks": [{"content": "前置正文。"}, {"content": "'
+        + table.replace("\n", "\\n")
+        + '"}]}'
+    )
+    splitter = SemanticChunkingStrategy(llm=llm, min_chunk_size=1, chunk_overlap=0)
+    splitter.small_chunk_merge_size = 1
+
+    docs = splitter.split_documents([Document(page_content=text, metadata={})])
+
+    assert any("| 标准分类 | 计算单位 | 分值 |" in doc.page_content for doc in docs)
+    assert any(doc.metadata.get("semantic_unmapped_table") for doc in docs)
+
+
+def test_semantic_chunking_table_detection_does_not_use_business_keywords():
+    assert not SemanticChunkingStrategy._is_table_like_chunk("科研工作量标准分计算说明。")
+    assert SemanticChunkingStrategy._is_table_like_chunk("A  B  C\n1  2  3")
 
 
 def test_semantic_chunking_ignores_unmapped_chunk_when_coverage_is_enough():

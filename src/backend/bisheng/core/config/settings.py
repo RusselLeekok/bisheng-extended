@@ -225,6 +225,7 @@ class KnowledgeConf(BaseModel):
     """ Knowledge Configure """
     etl4lm: Etl4lmConf = Field(default_factory=Etl4lmConf)
     retrieval: KnowledgeRetrievalConf = Field(default_factory=KnowledgeRetrievalConf)
+    chunk_log_enabled: bool = Field(default=False, description='Whether to log knowledge chunk content')
 
 
 class Settings(BaseModel):

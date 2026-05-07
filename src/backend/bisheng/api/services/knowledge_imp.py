@@ -68,6 +68,10 @@ from bisheng.knowledge.domain.services.semantic_chunking import (
     SemanticChunkingError,
     SemanticChunkingStrategy,
 )
+from bisheng.knowledge.domain.services.structured_chunking import (
+    StructuredChunkingError,
+    StructuredChunkingStrategy,
+)
 from bisheng.knowledge.domain.schemas.knowledge_rag_schema import Metadata
 from bisheng.llm.domain.services import LLMService
 from bisheng.user.domain.models.user import UserDao
@@ -102,6 +106,20 @@ class KnowledgeUtils:
         res = f"{{<file_title>{metadata.get('document_name', '')}</file_title>\n"
         if metadata.get("abstract", ""):
             res += f"<file_abstract>{metadata.get('abstract', '')}</file_abstract>\n"
+        if metadata.get("doc_title", ""):
+            res += f"<doc_title>{metadata.get('doc_title', '')}</doc_title>\n"
+        if metadata.get("sub_document", ""):
+            res += f"<sub_document>{metadata.get('sub_document', '')}</sub_document>\n"
+        if metadata.get("section_path", ""):
+            res += f"<section_path>{metadata.get('section_path', '')}</section_path>\n"
+        if metadata.get("chunk_type", ""):
+            res += f"<chunk_type>{metadata.get('chunk_type', '')}</chunk_type>\n"
+        if metadata.get("table_name", ""):
+            res += f"<table_name>{metadata.get('table_name', '')}</table_name>\n"
+        if metadata.get("row_range", ""):
+            res += f"<row_range>{metadata.get('row_range', '')}</row_range>\n"
+        if metadata.get("overlap_context", ""):
+            res += f"<overlap_context>{metadata.get('overlap_context', '')}</overlap_context>\n"
         res += f"<paragraph_content>{chunk}</paragraph_content>}}"
         return res
 
@@ -259,6 +277,30 @@ async def async_images_to_minio(local_image_dir, knowledge_id, doc_id):
             )
 
 
+def _safe_update_knowledge_file(db_file: KnowledgeFile):
+    try:
+        return KnowledgeFileDao.update(db_file)
+    except Exception as exc:
+        file_id = getattr(db_file, "id", None)
+        logger.warning("knowledge_file_update_failed file_id={} error={}", file_id, exc)
+        if not file_id:
+            return db_file
+        try:
+            status = KnowledgeFileStatus(getattr(db_file, "status"))
+            KnowledgeFileDao.update_file_status(
+                [file_id],
+                status,
+                getattr(db_file, "remark", None),
+            )
+        except Exception as fallback_exc:
+            logger.warning(
+                "knowledge_file_status_fallback_update_failed file_id={} error={}",
+                file_id,
+                fallback_exc,
+            )
+        return db_file
+
+
 def process_file_task(
         knowledge: Knowledge,
         db_files: List[KnowledgeFile],
@@ -275,6 +317,7 @@ def process_file_task(
         filter_page_header_footer: int = 0,
 ):
     """Working with Knowledge Files Tasks"""
+    db_file_ids = [file.id for file in db_files]
     try:
         index_name = knowledge.index_name or knowledge.collection_name
         addEmbedding(
@@ -297,13 +340,16 @@ def process_file_task(
         )
     except Exception as e:
         logger.exception("process_file_task error")
-        new_files = KnowledgeFileDao.select_list([file.id for file in db_files])
+        new_files = KnowledgeFileDao.select_list(db_file_ids)
         new_files_map = {file.id: file for file in new_files}
-        for file in db_files:
-            if new_files_map[file.id].status == KnowledgeFileStatus.PROCESSING.value:
-                file.status = KnowledgeFileStatus.FAILED.value
-                file.remark = KnowledgeFileFailedError(exception=e).to_json_str()
-                KnowledgeFileDao.update(file)
+        for file_id in db_file_ids:
+            file = new_files_map.get(file_id)
+            if file and file.status == KnowledgeFileStatus.PROCESSING.value:
+                KnowledgeFileDao.update_file_status(
+                    [file_id],
+                    KnowledgeFileStatus.FAILED,
+                    KnowledgeFileFailedError(exception=e).to_json_str(),
+                )
         logger.info("update files failed status over")
         raise e
 
@@ -474,6 +520,9 @@ def addEmbedding(
                                                                 metadata_schemas=KNOWLEDGE_RAG_METADATA_SCHEMA)
     minio_client = get_minio_storage_sync()
     for index, db_file in enumerate(knowledge_files):
+        db_file_id = db_file.id
+        db_file_name = db_file.file_name
+        db_file_user_id = db_file.user_id
         # Try to get chunks of a file from the cache
         preview_cache_key = None
         if preview_cache_keys:
@@ -483,7 +532,7 @@ def addEmbedding(
         status = 'failed'
         try:
             logger.info(
-                f"process_file_begin file_id={db_file.id} file_name={db_file.file_name}"
+                f"process_file_begin file_id={db_file_id} file_name={db_file_name}"
             )
             add_file_embedding(
                 vector_client,
@@ -507,7 +556,7 @@ def addEmbedding(
             status = 'success'
         except FileParseException as e:
             logger.exception(
-                f"process_file_fail file_id={db_file.id} file_name={db_file.file_name}"
+                f"process_file_fail file_id={db_file_id} file_name={db_file_name}"
             )
             db_file.status = KnowledgeFileStatus.FAILED.value
             if str(e).find("etl4lm server timeout") != -1:
@@ -521,31 +570,34 @@ def addEmbedding(
             status = 'failed'
         except Exception as e:
             logger.exception(
-                f"process_file_fail file_id={db_file.id} file_name={db_file.file_name}"
+                f"process_file_fail file_id={db_file_id} file_name={db_file_name}"
             )
             db_file.status = KnowledgeFileStatus.FAILED.value
             db_file.remark = KnowledgeFileFailedError(exception=e).to_json_str()
             status = 'failed'
         finally:
             logger.info(
-                f"process_file_end file_id={db_file.id} file_name={db_file.file_name}"
+                f"process_file_end file_id={db_file_id} file_name={db_file_name}"
             )
-            KnowledgeFileDao.update(db_file)
-            telemetry_service.log_event_sync(user_id=db_file.user_id,
+            db_file_parse_type = db_file.parse_type
+            db_file_status = db_file.status
+            db_file_remark = db_file.remark
+            _safe_update_knowledge_file(db_file)
+            telemetry_service.log_event_sync(user_id=db_file_user_id,
                                              event_type=BaseTelemetryTypeEnum.FILE_PARSE,
                                              trace_id=trace_id_var.get(),
                                              event_data=FileParseEventData(
-                                                 parse_type=db_file.parse_type,
+                                                 parse_type=db_file_parse_type,
                                                  status=status,
                                                  app_type=ApplicationTypeEnum.KNOWLEDGE_BASE
                                              ))
 
             if callback:
                 inp = {
-                    "file_name": db_file.file_name,
-                    "file_status": db_file.status,
-                    "file_id": db_file.id,
-                    "error_msg": db_file.remark,
+                    "file_name": db_file_name,
+                    "file_status": db_file_status,
+                    "file_id": db_file_id,
+                    "error_msg": db_file_remark,
                 }
                 requests.post(url=callback, json=inp, timeout=3)
 
@@ -578,7 +630,7 @@ def add_file_embedding(
 
     # Convert split_rule string to dict if needed
     excel_rule = ExcelRule()
-    chunking_strategy = 2
+    chunking_strategy = 3
     semantic_min_chunk_size = 100
     semantic_max_chunk_size = 1200
     semantic_chunk_overlap = 80
@@ -587,7 +639,7 @@ def add_file_embedding(
         split_rule = json.loads(db_file.split_rule)
         if "excel_rule" in split_rule:
             excel_rule = ExcelRule(**split_rule["excel_rule"])
-        chunking_strategy = split_rule.get("chunking_strategy", 2)
+        chunking_strategy = split_rule.get("chunking_strategy", 3)
         semantic_min_chunk_size = split_rule.get("semantic_min_chunk_size", semantic_min_chunk_size)
         semantic_max_chunk_size = split_rule.get("semantic_max_chunk_size", semantic_max_chunk_size)
         semantic_chunk_overlap = split_rule.get("semantic_chunk_overlap", semantic_chunk_overlap)
@@ -825,10 +877,26 @@ def _metadata_text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
 
+def _metadata_score(value: Any) -> int:
+    return value if isinstance(value, int) else 100
+
+
 def _normalize_vector_metadata(metadata: Metadata):
     metadata.source_start = _metadata_source_offset(metadata.source_start)
     metadata.source_end = _metadata_source_offset(metadata.source_end)
     metadata.overlap_context = _metadata_text(metadata.overlap_context)
+    metadata.doc_title = _metadata_text(metadata.doc_title)
+    metadata.sub_document = _metadata_text(metadata.sub_document)
+    metadata.section_path = _metadata_text(metadata.section_path)
+    metadata.chunk_type = _metadata_text(metadata.chunk_type)
+    metadata.page_start = _metadata_source_offset(metadata.page_start)
+    metadata.page_end = _metadata_source_offset(metadata.page_end)
+    metadata.table_name = _metadata_text(metadata.table_name)
+    metadata.row_range = _metadata_text(metadata.row_range)
+    metadata.quality_flags = _metadata_text(metadata.quality_flags)
+    metadata.quality_score = _metadata_score(metadata.quality_score)
+    metadata.parent_start = _metadata_source_offset(metadata.parent_start)
+    metadata.parent_end = _metadata_source_offset(metadata.parent_end)
 
 
 def _build_fixed_text_splitter(
@@ -846,6 +914,80 @@ def _build_fixed_text_splitter(
     )
 
 
+def _parse_bool_env(value: str) -> Optional[bool]:
+    normalized = value.strip().lower()
+    if normalized in {"1", "true", "yes", "on"}:
+        return True
+    if normalized in {"0", "false", "no", "off"}:
+        return False
+    return None
+
+
+def _knowledge_chunk_log_enabled() -> bool:
+    env_value = os.getenv("BISHENG_KNOWLEDGE_CHUNK_LOG")
+    if env_value is not None:
+        parsed = _parse_bool_env(env_value)
+        if parsed is not None:
+            return parsed
+    try:
+        return bool(getattr(settings.get_knowledge(), "chunk_log_enabled", False))
+    except Exception as exc:
+        logger.warning("knowledge_chunk_log_config_read_failed error={}", exc)
+        return False
+
+
+def _log_knowledge_chunk_previews(documents: List[Document], strategy: str):
+    if not _knowledge_chunk_log_enabled():
+        return
+    for index, doc in enumerate(documents):
+        text = doc.page_content or ""
+        logger.info(
+            "knowledge_chunk_result strategy={} index={} size={} source_start={} source_end={} content=\n{}",
+            strategy,
+            index,
+            len(text),
+            doc.metadata.get("source_start"),
+            doc.metadata.get("source_end"),
+            text,
+        )
+
+
+def _raise_if_structured_quality_too_low(documents: List[Document]):
+    low_quality = [
+        doc for doc in documents
+        if isinstance(doc.metadata.get("quality_score"), int) and doc.metadata.get("quality_score") < 60
+    ]
+    if low_quality:
+        flags = low_quality[0].metadata.get("quality_flags", "")
+        raise StructuredChunkingError(f"structured chunk quality below threshold flags={flags}")
+
+
+def _structured_quality_warning(documents: List[Document]) -> str:
+    warning_count = len([
+        doc for doc in documents
+        if isinstance(doc.metadata.get("quality_score"), int) and 60 <= doc.metadata.get("quality_score") < 80
+    ])
+    if not warning_count:
+        return ""
+    return f"结构增强切分存在 {warning_count} 个低质量 chunk，已允许入库"
+
+
+def _try_decide_boundary_llm(invoke_user_id: int) -> Any:
+    try:
+        return decide_knowledge_llm(invoke_user_id)
+    except Exception as exc:
+        logger.warning("structured_boundary_llm_unavailable error={}", exc)
+        return None
+
+
+async def _async_try_decide_boundary_llm(invoke_user_id: int) -> Any:
+    try:
+        return await async_decide_knowledge_llm(invoke_user_id)
+    except Exception as exc:
+        logger.warning("structured_boundary_llm_unavailable error={}", exc)
+        return None
+
+
 def _split_documents_by_strategy(
         invoke_user_id: int,
         documents: List[Document],
@@ -860,8 +1002,22 @@ def _split_documents_by_strategy(
         semantic_max_chars_per_request: int,
 ) -> tuple[List[Document], str]:
     fixed_splitter = _build_fixed_text_splitter(separator, separator_rule, chunk_size, chunk_overlap)
-    if chunking_strategy != 2:
-        return fixed_splitter.split_documents(documents), ""
+    if chunking_strategy == 1:
+        fixed_documents = fixed_splitter.split_documents(documents)
+        _log_knowledge_chunk_previews(fixed_documents, "fixed")
+        return fixed_documents, ""
+
+    structured_error = ""
+    if chunking_strategy == 3:
+        try:
+            boundary_llm = _try_decide_boundary_llm(invoke_user_id)
+            structured_documents = StructuredChunkingStrategy(boundary_llm=boundary_llm).split_documents(documents)
+            _raise_if_structured_quality_too_low(structured_documents)
+            _log_knowledge_chunk_previews(structured_documents, "structured")
+            return structured_documents, _structured_quality_warning(structured_documents)
+        except Exception as exc:
+            structured_error = str(exc)
+            logger.warning("structured_chunking_failed fallback=semantic error={}", exc)
 
     try:
         llm = decide_knowledge_llm(invoke_user_id)
@@ -875,11 +1031,18 @@ def _split_documents_by_strategy(
             max_chars_per_request=semantic_max_chars_per_request,
         )
         semantic_documents = semantic_splitter.split_documents(documents)
+        _log_knowledge_chunk_previews(semantic_documents, "semantic")
+        if structured_error:
+            return semantic_documents, f"结构增强切分失败，已降级为语义切分：{structured_error}"
         return semantic_documents, ""
     except Exception as exc:
         logger.warning("semantic_chunking_failed fallback=fixed error={}", exc)
         warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
-        return fixed_splitter.split_documents(documents), warning
+        if structured_error:
+            warning = f"结构增强切分失败，已降级为语义切分；语义切分失败，已降级为固定切分：{structured_error}; {str(exc)}"
+        fixed_documents = fixed_splitter.split_documents(documents)
+        _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
+        return fixed_documents, warning
 
 
 async def _async_split_documents_by_strategy(
@@ -896,8 +1059,22 @@ async def _async_split_documents_by_strategy(
         semantic_max_chars_per_request: int,
 ) -> tuple[List[Document], str]:
     fixed_splitter = _build_fixed_text_splitter(separator, separator_rule, chunk_size, chunk_overlap)
-    if chunking_strategy != 2:
-        return fixed_splitter.split_documents(documents), ""
+    if chunking_strategy == 1:
+        fixed_documents = fixed_splitter.split_documents(documents)
+        _log_knowledge_chunk_previews(fixed_documents, "fixed")
+        return fixed_documents, ""
+
+    structured_error = ""
+    if chunking_strategy == 3:
+        try:
+            boundary_llm = await _async_try_decide_boundary_llm(invoke_user_id)
+            structured_documents = await StructuredChunkingStrategy(boundary_llm=boundary_llm).async_split_documents(documents)
+            _raise_if_structured_quality_too_low(structured_documents)
+            _log_knowledge_chunk_previews(structured_documents, "structured")
+            return structured_documents, _structured_quality_warning(structured_documents)
+        except Exception as exc:
+            structured_error = str(exc)
+            logger.warning("structured_chunking_failed fallback=semantic error={}", exc)
 
     try:
         llm = await async_decide_knowledge_llm(invoke_user_id)
@@ -911,11 +1088,18 @@ async def _async_split_documents_by_strategy(
             max_chars_per_request=semantic_max_chars_per_request,
         )
         semantic_documents = await semantic_splitter.async_split_documents(documents)
+        _log_knowledge_chunk_previews(semantic_documents, "semantic")
+        if structured_error:
+            return semantic_documents, f"结构增强切分失败，已降级为语义切分：{structured_error}"
         return semantic_documents, ""
     except Exception as exc:
         logger.warning("semantic_chunking_failed fallback=fixed error={}", exc)
         warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
-        return fixed_splitter.split_documents(documents), warning
+        if structured_error:
+            warning = f"结构增强切分失败，已降级为语义切分；语义切分失败，已降级为固定切分：{structured_error}; {str(exc)}"
+        fixed_documents = fixed_splitter.split_documents(documents)
+        _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
+        return fixed_documents, warning
 
 
 def read_chunk_text(
@@ -933,7 +1117,7 @@ def read_chunk_text(
         filter_page_header_footer: int = 0,
         excel_rule: ExcelRule = None,
         no_summary: bool = False,
-        chunking_strategy: int = 1,
+        chunking_strategy: int = 3,
         semantic_min_chunk_size: int = 100,
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
@@ -953,7 +1137,7 @@ def read_chunk_text(
             llm = decide_knowledge_llm(invoke_user_id)
             knowledge_llm = LLMService.get_knowledge_llm()
         except Exception as e:
-            if chunking_strategy != 2:
+            if chunking_strategy not in (2, 3):
                 logger.exception("knowledge_llm_error:")
                 raise KnowledgeLLMError()
             logger.warning("knowledge_llm_error skip_summary_for_semantic_fallback error={}", e)
@@ -1140,6 +1324,18 @@ def read_chunk_text(
             source_start=_metadata_source_offset(t.metadata.get("source_start")),
             source_end=_metadata_source_offset(t.metadata.get("source_end")),
             overlap_context=_metadata_text(t.metadata.get("overlap_context")),
+            doc_title=_metadata_text(t.metadata.get("doc_title")),
+            sub_document=_metadata_text(t.metadata.get("sub_document")),
+            section_path=_metadata_text(t.metadata.get("section_path")),
+            chunk_type=_metadata_text(t.metadata.get("chunk_type")),
+            page_start=_metadata_source_offset(t.metadata.get("page_start")),
+            page_end=_metadata_source_offset(t.metadata.get("page_end")),
+            table_name=_metadata_text(t.metadata.get("table_name")),
+            row_range=_metadata_text(t.metadata.get("row_range")),
+            quality_flags=_metadata_text(t.metadata.get("quality_flags")),
+            quality_score=_metadata_score(t.metadata.get("quality_score")),
+            parent_start=_metadata_source_offset(t.metadata.get("parent_start")),
+            parent_end=_metadata_source_offset(t.metadata.get("parent_end")),
             user_metadata={}
         )
         for t_index, t in enumerate(texts)
@@ -1165,7 +1361,7 @@ async def async_read_chunk_text(
         filter_page_header_footer: int = 0,
         excel_rule: ExcelRule = None,
         no_summary: bool = False,
-        chunking_strategy: int = 1,
+        chunking_strategy: int = 3,
         semantic_min_chunk_size: int = 100,
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
@@ -1179,7 +1375,7 @@ async def async_read_chunk_text(
             llm = await async_decide_knowledge_llm(invoke_user_id)
             knowledge_llm = await LLMService.aget_knowledge_llm()
         except Exception as e:
-            if chunking_strategy != 2:
+            if chunking_strategy not in (2, 3):
                 logger.exception("knowledge_llm_error:")
                 raise Exception(
                     f"Documentation Knowledge Base Summary Model is no longer valid, please go to Model Management-Configure in System Model Settings.{str(e)}"
@@ -1364,6 +1560,18 @@ async def async_read_chunk_text(
             source_start=_metadata_source_offset(t.metadata.get("source_start")),
             source_end=_metadata_source_offset(t.metadata.get("source_end")),
             overlap_context=_metadata_text(t.metadata.get("overlap_context")),
+            doc_title=_metadata_text(t.metadata.get("doc_title")),
+            sub_document=_metadata_text(t.metadata.get("sub_document")),
+            section_path=_metadata_text(t.metadata.get("section_path")),
+            chunk_type=_metadata_text(t.metadata.get("chunk_type")),
+            page_start=_metadata_source_offset(t.metadata.get("page_start")),
+            page_end=_metadata_source_offset(t.metadata.get("page_end")),
+            table_name=_metadata_text(t.metadata.get("table_name")),
+            row_range=_metadata_text(t.metadata.get("row_range")),
+            quality_flags=_metadata_text(t.metadata.get("quality_flags")),
+            quality_score=_metadata_score(t.metadata.get("quality_score")),
+            parent_start=_metadata_source_offset(t.metadata.get("parent_start")),
+            parent_end=_metadata_source_offset(t.metadata.get("parent_end")),
             user_metadata={}
         )
         for t_index, t in enumerate(texts)

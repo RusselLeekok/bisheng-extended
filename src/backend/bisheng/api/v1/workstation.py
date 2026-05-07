@@ -68,6 +68,40 @@ BACKEND_ROOT = Path(__file__).resolve().parents[3]
 QWEN_DEFAULT_TOKENIZER = 'Qwen/Qwen3.5-27B'
 QWEN_A3B_TOKENIZER_PATH = BACKEND_ROOT / 'models' / 'Qwen3-30B-A3B-tokenizer'
 
+KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助手。
+
+你的任务：
+根据用户原始问题、历史对话、已经保存的知识库上下文，判断是否还需要继续查询知识库。
+
+要求：
+1. 不回答用户问题。
+2. 如果已有上下文足够支持回答用户问题，返回 need_search=false。
+3. 如果已有上下文不足，返回 need_search=true，并构造当前最相关的 1 个知识库检索问题。
+4. 检索问题必须独立、清晰、适合向量检索。
+5. 不要重复“已查询问题”。
+6. 不要编造用户没有提到的实体。
+7. 输出严格 JSON，不要输出解释说明。
+
+输出格式：
+{{
+  "need_search": true,
+  "query": "当前最相关的检索问题",
+  "reason": "简短原因"
+}}
+
+历史对话：
+{history}
+
+已查询问题：
+{searched_queries}
+
+已保存的知识库上下文：
+{knowledge_context}
+
+用户原始问题：
+{question}
+"""
+
 KNOWLEDGE_QUERY_PLAN_PROMPT = """你是一个 RAG 查询规划助手。
 
 你的任务：
@@ -670,6 +704,175 @@ async def _plan_knowledge_queries(
         )
 
 
+def _render_knowledge_iterative_search_prompt(
+        history: str,
+        searched_queries: list[str],
+        knowledge_context: str,
+        question: str) -> str:
+    return KNOWLEDGE_ITERATIVE_SEARCH_PROMPT.format(
+        history=history,
+        searched_queries='\n'.join(searched_queries) if searched_queries else '无',
+        knowledge_context=knowledge_context or '无',
+        question=question,
+    )
+
+
+def _parse_knowledge_iterative_search_plan(content: Any, question: str, searched_queries: list[str]) -> tuple[bool, str, str]:
+    text = _message_text(AIMessage(content=content)) if not isinstance(content, str) else content
+    try:
+        data = json.loads(_extract_json_object_text(text))
+    except Exception:
+        if not searched_queries:
+            return True, question, "planner_json_parse_failed"
+        return False, "", "planner_json_parse_failed"
+    if not isinstance(data, dict):
+        if not searched_queries:
+            return True, question, "planner_json_not_dict"
+        return False, "", "planner_json_not_dict"
+    need_search = bool(data.get("need_search"))
+    query = str(data.get("query") or "").strip()
+    reason = str(data.get("reason") or "").strip()
+    if not need_search:
+        return False, "", reason or "sufficient_context"
+    if not query:
+        if not searched_queries:
+            return True, question, reason or "empty_query_fallback_original"
+        return False, "", reason or "empty_query"
+    return True, query, reason
+
+
+async def _plan_next_knowledge_search(
+        llm: BishengLLM,
+        history_messages: list[BaseMessage],
+        question: str,
+        searched_queries: list[str],
+        knowledge_context: str) -> tuple[bool, str, str]:
+    try:
+        prompt = _render_knowledge_iterative_search_prompt(
+            history=_format_rewrite_history(history_messages),
+            searched_queries=searched_queries,
+            knowledge_context=knowledge_context,
+            question=question,
+        )
+        planned = await llm.ainvoke([HumanMessage(content=prompt)])
+        return _parse_knowledge_iterative_search_plan(
+            content=getattr(planned, "content", planned),
+            question=question,
+            searched_queries=searched_queries,
+        )
+    except Exception as exc:
+        logger.warning("knowledge_iterative_search_plan_failed error={}", exc)
+        if not searched_queries:
+            return True, question, "planner_failed_fallback_original"
+        return False, "", "planner_failed"
+
+
+async def _load_knowledge_planner_history(
+        conversation_id: str,
+        question: str,
+        override_parent_message_id: str | None = None,
+        response_message_id: str | None = None) -> list[BaseMessage]:
+    if override_parent_message_id:
+        history_messages = await _get_regenerate_chat_history(
+            conversation_id=conversation_id,
+            size=8,
+            override_parent_message_id=override_parent_message_id,
+            response_message_id=response_message_id,
+        )
+    else:
+        history_messages = await WorkStationService.get_chat_history(conversation_id, 8)
+        if history_messages and isinstance(history_messages[-1], HumanMessage) \
+                and _message_text(history_messages[-1]).strip() == (question or '').strip():
+            history_messages = history_messages[:-1]
+    return history_messages
+
+
+async def _iterative_query_knowledge_context(
+        llm: BishengLLM,
+        conversation_id: str,
+        question: str,
+        use_knowledge_param: Any,
+        login_user: UserPayload,
+        override_parent_message_id: str | None = None,
+        response_message_id: str | None = None,
+        max_rounds: int = 5,
+        per_round_max_chars: int = 6000) -> tuple[str, Any]:
+    history_messages = await _load_knowledge_planner_history(
+        conversation_id=conversation_id,
+        question=question,
+        override_parent_message_id=override_parent_message_id,
+        response_message_id=response_message_id,
+    )
+    searched_queries: list[str] = []
+    saved_contexts: list[str] = []
+    source_documents = []
+    stop_reason = "max_rounds_reached"
+    for round_index in range(1, max_rounds + 1):
+        current_context = "\n\n".join(saved_contexts)
+        need_search, search_query, reason = await _plan_next_knowledge_search(
+            llm=llm,
+            history_messages=history_messages,
+            question=question,
+            searched_queries=searched_queries,
+            knowledge_context=current_context,
+        )
+        logger.info(
+            "knowledge_iterative_search_plan round={} need_search={} query={} reason={}",
+            round_index,
+            need_search,
+            search_query[:200] if search_query else "",
+            reason,
+        )
+        if not need_search:
+            stop_reason = reason or "sufficient_context"
+            break
+        search_query = (search_query or "").strip()
+        if not search_query:
+            stop_reason = "empty_query"
+            break
+        if search_query in searched_queries:
+            stop_reason = "duplicate_query"
+            break
+        searched_queries.append(search_query)
+        logger.info(
+            "knowledge_iterative_search_query round={} query={} reason={}",
+            round_index,
+            search_query[:200],
+            reason,
+        )
+        chunks, round_source_document = await WorkStationService.queryChunksFromDB(
+            search_query,
+            use_knowledge_param=use_knowledge_param,
+            max_token=per_round_max_chars,
+            login_user=login_user,
+            original_question=question,
+            llm=None,
+        )
+        if round_source_document:
+            source_documents.extend(round_source_document)
+        round_context = "\n".join(chunks or "")[:per_round_max_chars]
+        if round_context:
+            saved_contexts.append(
+                f"[knowledge search round {round_index}]\n查询问题：{search_query}\n检索结果：\n{round_context}"
+            )
+        logger.info(
+            "knowledge_iterative_search_result round={} query={} saved_chars={} total_saved_chars={}",
+            round_index,
+            search_query[:200],
+            len(round_context),
+            sum(len(item) for item in saved_contexts),
+        )
+    else:
+        stop_reason = "max_rounds_reached"
+    logger.info(
+        "knowledge_iterative_search_done stop_reason={} searched_count={} context_chars={}",
+        stop_reason,
+        len(searched_queries),
+        sum(len(item) for item in saved_contexts),
+    )
+    return "\n\n".join(saved_contexts), source_documents or None
+
+
 def _fit_context_prompt(
         llm: BishengLLM,
         system_content: str,
@@ -1215,24 +1418,19 @@ async def chat_completions(
 
             elif data.use_knowledge_base and (data.use_knowledge_base.personal_knowledge_enabled or len(
                     data.use_knowledge_base.organization_knowledge_ids) > 0):
-                knowledge_max_content = bisheng_settings.get_knowledge().retrieval.max_content
-                retrieval_queries = await _plan_knowledge_queries(
+                context_str, source_document = await _iterative_query_knowledge_context(
                     llm=bishengllm,
                     conversation_id=conversationId,
                     question=data.text,
-                    max_input_tokens=max_input_tokens,
+                    use_knowledge_param=data.use_knowledge_base,
+                    login_user=login_user,
                     override_parent_message_id=data.overrideParentMessageId,
                     response_message_id=data.responseMessageId,
                 )
-                chunks, source_document = await WorkStationService.queryChunksFromDB(retrieval_queries,
-                                                                                     use_knowledge_param=data.use_knowledge_base,
-                                                                                     max_token=knowledge_max_content,
-                                                                                     login_user=login_user,
-                                                                                     original_question=data.text,
-                                                                                     llm=bishengllm)
-                context_str = '\n'.join(chunks)
                 context_text = context_str
-                if wsConfig.knowledgeBase.prompt:
+                if not context_str:
+                    render_prompt = lambda context: data.text
+                elif wsConfig.knowledgeBase.prompt:
                     render_prompt = lambda context: wsConfig.knowledgeBase.prompt.format(
                         retrieved_file_content=context,
                         question=data.text)

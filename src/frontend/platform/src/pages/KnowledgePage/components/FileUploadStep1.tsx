@@ -46,7 +46,7 @@ export default function FileUploadStep1({ hidden, onNext, onSave, initialFiles }
             separator_rule: ["after", "after"],
             chunk_size: 600,
             chunk_overlap: 60,
-            retain_images: true,
+            retain_images: false,
             enable_formula: true,
             force_ocr: true,
             fileter_page_header_footer: true

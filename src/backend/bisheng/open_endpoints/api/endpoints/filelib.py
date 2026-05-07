@@ -94,7 +94,7 @@ async def upload_file(
         chunk_overlap: Optional[int] = Form(default=None,
                                             description='Split text overlap length, default if not passed'),
         chunking_strategy: Optional[int] = Form(
-            default=None, description='Chunking strategy: 1=fixed, 2=semantic'
+            default=None, description='Chunking strategy: 1=fixed, 2=semantic, 3=structured'
         ),
         callback_url: Optional[str] = Form(default=None, description='Return URL'),
         file_url: Optional[str] = Form(default=None, description='File URL'),
