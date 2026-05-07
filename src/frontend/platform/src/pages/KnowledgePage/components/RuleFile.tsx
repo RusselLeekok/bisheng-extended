@@ -1,6 +1,7 @@
 import { Checkbox } from "@/components/bs-ui/checkBox";
 import { Input } from "@/components/bs-ui/input";
 import { Label } from "@/components/bs-ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/bs-ui/radio-group";
 import { locationContext } from "@/contexts/locationContext";
 import { useContext, useMemo, useEffect, useState, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
@@ -82,6 +83,7 @@ export default function RuleFile({
     return {
       chunkSize: String(baseRules.chunk_size ?? baseRules.chunkSize ?? "600"),
       chunkOverlap: String(baseRules.chunk_overlap ?? baseRules.chunkOverlap ?? "60"),
+      chunkingStrategy: String(baseRules.chunking_strategy ?? baseRules.chunkingStrategy ?? 2),
       retainImages: toBoolean(baseRules.retain_images ?? baseRules.retainImages),
       forceOcr: toBoolean(baseRules.force_ocr ?? baseRules.forceOcr),
       enableFormula: toBoolean(baseRules.enable_formula ?? baseRules.enableFormula),
@@ -91,6 +93,7 @@ export default function RuleFile({
   // Internal state synchronization with external state
   const [internalValues, setInternalValues] = useState(currentRules);
   const prevRulesRef = useRef(currentRules);
+  const isSemanticChunking = String(internalValues.chunkingStrategy) === "2";
 
   useEffect(() => {
     if (JSON.stringify(prevRulesRef.current) !== JSON.stringify(currentRules)) {
@@ -161,6 +164,8 @@ export default function RuleFile({
         storedValue = rawValue;
       } else if (key === 'chunkSize' || key === 'chunkOverlap') {
         storedValue = rawValue === '' ? (key === 'chunkSize' ? 600 : 60) : Number(rawValue);
+      } else if (key === 'chunkingStrategy') {
+        storedValue = Number(rawValue);
       } else {
         storedValue = rawValue;
       }
@@ -206,6 +211,30 @@ export default function RuleFile({
             <QuestionTooltip content={t('splitSettingsTooltip')} />
           </h3>
 
+          <div className="flex items-center gap-4">
+            <Label className="whitespace-nowrap text-sm min-w-[100px]">
+              分段策略
+            </Label>
+            <RadioGroup
+              className="flex flex-row gap-6"
+              value={internalValues.chunkingStrategy}
+              onValueChange={(value) => handleSettingChange('chunkingStrategy', value)}
+            >
+              <div className="flex items-center gap-2">
+                <RadioGroupItem id="semanticChunking" value="2" />
+                <Label htmlFor="semanticChunking" className="text-sm text-gray-700 cursor-pointer">
+                  语义分割
+                </Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <RadioGroupItem id="fixedChunking" value="1" />
+                <Label htmlFor="fixedChunking" className="text-sm text-gray-700 cursor-pointer">
+                  固定分割
+                </Label>
+              </div>
+            </RadioGroup>
+          </div>
+
           <div className="flex gap-4">
             {/* Core modification: Adjust spacing based on showPreview */}
             <div className={cn("w-1/2 flex items-center", showPreview ? "gap-0" : "gap-3")}>
@@ -221,7 +250,8 @@ export default function RuleFile({
                   value={internalValues.chunkSize}
                   onChange={(e) => handleSettingChange('chunkSize', e)}
                   placeholder={t('splitSizePlaceholder')}
-                  className="flex-1 min-w-[150px]"
+                  disabled={isSemanticChunking}
+                  className="flex-1 min-w-[150px] disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
                   onBlur={(e) => {
                     if (!e.target.value) {
                       handleSettingChange('chunkSize', { target: { value: '600' } });
@@ -246,7 +276,8 @@ export default function RuleFile({
                   value={internalValues.chunkOverlap}
                   onChange={(e) => handleSettingChange('chunkOverlap', e)}
                   placeholder={t('chunkOverlapPlaceholder')}
-                  className="flex-1 min-w-[150px]"
+                  disabled={isSemanticChunking}
+                  className="flex-1 min-w-[150px] disabled:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed"
                   onBlur={(e) => {
                     if (!e.target.value) {
                       handleSettingChange('chunkOverlap', { target: { value: '60' } });

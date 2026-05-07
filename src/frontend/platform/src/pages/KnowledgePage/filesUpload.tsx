@@ -159,6 +159,7 @@ export default function FilesUpload() {
       separator_rule: _config.rules.separatorRule,
       chunk_size: _config.rules.chunkSize,
       chunk_overlap: _config.rules.chunkOverlap,
+      chunking_strategy: Number(_config.rules.chunkingStrategy ?? _config.rules.chunking_strategy ?? 2),
       file_list: _config.rules.fileList.map(item => ({
         file_path: item.filePath,
         excel_rule: _config.applyEachCell ? item.excelRule : _config.cellGeneralConfig
@@ -256,6 +257,7 @@ export default function FilesUpload() {
       separator_rule: _tempConfigRef.current.separator_rule,
       chunk_size: _tempConfigRef.current.chunk_size,
       chunk_overlap: _tempConfigRef.current.chunk_overlap,
+      chunking_strategy: _tempConfigRef.current.chunking_strategy,
       file_objs: newUniqueObjs,
     };
 

@@ -172,7 +172,7 @@ const FileUploadStep2 = forwardRef(({
             return onNext(nextStep, config);
         }
 
-        const { fileList, pageHeaderFooter, chunkOverlap, chunkSize, enableFormula, forceOcr, retainImages, separator, separatorRule } = rules;
+        const { fileList, pageHeaderFooter, chunkOverlap, chunkSize, chunkingStrategy, enableFormula, forceOcr, retainImages, separator, separatorRule } = rules;
         const params = {
             knowledge_id: kid || kId,
             file_list: fileList.map(item => ({
@@ -183,6 +183,7 @@ const FileUploadStep2 = forwardRef(({
             separator_rule: separatorRule,
             chunk_size: chunkSize,
             chunk_overlap: chunkOverlap,
+            chunking_strategy: Number(chunkingStrategy ?? 2),
             retain_images: retainImages,
             enable_formula: enableFormula,
             force_ocr: forceOcr,
@@ -361,6 +362,7 @@ const useFileProcessingRules = (
             separatorRule: parsedSplitRule?.separator_rule || ['after', 'after'],
             chunkSize: parsedSplitRule?.chunk_size?.toString() || "600",
             chunkOverlap: parsedSplitRule?.chunk_overlap?.toString() || "60",
+            chunkingStrategy: String(parsedSplitRule?.chunking_strategy ?? 2),
             retainImages: parsedSplitRule?.retain_images ?? true,
             enableFormula: parsedSplitRule?.enable_formula ?? true,
             forceOcr: parsedSplitRule?.force_ocr ?? true,

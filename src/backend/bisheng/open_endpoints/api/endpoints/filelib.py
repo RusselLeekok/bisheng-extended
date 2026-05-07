@@ -33,10 +33,6 @@ from bisheng.utils.util import sync_func_to_async
 router = APIRouter(prefix='/filelib', tags=['OpenAPI', 'Knowledge'])
 
 
-def _semantic_chunking_kwargs() -> Dict:
-    return {"chunking_strategy": 2}
-
-
 @router.post('/', status_code=201)
 def create(request: Request, knowledge: KnowledgeCreate):
     """Create Knowledge Base."""
@@ -97,6 +93,9 @@ async def upload_file(
         chunk_size: Optional[int] = Form(default=None, description='Split text length, default if not passed'),
         chunk_overlap: Optional[int] = Form(default=None,
                                             description='Split text overlap length, default if not passed'),
+        chunking_strategy: Optional[int] = Form(
+            default=None, description='Chunking strategy: 1=fixed, 2=semantic'
+        ),
         callback_url: Optional[str] = Form(default=None, description='Return URL'),
         file_url: Optional[str] = Form(default=None, description='File URL'),
         file: Optional[UploadFile] = File(default=None, description='Upload file'),
@@ -127,8 +126,8 @@ async def upload_file(
                                     enable_formula=enable_formula,
                                     filter_page_header_footer=filter_page_header_footer,
                                     callback_url=callback_url,
-                                    file_list=[KnowledgeFileOne(file_path=file_path, excel_rule=excel_rule)],
-                                    **_semantic_chunking_kwargs())
+                                    chunking_strategy=chunking_strategy,
+                                    file_list=[KnowledgeFileOne(file_path=file_path, excel_rule=excel_rule)])
 
     res = await sync_func_to_async(KnowledgeService.process_knowledge_file)(request=request,
                                                                             login_user=loging_user,
@@ -175,6 +174,7 @@ async def post_chunks(request: Request,
                       separator_rule: Optional[List[str]] = Form(default=None),
                       chunk_size: Optional[int] = Form(default=None),
                       chunk_overlap: Optional[int] = Form(default=None),
+                      chunking_strategy: Optional[int] = Form(default=None),
                       file: UploadFile = File(...)):
     """ Upload files to the knowledge base and sync the interface """
     file_name = file.filename
@@ -189,9 +189,9 @@ async def post_chunks(request: Request,
                                     separator_rule=separator_rule,
                                     chunk_size=chunk_size,
                                     chunk_overlap=chunk_overlap,
+                                    chunking_strategy=chunking_strategy,
                                     file_list=[KnowledgeFileOne(file_path=file_path)],
-                                    extra=metadata,
-                                    **_semantic_chunking_kwargs())
+                                    extra=metadata)
 
     res = await sync_func_to_async(KnowledgeService.sync_process_knowledge_file)(request, login_user, req_data)
     return resp_200(data=res[0])

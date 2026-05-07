@@ -76,7 +76,7 @@ export default function PreviewResult({
     setChunks([]);
 
     // 合并配置（与原逻辑一致）
-    const { fileList, pageHeaderFooter, chunkOverlap, chunkSize, enableFormula, forceOcr, knowledgeId, retainImages, separator, separatorRule } = rules;
+    const { fileList, pageHeaderFooter, chunkOverlap, chunkSize, chunkingStrategy, enableFormula, forceOcr, knowledgeId, retainImages, separator, separatorRule } = rules;
     const currentFile = fileList.find(file => file.id === selectId);
     let preview_url;
     if (showPreview) {
@@ -104,6 +104,7 @@ export default function PreviewResult({
         separator_rule: separatorRule,
         chunk_size: chunkSize,
         chunk_overlap: chunkOverlap,
+        chunking_strategy: Number(chunkingStrategy ?? 2),
         retain_images: retainImages,
         enable_formula: enableFormula,
         force_ocr: forceOcr,

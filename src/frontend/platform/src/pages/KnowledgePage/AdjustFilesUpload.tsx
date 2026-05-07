@@ -50,6 +50,7 @@ export default function AdjustFilesUpload() {
         separator_rule: ["after", "after"],
         chunk_size: 600,
         chunk_overlap: 60,
+        chunking_strategy: 2,
         retain_images: false,
         force_ocr: true,
         enable_formula: true,
@@ -79,6 +80,7 @@ export default function AdjustFilesUpload() {
         chunk_size: parsed.chunk_size ?? 600,
         // Overlap size: Default 60
         chunk_overlap: parsed.chunk_overlap ?? 60,
+        chunking_strategy: parsed.chunking_strategy ?? 2,
         // Boolean conversion: 0→false, 1→true, default false
         retain_images: parsed.retain_images === 1,
         force_ocr: parsed.force_ocr === 1,
@@ -101,6 +103,7 @@ export default function AdjustFilesUpload() {
         separator_rule: ["after", "after"],
         chunk_size: 600,
         chunk_overlap: 60,
+        chunking_strategy: 2,
         retain_images: false,
         force_ocr: true,
         enable_formula: true,
@@ -212,6 +215,7 @@ export default function AdjustFilesUpload() {
       separator_rule: _config.rules.separatorRule,
       chunk_size: _config.rules.chunkSize,
       chunk_overlap: _config.rules.chunkOverlap,
+      chunking_strategy: Number(_config.rules.chunkingStrategy ?? _config.rules.chunking_strategy ?? 2),
       excel_rule: _config.cellGeneralConfig,
       kb_file_id: _config.rules.fileList[0].id,
       retain_images: _config.rules.retainImages,
@@ -261,6 +265,7 @@ export default function AdjustFilesUpload() {
       separator_rule: _tempConfigRef.current.separator_rule,
       chunk_size: _tempConfigRef.current.chunk_size,
       chunk_overlap: _tempConfigRef.current.chunk_overlap,
+      chunking_strategy: _tempConfigRef.current.chunking_strategy,
       file_objs: objs
     };
 
