@@ -1,7 +1,7 @@
 import { Checkbox } from "@/components/bs-ui/checkBox";
 import { Input } from "@/components/bs-ui/input";
 import { Label } from "@/components/bs-ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/bs-ui/radio-group";
+import { RadioGroup, RadioGroupItem } from "@/components/bs-ui/radio";
 import { locationContext } from "@/contexts/locationContext";
 import { useContext, useMemo, useEffect, useState, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
@@ -216,21 +216,21 @@ export default function RuleFile({
               分段策略
             </Label>
             <RadioGroup
-              className="flex flex-row gap-6"
+              className="flex items-center flex-wrap text-sm gap-4"
               value={internalValues.chunkingStrategy}
               onValueChange={(value) => handleSettingChange('chunkingStrategy', value)}
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
                 <RadioGroupItem id="semanticChunking" value="2" />
-                <Label htmlFor="semanticChunking" className="text-sm text-gray-700 cursor-pointer">
+                <label htmlFor="semanticChunking" className="cursor-pointer">
                   语义分割
-                </Label>
+                </label>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1">
                 <RadioGroupItem id="fixedChunking" value="1" />
-                <Label htmlFor="fixedChunking" className="text-sm text-gray-700 cursor-pointer">
+                <label htmlFor="fixedChunking" className="cursor-pointer">
                   固定分割
-                </Label>
+                </label>
               </div>
             </RadioGroup>
           </div>
