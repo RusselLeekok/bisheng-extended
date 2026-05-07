@@ -61,6 +61,7 @@ class RoleGroupService():
         group.create_user = login_user.user_id
         group.update_user = login_user.user_id
         group = GroupDao.insert_group(group)
+        RoleDao.insert_default_role_for_group(group.id, group.group_name)
         if group_admin:
             logger.info('set_admin group_admins={} group_id={}', group_admin, group.id)
             self.set_group_admin(request, login_user, group_admin, group.id)
@@ -79,12 +80,14 @@ class RoleGroupService():
         exist_group = GroupDao.get_user_group(group.id)
         if not exist_group:
             raise ValueError('User group does not exist')
+        old_group_name = exist_group.group_name
         exist_group.group_name = group.group_name
         exist_group.remark = group.group_name
         exist_group.update_user = login_user.user_id
         exist_group.update_time = datetime.now()
 
         group = GroupDao.update_group(exist_group)
+        RoleDao.sync_group_default_role_name(group.id, old_group_name, group.group_name)
         self.update_group_hook(request, login_user, group)
         return group
 
@@ -105,8 +108,8 @@ class RoleGroupService():
         user_group_list = UserGroupDao.get_group_user(group_id)
         if user_group_list:
             return UserGroupNotDeleteError.return_resp()
-        GroupDao.delete_group(group_id)
         self.delete_group_hook(request, login_user, group_info)
+        GroupDao.delete_group(group_id)
         return resp_200()
 
     def delete_group_hook(self, request: Request, login_user: UserPayload, group_info: Group):
@@ -190,6 +193,8 @@ class RoleGroupService():
             UserGroupDao.delete_user_groups(user_id, need_delete_group)
         if need_add_group:
             UserGroupDao.add_user_groups(user_id, need_add_group)
+            UserRoleDao.add_group_default_roles(user_id, need_add_group)
+        UserRoleDao.delete_user_roles_outside_groups(user_id, group_ids)
 
         # Log Audit Logs
         group_infos = GroupDao.get_group_by_ids(old_group + group_ids)

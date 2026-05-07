@@ -160,7 +160,7 @@ class RoleAccessDao(RoleAccessBase):
         """
         async with get_async_db_session() as session:
             # Clear all old permissions first
-            statement = delete(RoleAccess).where(col(RoleAccess.role_id) == str(role_id),
+            statement = delete(RoleAccess).where(col(RoleAccess.role_id) == role_id,
                                                  col(RoleAccess.type) == access_type.value)
             await session.exec(statement)
             # Add New Permission

@@ -13,8 +13,9 @@ from typing_extensions import Self
 from bisheng.common.errcode.http_error import UnAuthorizedError
 from bisheng.common.exceptions.auth import JWTDecodeError
 from bisheng.common.services.config_service import settings
-from bisheng.database.constants import AdminRole
+from bisheng.database.constants import AdminRole, DefaultRole
 from bisheng.database.models.group import GroupDao
+from bisheng.database.models.role import RoleDao
 from bisheng.database.models.role_access import AccessType, RoleAccessDao, WebMenuResource
 from bisheng.database.models.user_group import UserGroupDao
 from ..models.user import User
@@ -277,6 +278,7 @@ class LoginUser(BaseModel):
     async def init_login_user(cls, user_id: int, user_name: str) -> Self:
         user_roles = await UserRoleDao.aget_user_roles(user_id)
         role_ids = [user_role.role_id for user_role in user_roles]
+        role_ids = await cls.aget_effective_role_ids(user_id, role_ids)
         login_user = cls(user_id=user_id, user_name=user_name, user_role=role_ids)
         return login_user
 
@@ -284,8 +286,43 @@ class LoginUser(BaseModel):
     def init_login_user_sync(cls, user_id: int, user_name: str) -> Self:
         user_roles = UserRoleDao.get_user_roles(user_id)
         role_ids = [user_role.role_id for user_role in user_roles]
+        role_ids = cls.get_effective_role_ids(user_id, role_ids)
         login_user = cls(user_id=user_id, user_name=user_name, user_role=role_ids)
         return login_user
+
+    @classmethod
+    def get_effective_role_ids(cls, user_id: int, role_ids: List[int]) -> List[int]:
+        if AdminRole in role_ids:
+            return role_ids
+
+        admin_groups = UserGroupDao.get_user_admin_group(user_id)
+        admin_group_ids = [one.group_id for one in admin_groups]
+        if admin_group_ids:
+            group_roles = RoleDao.get_group_default_roles(admin_group_ids)
+            role_ids = [role_id for role_id in role_ids if role_id != DefaultRole]
+            return list(set(role_ids + [one.id for one in group_roles]))
+
+        user_groups = UserGroupDao.get_user_group(user_id)
+        user_group_ids = [one.group_id for one in user_groups]
+        group_roles = RoleDao.get_group_default_roles(user_group_ids)
+        return list(set(role_ids + [one.id for one in group_roles]))
+
+    @classmethod
+    async def aget_effective_role_ids(cls, user_id: int, role_ids: List[int]) -> List[int]:
+        if AdminRole in role_ids:
+            return role_ids
+
+        admin_groups = await UserGroupDao.aget_user_admin_group(user_id)
+        admin_group_ids = [one.group_id for one in admin_groups]
+        if admin_group_ids:
+            group_roles = await RoleDao.aget_group_default_roles(admin_group_ids)
+            role_ids = [role_id for role_id in role_ids if role_id != DefaultRole]
+            return list(set(role_ids + [one.id for one in group_roles]))
+
+        user_groups = await UserGroupDao.aget_user_group(user_id)
+        user_group_ids = [one.group_id for one in user_groups]
+        group_roles = await RoleDao.aget_group_default_roles(user_group_ids)
+        return list(set(role_ids + [one.id for one in group_roles]))
 
     @classmethod
     async def get_login_user(cls, auth_jwt: AuthJwt = Depends()) -> Self:
@@ -323,6 +360,7 @@ class LoginUser(BaseModel):
             else:
                 role_ids.append(user_role.role_id)
         if role != 'admin':
+            role_ids = await cls.aget_effective_role_ids(user.user_id, role_ids)
             # is user group admin ?
             db_user_groups = await UserGroupDao.aget_user_admin_group(user.user_id)
             if len(db_user_groups) > 0:

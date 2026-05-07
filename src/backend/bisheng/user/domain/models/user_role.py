@@ -93,7 +93,12 @@ class UserRoleDao(UserRoleBase):
         Add roles to users in bulk
         """
         with get_sync_db_session() as session:
-            user_roles = [UserRole(user_id=user_id, role_id=role_id) for role_id in role_ids]
+            exist_role_ids = session.exec(select(UserRole.role_id).where(UserRole.user_id == user_id)).all()
+            user_roles = [
+                UserRole(user_id=user_id, role_id=role_id)
+                for role_id in role_ids
+                if role_id not in exist_role_ids
+            ]
             session.add_all(user_roles)
             session.commit()
             return user_roles
@@ -105,5 +110,29 @@ class UserRoleDao(UserRoleBase):
         """
         with get_sync_db_session() as session:
             statement = delete(UserRole).where(UserRole.user_id == user_id).where(UserRole.role_id.in_(role_ids))
+            session.exec(statement)
+            session.commit()
+
+    @classmethod
+    def add_group_default_roles(cls, user_id: int, group_ids: List[int]) -> List[UserRole]:
+        from bisheng.database.models.role import RoleDao
+
+        roles = RoleDao.get_group_default_roles(group_ids)
+        if not roles:
+            return []
+        return cls.add_user_roles(user_id, [role.id for role in roles])
+
+    @classmethod
+    def delete_user_roles_outside_groups(cls, user_id: int, group_ids: List[int]) -> None:
+        """
+        Remove role assignments that do not belong to the user's current groups.
+        """
+        from bisheng.database.models.role import Role
+
+        with get_sync_db_session() as session:
+            role_ids = session.exec(select(Role.id).where(Role.group_id.in_(group_ids))).all()
+            statement = delete(UserRole).where(UserRole.user_id == user_id)
+            if role_ids:
+                statement = statement.where(UserRole.role_id.not_in(role_ids))
             session.exec(statement)
             session.commit()

@@ -58,8 +58,8 @@ export default function UserRoleModal({ user, onClose, onChange }) {
         const roles = Array.from(rolesSet);
         if (roles.length === 0) return message({ title: t('prompt'), variant: 'warning', description: t('system.selectRole') })
         if (groupIds.length === 0) return message({ title: t('prompt'), variant: 'warning', description: t('system.selectGroup') })
-        captureAndAlertRequestErrorHoc(updateUserRoles(user.user_id, roles))
-        captureAndAlertRequestErrorHoc(updateUserGroups(user.user_id, groupIds))
+        await captureAndAlertRequestErrorHoc(updateUserGroups(user.user_id, groupIds))
+        await captureAndAlertRequestErrorHoc(updateUserRoles(user.user_id, roles))
         onChange()
     }
 
