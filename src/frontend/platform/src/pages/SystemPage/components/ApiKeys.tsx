@@ -85,6 +85,36 @@ function ApiKeyValue({ value }: { value: string }) {
   );
 }
 
+function PlainApiKeyValue({ value }: { value: string }) {
+  const { message } = useToast();
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    copyText(value).then(() => {
+      setCopied(true);
+      message({ variant: "success", description: "复制成功" });
+      setTimeout(() => setCopied(false), 1200);
+    });
+  };
+
+  return (
+    <div className="flex items-center gap-2">
+      <code className="block min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded bg-background px-3 py-2 text-xs">
+        {value || "-"}
+      </code>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="size-8 shrink-0"
+        onClick={handleCopy}
+        title="复制"
+      >
+        {copied ? <Check size={16} /> : <Clipboard size={16} />}
+      </Button>
+    </div>
+  );
+}
+
 function ResourceSummary({ item }: { item: ApiKey }) {
   const resources = item.resources || [];
 
@@ -110,40 +140,57 @@ function ResourceSummary({ item }: { item: ApiKey }) {
 function ResourceDetail({ item }: { item: ApiKey }) {
   const resources = item.resources || [];
 
-  if (!resources.length) {
-    return (
-      <div className="flex h-[180px] items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
-        暂无可调用功能
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-3">
-      <div className="text-sm text-muted-foreground">
-        共 {resources.length} 个可调用功能
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="rounded-md border bg-muted/30 p-4 md:col-span-2">
+          <div className="mb-2 text-xs text-muted-foreground">API Key</div>
+          <PlainApiKeyValue value={item.api_key} />
+        </div>
+
+        <div className="rounded-md border bg-muted/30 p-4">
+          <div className="mb-2 text-xs text-muted-foreground">过期时间</div>
+          <div className="text-sm font-medium">
+            {formatTime(item.expire_time)}
+          </div>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {resources.map((resource) => (
-          <div
-            key={`${resource.resource_type}-${resource.resource_id}`}
-            className="rounded-md border bg-background px-4 py-3"
-          >
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <span className="truncate font-medium">
-                {resource.resource_name || resource.resource_id}
-              </span>
-              <span className="shrink-0 rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
-                {resource.resource_type === "assistant" ? "助手" : "工作流"}
-              </span>
-            </div>
-
-            <div className="truncate text-xs text-muted-foreground">
-              ID：{resource.resource_id}
-            </div>
+      <div className="space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="text-sm font-medium">可调用功能</div>
+          <div className="text-xs text-muted-foreground">
+            共 {resources.length} 个
           </div>
-        ))}
+        </div>
+
+        {resources.length ? (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {resources.map((resource) => (
+              <div
+                key={`${resource.resource_type}-${resource.resource_id}`}
+                className="rounded-md border bg-background px-4 py-3"
+              >
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <span className="truncate font-medium">
+                    {resource.resource_name || resource.resource_id}
+                  </span>
+                  <span className="shrink-0 rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
+                    {resource.resource_type === "assistant" ? "助手" : "工作流"}
+                  </span>
+                </div>
+
+                <div className="truncate text-xs text-muted-foreground">
+                  ID：{resource.resource_id}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="flex h-[160px] items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
+            暂无可调用功能
+          </div>
+        )}
       </div>
     </div>
   );
@@ -346,9 +393,9 @@ export default function ApiKeys() {
           if (!open) setViewResourceItem(null);
         }}
       >
-        <DialogContent className="sm:max-w-[760px]">
+        <DialogContent className="sm:max-w-[860px]">
           <DialogHeader>
-            <DialogTitle>可调用功能</DialogTitle>
+            <DialogTitle>API Key 详情</DialogTitle>
           </DialogHeader>
 
           <div className="max-h-[68vh] overflow-y-auto pr-1">
