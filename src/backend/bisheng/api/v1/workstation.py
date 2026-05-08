@@ -82,6 +82,12 @@ KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助
 6. 不要编造用户没有提到的实体。
 7. 输出严格 JSON，不要输出解释说明。
 
+用户原始问题：
+{question}
+
+历史对话：
+{history}
+
 输出格式：
 {{
   "need_search": true,
@@ -89,17 +95,14 @@ KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助
   "reason": "简短原因"
 }}
 
-历史对话：
-{history}
+---
+以下是每轮变化的信息：
 
 已查询问题：
 {searched_queries}
 
 已保存的知识库上下文：
 {knowledge_context}
-
-用户原始问题：
-{question}
 """
 
 KNOWLEDGE_QUERY_PLAN_PROMPT = """你是一个 RAG 查询规划助手。
@@ -761,7 +764,7 @@ async def _plan_next_knowledge_search(
             searched_queries=searched_queries,
         )
     except Exception as exc:
-        logger.warning("knowledge_iterative_search_plan_failed error={}", exc)
+        logger.debug("knowledge_iterative_search_plan_failed error={}", exc)
         if not searched_queries:
             return True, question, "planner_failed_fallback_original"
         return False, "", "planner_failed"
@@ -816,7 +819,7 @@ async def _iterative_query_knowledge_context(
             searched_queries=searched_queries,
             knowledge_context=current_context,
         )
-        logger.info(
+        logger.debug(
             "knowledge_iterative_search_plan round={} need_search={} query={} reason={}",
             round_index,
             need_search,
@@ -834,12 +837,12 @@ async def _iterative_query_knowledge_context(
             stop_reason = "duplicate_query"
             break
         searched_queries.append(search_query)
-        logger.info(
-            "knowledge_iterative_search_query round={} query={} reason={}",
-            round_index,
-            search_query[:200],
-            reason,
-        )
+        # logger.info(
+        #     "knowledge_iterative_search_query round={} query={} reason={}",
+        #     round_index,
+        #     search_query[:200],
+        #     reason,
+        # )
         chunks, round_source_document = await WorkStationService.queryChunksFromDB(
             search_query,
             use_knowledge_param=use_knowledge_param,
@@ -855,7 +858,7 @@ async def _iterative_query_knowledge_context(
             saved_contexts.append(
                 f"[knowledge search round {round_index}]\n查询问题：{search_query}\n检索结果：\n{round_context}"
             )
-        logger.info(
+        logger.debug(
             "knowledge_iterative_search_result round={} query={} saved_chars={} total_saved_chars={}",
             round_index,
             search_query[:200],
@@ -864,7 +867,7 @@ async def _iterative_query_knowledge_context(
         )
     else:
         stop_reason = "max_rounds_reached"
-    logger.info(
+    logger.debug(
         "knowledge_iterative_search_done stop_reason={} searched_count={} context_chars={}",
         stop_reason,
         len(searched_queries),

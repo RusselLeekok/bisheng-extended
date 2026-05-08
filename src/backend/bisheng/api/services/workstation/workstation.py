@@ -210,6 +210,7 @@ class WorkStationService(BaseService):
             List[str]: Formatted Knowledge Base Content List in the following format:
                 "[file name]:The file name\n[file content begin]\nContents\n[file content end]\n"
         """
+        knowledge_vector_list = {}
         try:
             if isinstance(question, list):
                 queries = []
@@ -226,7 +227,6 @@ class WorkStationService(BaseService):
             else:
                 queries = [question] if question else []
             original_question = original_question or (queries[0] if queries else "")
-            enable_mmr = len(queries) >= 2
 
             knowledge_ids = []
 
@@ -249,49 +249,26 @@ class WorkStationService(BaseService):
             all_milvus, all_milvus_filter = [], []
             all_es, all_es_filter = [], []
             multi_milvus_retriever, multi_es_retriever = None, None
-            mmr_embedding = None
-            embedding_model_ids = set()
             for knowledge_id, vectorstore_info in knowledge_vector_list.items():
-                knowledge_info = vectorstore_info.get("knowledge")
-                if enable_mmr and knowledge_info and knowledge_info.model:
-                    embedding_model_ids.add(str(knowledge_info.model))
-                    if mmr_embedding is None:
-                        try:
-                            mmr_embedding = await LLMService.get_bisheng_knowledge_embedding(
-                                login_user.user_id,
-                                int(knowledge_info.model),
-                            )
-                        except Exception as exc:
-                            logger.warning(
-                                "knowledge_mmr_embedding_init_failed knowledge_id={} model_id={} error={} fallback_without_mmr=True",
-                                knowledge_id,
-                                knowledge_info.model,
-                                exc,
-                            )
                 milvus_vectorstore = vectorstore_info.get("milvus")
                 es_vectorstore = vectorstore_info.get("es")
                 if milvus_vectorstore:
                     all_milvus.append(milvus_vectorstore)
-                    all_milvus_filter.append({"k": 25, "param": {"ef": 50}})
+                    all_milvus_filter.append({"k": 50, "param": {"ef": 100}})
                 if es_vectorstore:
                     all_es.append(es_vectorstore)
-                    all_es_filter.append({"k": 25})
-            if len(embedding_model_ids) > 1:
-                logger.warning(
-                    "knowledge_mmr_multiple_embedding_models model_ids={} use_first_available=True",
-                    sorted(embedding_model_ids),
-                )
+                    all_es_filter.append({"k": 50})
             if all_milvus:
                 multi_milvus_retriever = MultiRetriever(
                     vectors=all_milvus,
                     search_kwargs=all_milvus_filter,
-                    finally_k=25
+                    finally_k=50
                 )
             if all_es:
                 multi_es_retriever = MultiRetriever(
                     vectors=all_es,
                     search_kwargs=all_es_filter,
-                    finally_k=25
+                    finally_k=50
                 )
             workstation_conf = bisheng_settings.get_workstation_conf()
             if workstation_conf.rerank_flag:
@@ -305,12 +282,9 @@ class WorkStationService(BaseService):
                 max_content=max_token,
                 rerank=None,
                 enable_content_truncate=True,
-                rrf_top_k=50,
+                rrf_top_k=100,
                 rrf_remove_zero_score=True,
                 sort_by_source_and_index=True,
-                mmr_embedding=mmr_embedding,
-                mmr_top_k=100,
-                mmr_lambda=0.8,
             )
 
             finally_docs, retrieval_debug = await knowledge_retriever_tool.aretrieve_queries_with_debug(
@@ -345,6 +319,31 @@ class WorkStationService(BaseService):
         except Exception as e:
             logger.error(f"queryChunksFromDB error: {e}")
             return [], None
+        finally:
+            await cls._close_knowledge_vectorstores(knowledge_vector_list)
+
+    @staticmethod
+    async def _close_knowledge_vectorstores(knowledge_vector_list: dict):
+        for vectorstore_info in (knowledge_vector_list or {}).values():
+            if not isinstance(vectorstore_info, dict):
+                continue
+            for vectorstore_key in ("milvus", "es"):
+                vectorstore = vectorstore_info.get(vectorstore_key)
+                if not vectorstore:
+                    continue
+                close_method = getattr(vectorstore, "aclose", None) or getattr(vectorstore, "close", None)
+                if not close_method:
+                    continue
+                try:
+                    result = close_method()
+                    if hasattr(result, "__await__"):
+                        await result
+                except Exception:
+                    logger.debug(
+                        "knowledge_vectorstore_close_failed vectorstore_key={} vectorstore_type={}",
+                        vectorstore_key,
+                        vectorstore.__class__.__name__,
+                    )
 
     @classmethod
     async def _generate_sub_query_answers(cls, llm: Any, per_query_docs: list[dict], max_content: int,
