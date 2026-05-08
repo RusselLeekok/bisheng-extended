@@ -182,6 +182,7 @@ class FakeBoundaryLLM:
 
     def invoke(self, prompt: str):
         self.calls += 1
+        self.last_prompt = prompt
         return type("Response", (), {"content": self.content})()
 
 
@@ -239,6 +240,40 @@ def test_structured_uses_llm_to_refine_overlong_same_section_text():
     assert docs[0].metadata["section_path"] == "一、测试章节"
     assert docs[0].metadata["source_start"] == text.index(first_part)
     assert docs[1].metadata["source_start"] == text.index(second_part)
+
+
+def test_structured_semantic_refine_prompt_puts_full_reference_before_target():
+    text = "一、测试章节\n" + "甲" * 700 + "乙" * 700
+    llm = FakeBoundaryLLM('{"chunks": [{"content": "' + "甲" * 700 + '"}, {"content": "' + "乙" * 700 + '"}]}')
+    splitter = StructuredChunkingStrategy(boundary_llm=llm)
+
+    splitter.split_documents([Document(page_content=text, metadata={})])
+
+    assert "【全文参考开始】" in llm.last_prompt
+    assert "【待拆分文本】" in llm.last_prompt
+    assert llm.last_prompt.index("【全文参考开始】") < llm.last_prompt.index("【待拆分文本】")
+    assert text in llm.last_prompt
+
+
+def test_structured_semantic_refine_reference_is_capped_at_80000_chars():
+    text = "一、测试章节\n" + "甲" * 700 + "乙" * 700
+    full_reference = "参" * 80050
+    llm = FakeBoundaryLLM('{"chunks": [{"content": "' + "甲" * 700 + '"}, {"content": "' + "乙" * 700 + '"}]}')
+    splitter = StructuredChunkingStrategy(boundary_llm=llm)
+    block = type(
+        "Block",
+        (),
+        {
+            "doc_title": "一、测试章节",
+            "sub_document": "正文",
+            "section_path": ["一、测试章节"],
+        },
+    )()
+
+    prompt = splitter._build_semantic_split_prompt(text, block, full_reference)
+    reference = prompt.split("【全文参考开始】\n", 1)[1].split("\n【全文参考结束】", 1)[0]
+
+    assert len(reference) == 80000
 
 
 def _boundary_candidate_docs():

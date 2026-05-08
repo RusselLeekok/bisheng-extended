@@ -38,11 +38,13 @@ class StructuredChunkingStrategy:
     max_chunk_size = 1200
     table_rows_per_chunk = 30
     overlap_size = 80
+    max_reference_chars = 80000
 
     def __init__(self, boundary_llm: Any = None):
         self.boundary_llm = boundary_llm
         self._boundary_cache: dict[str, bool] = {}
         self._semantic_split_cache: dict[str, List[tuple[str, int, int]]] = {}
+        self._semantic_reference_prefix_cache: dict[str, str] = {}
 
     def split_documents(self, documents: Iterable[Document]) -> List[Document]:
         result: List[Document] = []
@@ -381,7 +383,7 @@ class StructuredChunkingStrategy:
             metadata["parent_end"] = end
             self._apply_quality(metadata, content)
             return [Document(page_content=self._build_display_text(content, metadata), metadata=metadata)]
-        pieces = self._split_content_semantically_or_locally(content, start, base_block)
+        pieces = self._split_content_semantically_or_locally(content, start, base_block, source_doc.page_content)
         for piece, piece_start, piece_end in pieces:
             metadata = self._metadata_for_range(source_doc.metadata, source_doc.page_content, piece_start, piece_end)
             self._apply_common_metadata(metadata, base_block, "appendix" if base_block.sub_document != "正文" else "text")
@@ -398,10 +400,11 @@ class StructuredChunkingStrategy:
             content: str,
             source_start: int,
             block: StructureBlock,
+            full_reference: str,
     ) -> List[tuple[str, int, int]]:
         if self.boundary_llm and len(content) > self.max_chunk_size:
             try:
-                return self._split_content_with_llm(content, source_start, block)
+                return self._split_content_with_llm(content, source_start, block, full_reference)
             except Exception as exc:
                 logger.warning("structured_semantic_refine_failed fallback=local error={}", exc)
         return self._split_content_with_offsets(content, source_start)
@@ -411,8 +414,9 @@ class StructuredChunkingStrategy:
             content: str,
             source_start: int,
             block: StructureBlock,
+            full_reference: str,
     ) -> List[tuple[str, int, int]]:
-        prompt = self._build_semantic_split_prompt(content, block)
+        prompt = self._build_semantic_split_prompt(content, block, full_reference)
         cache_key = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         if cache_key in self._semantic_split_cache:
             return self._semantic_split_cache[cache_key]
@@ -424,7 +428,7 @@ class StructuredChunkingStrategy:
         self._semantic_split_cache[cache_key] = pieces
         return pieces
 
-    def _build_semantic_split_prompt(self, content: str, block: StructureBlock) -> str:
+    def _build_semantic_split_prompt(self, content: str, block: StructureBlock, full_reference: str) -> str:
         context = {
             "doc_title": block.doc_title,
             "sub_document": block.sub_document,
@@ -433,6 +437,8 @@ class StructuredChunkingStrategy:
             "max_chunk_size": self.max_chunk_size,
         }
         return (
+            self._semantic_reference_prefix(full_reference)
+            + "\n\n"
             "你是 RAG 文档切分边界微调器。输入文本已经由结构规则确认属于同一章节/同一附件，"
             "你只能在这个范围内按语义边界拆分。\n"
             "硬性规则：\n"
@@ -444,6 +450,19 @@ class StructuredChunkingStrategy:
             f"metadata={json.dumps(context, ensure_ascii=False)}\n"
             f"【待拆分文本】\n{content}"
         )
+
+    def _semantic_reference_prefix(self, full_reference: str) -> str:
+        trimmed_reference = full_reference[:self.max_reference_chars]
+        reference_hash = hashlib.sha256(trimmed_reference.encode("utf-8")).hexdigest()
+        if reference_hash not in self._semantic_reference_prefix_cache:
+            self._semantic_reference_prefix_cache[reference_hash] = (
+                "以下是全文参考，只用于判断待拆分片段在全文中的上下文、标题归属和边界位置；"
+                "不要从全文参考中抽取不属于待拆分片段的内容。\n"
+                "【全文参考开始】\n"
+                f"{trimmed_reference}\n"
+                "【全文参考结束】"
+            )
+        return self._semantic_reference_prefix_cache[reference_hash]
 
     @staticmethod
     def _parse_semantic_split_response(response: Any) -> List[str]:
