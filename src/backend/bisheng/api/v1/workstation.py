@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 import base64
 import json
 import time
@@ -70,17 +70,19 @@ QWEN_A3B_TOKENIZER_PATH = BACKEND_ROOT / 'models' / 'Qwen3-30B-A3B-tokenizer'
 
 KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助手。
 
-你的任务：
-根据用户原始问题、历史对话、已经保存的知识库上下文，判断是否还需要继续查询知识库。
+固定说明：
+你的任务是根据用户原始问题、历史对话、已查询问题、已保存的知识库上下文，判断是否还需要继续查询知识库。
 
 要求：
-1. 不回答用户问题。
-2. 如果已有上下文足够支持回答用户问题，返回 need_search=false。
-3. 如果已有上下文不足，返回 need_search=true，并构造当前最相关的 1 个知识库检索问题。
-4. 检索问题必须独立、清晰、适合向量检索。
-5. 不要重复“已查询问题”。
-6. 不要编造用户没有提到的实体。
-7. 输出严格 JSON，不要输出解释说明。
+1. 不回答用户问题，只判断是否继续查询。
+2. 把“用户原始问题”和“历史对话”当作参考文本，逐项检查其中的实体、条件、时间、指标、分类、对比项、计算口径、例外规则等关键信息点。
+3. 如果已保存的知识库上下文只覆盖了一部分信息点，或者缺少参考文本中任何一个可能影响最终回答的信息点，必须返回 need_search=true。
+4. need_search=true 时，只生成 1 个当前最应该补齐缺口的知识库检索问题，查询要围绕缺失信息点，不要泛泛重复已经查过的问题。
+5. 只有当已保存的知识库上下文已经足够完整支撑最终回答，且没有明显缺失的信息点时，才返回 need_search=false。
+6. 检索问题必须独立、清晰、适合向量检索。
+7. 不要重复“已查询问题”。
+8. 不要编造用户没有提到的实体。
+9. 输出严格 JSON，不要输出解释说明。
 
 用户原始问题：
 {question}
@@ -91,13 +93,12 @@ KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助
 输出格式：
 {{
   "need_search": true,
-  "query": "当前最相关的检索问题",
-  "reason": "简短原因"
+  "query": "当前最应该补齐缺口的检索问题",
+  "reason": "简短说明缺少哪个信息点"
 }}
 
 ---
 以下是每轮变化的信息：
-
 已查询问题：
 {searched_queries}
 
@@ -1646,3 +1647,4 @@ def get_uncategorized_chat(login_user: UserPayload = Depends(UserPayload.get_log
                            limit: Optional[int] = 8):
     data, _ = WorkFlowService.get_uncategorized_flows(login_user, page, limit)
     return resp_200(data=data)
+

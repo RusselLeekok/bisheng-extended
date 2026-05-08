@@ -20,6 +20,14 @@ def test_structured_chunking_keeps_section_boundaries():
     assert "二、评聘程序" not in docs[0].page_content
 
 
+def test_structured_chunking_uses_larger_size_defaults():
+    splitter = StructuredChunkingStrategy()
+
+    assert splitter.min_chunk_size == 1200
+    assert splitter.target_chunk_size == 2000
+    assert splitter.max_chunk_size == 3000
+
+
 def test_structured_chunking_isolates_appendix():
     text = (
         "三、附则\n"
@@ -221,8 +229,8 @@ def test_structured_boundary_llm_invalid_response_rejects_merge():
 
 
 def test_structured_uses_llm_to_refine_overlong_same_section_text():
-    first_part = "甲" * 700
-    second_part = "乙" * 700
+    first_part = "甲" * 1700
+    second_part = "乙" * 1700
     text = f"一、测试章节\n{first_part}{second_part}"
     response = {
         "chunks": [
@@ -243,8 +251,8 @@ def test_structured_uses_llm_to_refine_overlong_same_section_text():
 
 
 def test_structured_semantic_refine_prompt_puts_full_reference_before_target():
-    text = "一、测试章节\n" + "甲" * 700 + "乙" * 700
-    llm = FakeBoundaryLLM('{"chunks": [{"content": "' + "甲" * 700 + '"}, {"content": "' + "乙" * 700 + '"}]}')
+    text = "一、测试章节\n" + "甲" * 1700 + "乙" * 1700
+    llm = FakeBoundaryLLM('{"chunks": [{"content": "' + "甲" * 1700 + '"}, {"content": "' + "乙" * 1700 + '"}]}')
     splitter = StructuredChunkingStrategy(boundary_llm=llm)
 
     splitter.split_documents([Document(page_content=text, metadata={})])
@@ -256,9 +264,9 @@ def test_structured_semantic_refine_prompt_puts_full_reference_before_target():
 
 
 def test_structured_semantic_refine_reference_is_capped_at_80000_chars():
-    text = "一、测试章节\n" + "甲" * 700 + "乙" * 700
+    text = "一、测试章节\n" + "甲" * 1700 + "乙" * 1700
     full_reference = "参" * 80050
-    llm = FakeBoundaryLLM('{"chunks": [{"content": "' + "甲" * 700 + '"}, {"content": "' + "乙" * 700 + '"}]}')
+    llm = FakeBoundaryLLM('{"chunks": [{"content": "' + "甲" * 1700 + '"}, {"content": "' + "乙" * 1700 + '"}]}')
     splitter = StructuredChunkingStrategy(boundary_llm=llm)
     block = type(
         "Block",

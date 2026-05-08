@@ -33,9 +33,9 @@ class StructureBlock:
 
 
 class StructuredChunkingStrategy:
-    min_chunk_size = 300
-    target_chunk_size = 900
-    max_chunk_size = 1200
+    min_chunk_size = 1200
+    target_chunk_size = 2000
+    max_chunk_size = 3000
     table_rows_per_chunk = 30
     overlap_size = 80
     max_reference_chars = 80000
