@@ -218,6 +218,8 @@
   "retrievalResultReRank": "検索結果の再ランキング",
   "useRerankModelForReorderingResults": "オンにすると、検索結果を再ランキングモデルで二次的に並べ替えます",
   "selectRerankModel": "再ランキングモデルを選択",
+  "retrievalResultCount": "検索結果チャンク数",
+  "controlRrfResultCount": "RRF 統合後に返す検索結果チャンク数を制御します。0 は制限なしです。",
   "retrievalResultLength": "検索結果の長さ",
   "controlResultTextLengthForModel": "このパラメータで、最終的にモデルに渡す知識ベース検索結果のテキストの長さを制御します。モデルの最大コンテキスト長を超えるとエラーが発生する可能性があります",
   "rerankModelCannotBeEmpty": "再ランキングモデルは空にできません",

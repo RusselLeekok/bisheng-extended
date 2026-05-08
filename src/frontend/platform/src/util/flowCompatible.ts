@@ -53,7 +53,8 @@ const comptibleRag = (node) => {
                 search_switch: true,
                 rerank_flag: false,
                 rerank_model: "",
-                max_chunk_size: 15000,
+                rrf_top_k: 100,
+                max_chunk_size: 20000,
             }
         };
         // 从 v1 的 user_auth 与 max_chunk_size 继承值到新参数
@@ -81,6 +82,10 @@ const comptibleRag = (node) => {
             knowledgeGroup.params.splice(knowledgeIndex + 1, 0, metadataFilterParam);
         }
         node.v = 3;
+    }
+    if (node.v == 3) {
+        ensureAdvancedRetrievalRrfTopK(node);
+        node.v = 4;
     }
 }
 
@@ -110,6 +115,18 @@ const comptibleKnowledgeRetriever = (node) => {
 
         // 升级版本号为v2
         node.v = 2;
+    }
+    if (node.v == 2) {
+        ensureAdvancedRetrievalRrfTopK(node);
+        node.v = 3;
+    }
+};
+
+const ensureAdvancedRetrievalRrfTopK = (node) => {
+    const knowledgeGroup = node.group_params[0];
+    const advancedParam = knowledgeGroup.params.find(p => p.key === 'advanced_retrieval_switch');
+    if (advancedParam && advancedParam.value && advancedParam.value.rrf_top_k === undefined) {
+        advancedParam.value.rrf_top_k = 100;
     }
 };
 

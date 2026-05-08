@@ -27,6 +27,7 @@ interface RetrievalConfigProps {
     data: WorkflowNodeParam;
     onChange: (value: any) => void;
     onValidate?: (validate: () => string | false) => void;
+    i18nPrefix?: string;
 }
 
 const RetrievalConfig: React.FC<RetrievalConfigProps> = ({ data, onChange, onValidate, i18nPrefix }) => {
@@ -36,7 +37,8 @@ const RetrievalConfig: React.FC<RetrievalConfigProps> = ({ data, onChange, onVal
     const [searchSwitch, setSearchSwitch] = useState(data.value?.search_switch ?? false);
     const [rerankEnabled, setRerankEnabled] = useState(data.value?.rerank_flag ?? false);
     const [selectedRerankModel, setSelectedRerankModel] = useState(data.value?.rerank_model || '');
-    const [resultLength, setResultLength] = useState(data.value?.max_chunk_size || 15000);
+    const [retrievalResultCount, setRetrievalResultCount] = useState(data.value?.rrf_top_k ?? 100);
+    const [resultLength, setResultLength] = useState(data.value?.max_chunk_size || 20000);
     const [userAuth, setUserAuth] = useState(data.value?.user_auth ?? false);
     const { rerank } = useModel();
 
@@ -73,6 +75,7 @@ const RetrievalConfig: React.FC<RetrievalConfigProps> = ({ data, onChange, onVal
                 search_switch: searchSwitch,
                 rerank_flag: rerankEnabled,
                 rerank_model: selectedRerankModel,
+                rrf_top_k: retrievalResultCount,
                 max_chunk_size: resultLength,
             });
         } else {
@@ -83,7 +86,8 @@ const RetrievalConfig: React.FC<RetrievalConfigProps> = ({ data, onChange, onVal
                 search_switch: false,
                 rerank_flag: false,
                 rerank_model: '',
-                max_chunk_size: 15000,
+                rrf_top_k: 100,
+                max_chunk_size: 20000,
             });
         }
     }, [
@@ -92,6 +96,7 @@ const RetrievalConfig: React.FC<RetrievalConfigProps> = ({ data, onChange, onVal
         searchSwitch,
         rerankEnabled,
         selectedRerankModel,
+        retrievalResultCount,
         resultLength,
         userAuth
     ]);
@@ -217,6 +222,38 @@ const RetrievalConfig: React.FC<RetrievalConfigProps> = ({ data, onChange, onVal
                         value={selectedRerankModel}
                         options={rerank}
                         onChange={(val) => setSelectedRerankModel(val)}
+                    />
+                </div>
+            )}
+
+            {searchSwitch && (
+                <div className="space-y-2 pl-4">
+                    <div className="flex items-center gap-2">
+                        <label className="text-sm font-medium text-gray-500">
+                            {t('retrievalResultCount', '检索结果块数')}
+                        </label>
+                        <TooltipProvider>
+                            <Tooltip>
+                                <TooltipTrigger asChild>
+                                    <HelpCircle className="h-4 w-4 text-gray-400 cursor-pointer" />
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                    <p className="max-w-xs">
+                                        {t('controlRrfResultCount', '控制 RRF 融合后返回的检索结果块数，0 表示不限制。')}
+                                    </p>
+                                </TooltipContent>
+                            </Tooltip>
+                        </TooltipProvider>
+                    </div>
+                    <InputItem
+                        type="number"
+                        linefeed
+                        data={{
+                            min: 0,
+                            value: retrievalResultCount,
+                            label: ''
+                        }}
+                        onChange={(value) => setRetrievalResultCount(Number(value))}
                     />
                 </div>
             )}

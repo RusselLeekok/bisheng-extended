@@ -217,6 +217,8 @@
   "retrievalResultReRank": "Retrieval result re-ranking",
   "useRerankModelForReorderingResults": "Enabling this will apply a rerank model to reorder the retrieval results.",
   "selectRerankModel": "Select rerank model",
+  "retrievalResultCount": "Retrieval result chunks",
+  "controlRrfResultCount": "Controls how many chunks are returned after RRF fusion. 0 means no limit.",
   "retrievalResultLength": "Retrieval result length",
   "controlResultTextLengthForModel": "Control the length of the result text passed to the model. Exceeding the model's maximum context length may cause errors.",
   "rerankModelCannotBeEmpty": "Rerank model cannot be empty",

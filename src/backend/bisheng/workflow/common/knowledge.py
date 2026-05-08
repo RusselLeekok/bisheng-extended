@@ -188,15 +188,17 @@ class RagUtils(BaseNode):
         self._metadata_filter = ConditionCases(**self.node_params.get('metadata_filter', {}))
         if self._advance_kwargs:
             self._advance_kwargs = self.node_params.get('advanced_retrieval_switch', {})
-            self._knowledge_auth = self._advance_kwargs['user_auth']
-            self._max_chunk_size = int(self._advance_kwargs['max_chunk_size'])
-            self._keyword_weight = float(self._advance_kwargs['keyword_weight'])
-            self._vector_weight = float(self._advance_kwargs['vector_weight'])
-            self._rerank_flag = self._advance_kwargs['rerank_flag']
-            self._rerank_model_id = self._advance_kwargs['rerank_model']
+            self._knowledge_auth = self._advance_kwargs.get('user_auth', False)
+            self._max_chunk_size = int(self._advance_kwargs.get('max_chunk_size', 20000))
+            self._rrf_top_k = int(self._advance_kwargs.get('rrf_top_k', 100))
+            self._keyword_weight = float(self._advance_kwargs.get('keyword_weight', 0.5))
+            self._vector_weight = float(self._advance_kwargs.get('vector_weight', 0.5))
+            self._rerank_flag = self._advance_kwargs.get('rerank_flag', False)
+            self._rerank_model_id = self._advance_kwargs.get('rerank_model', '')
         else:
             self._knowledge_auth = self.node_params.get('user_auth', False)
-            self._max_chunk_size = int(self.node_params.get('max_chunk_size', 15000))
+            self._max_chunk_size = int(self.node_params.get('max_chunk_size', 20000))
+            self._rrf_top_k = int(self.node_params.get('rrf_top_k', 100))
             self._keyword_weight = 0.5
             self._vector_weight = 0.5
             self._rerank_flag = False
@@ -228,6 +230,7 @@ class RagUtils(BaseNode):
             max_content=self._max_chunk_size,
             rrf_weights=[self._vector_weight, self._keyword_weight],
             rrf_remove_zero_score=True,
+            rrf_top_k=self._rrf_top_k,
             rerank=self._rerank_model,
             enable_content_truncate=True,
             sort_by_source_and_index=True

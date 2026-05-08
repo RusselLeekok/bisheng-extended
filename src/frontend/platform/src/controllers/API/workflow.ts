@@ -800,7 +800,16 @@ const workflowTemplate = [
                         "key": "advanced_retrieval_switch",
                         "label": "true",
                         "type": "search_switch",
-                        "value": {},
+                        "value": {
+                            "keyword_weight": 0.5,
+                            "vector_weight": 0.5,
+                            "user_auth": false,
+                            "search_switch": false,
+                            "rerank_flag": false,
+                            "rerank_model": "",
+                            "rrf_top_k": 100,
+                            "max_chunk_size": 20000
+                        },
                     },
                     {
                         "key": "retrieved_result",
@@ -914,7 +923,16 @@ const workflowTemplate = [
                         "key": "advanced_retrieval_switch",
                         "label": "true",
                         "type": "search_switch",
-                        "value": {},
+                        "value": {
+                            "keyword_weight": 0.5,
+                            "vector_weight": 0.5,
+                            "user_auth": false,
+                            "search_switch": false,
+                            "rerank_flag": false,
+                            "rerank_model": "",
+                            "rrf_top_k": 100,
+                            "max_chunk_size": 20000
+                        },
                     },
                 ]
             },
