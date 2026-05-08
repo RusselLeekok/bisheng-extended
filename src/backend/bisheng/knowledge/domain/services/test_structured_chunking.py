@@ -219,6 +219,28 @@ def test_structured_boundary_llm_invalid_response_rejects_merge():
     assert len(merged) == 2
 
 
+def test_structured_uses_llm_to_refine_overlong_same_section_text():
+    first_part = "甲" * 700
+    second_part = "乙" * 700
+    text = f"一、测试章节\n{first_part}{second_part}"
+    response = {
+        "chunks": [
+            {"content": first_part},
+            {"content": second_part},
+        ]
+    }
+    llm = FakeBoundaryLLM(__import__("json").dumps(response, ensure_ascii=False))
+    splitter = StructuredChunkingStrategy(boundary_llm=llm)
+
+    docs = splitter.split_documents([Document(page_content=text, metadata={})])
+
+    assert llm.calls == 1
+    assert len(docs) == 2
+    assert docs[0].metadata["section_path"] == "一、测试章节"
+    assert docs[0].metadata["source_start"] == text.index(first_part)
+    assert docs[1].metadata["source_start"] == text.index(second_part)
+
+
 def _boundary_candidate_docs():
     base_metadata = {
         "doc_title": "一、学术刊物分类",

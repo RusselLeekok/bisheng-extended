@@ -436,7 +436,7 @@ class FileProcessBase(BaseModel):
     semantic_max_chunk_size: Optional[int] = Field(default=1200, description='Semantic max chunk length')
     semantic_chunk_overlap: Optional[int] = Field(default=80, description='Semantic chunk overlap length')
     semantic_max_chars_per_request: Optional[int] = Field(
-        default=30720, description='Semantic chunking max chars per LLM request'
+        default=100000, description='Semantic chunking max chars per LLM request'
     )
     retain_images: Optional[int] = Field(default=1, description='Keep document image')
     force_ocr: Optional[int] = Field(default=0, description='EnableOCR')
@@ -466,7 +466,7 @@ class FileProcessBase(BaseModel):
         if values.get('semantic_chunk_overlap') is None:
             values['semantic_chunk_overlap'] = 80
         if values.get('semantic_max_chars_per_request') is None:
-            values['semantic_max_chars_per_request'] = 30720
+            values['semantic_max_chars_per_request'] = 100000
         if values.get('filter_page_header_footer') is None:
             values['filter_page_header_footer'] = 0
         if values.get('force_ocr') is None:

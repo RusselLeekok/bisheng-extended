@@ -634,7 +634,7 @@ def add_file_embedding(
     semantic_min_chunk_size = 100
     semantic_max_chunk_size = 1200
     semantic_chunk_overlap = 80
-    semantic_max_chars_per_request = 30720
+    semantic_max_chars_per_request = 100000
     if db_file.split_rule and isinstance(db_file.split_rule, str):
         split_rule = json.loads(db_file.split_rule)
         if "excel_rule" in split_rule:
@@ -1121,7 +1121,7 @@ def read_chunk_text(
         semantic_min_chunk_size: int = 100,
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
-        semantic_max_chars_per_request: int = 30720,
+        semantic_max_chars_per_request: int = 100000,
         return_chunking_warning: bool = False,
 ) -> (List[str], List[dict], str, Any):  # type: ignore
     """
@@ -1365,7 +1365,7 @@ async def async_read_chunk_text(
         semantic_min_chunk_size: int = 100,
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
-        semantic_max_chars_per_request: int = 30720,
+        semantic_max_chars_per_request: int = 100000,
         return_chunking_warning: bool = False,
 ) -> (List[str], List[Metadata], str, Any):  # type: ignore
     """Asynchronous version of read_chunk_text"""

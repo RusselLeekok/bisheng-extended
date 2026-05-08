@@ -24,7 +24,7 @@ def test_semantic_chunking_defaults_and_prompt_priority():
     splitter.split_documents([Document(page_content="第一章 总则\n\n第一条 内容。", metadata={})])
 
     assert splitter.max_chunk_size == 1200
-    assert splitter.max_chars_per_request == 30720
+    assert splitter.max_chars_per_request == 100000
     assert "章：如" in llm.last_prompt
     assert "条：如" in llm.last_prompt
     assert llm.last_prompt.index("1. 章") < llm.last_prompt.index("3. 条")

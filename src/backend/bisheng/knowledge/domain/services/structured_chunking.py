@@ -42,6 +42,7 @@ class StructuredChunkingStrategy:
     def __init__(self, boundary_llm: Any = None):
         self.boundary_llm = boundary_llm
         self._boundary_cache: dict[str, bool] = {}
+        self._semantic_split_cache: dict[str, List[tuple[str, int, int]]] = {}
 
     def split_documents(self, documents: Iterable[Document]) -> List[Document]:
         result: List[Document] = []
@@ -380,7 +381,8 @@ class StructuredChunkingStrategy:
             metadata["parent_end"] = end
             self._apply_quality(metadata, content)
             return [Document(page_content=self._build_display_text(content, metadata), metadata=metadata)]
-        for piece, piece_start, piece_end in self._split_content_with_offsets(content, start):
+        pieces = self._split_content_semantically_or_locally(content, start, base_block)
+        for piece, piece_start, piece_end in pieces:
             metadata = self._metadata_for_range(source_doc.metadata, source_doc.page_content, piece_start, piece_end)
             self._apply_common_metadata(metadata, base_block, "appendix" if base_block.sub_document != "正文" else "text")
             metadata["parent_start"] = start
@@ -390,6 +392,96 @@ class StructuredChunkingStrategy:
         if result and result[-1].metadata.get("source_end", -1) < end:
             result[-1].metadata["parent_end"] = end
         return result
+
+    def _split_content_semantically_or_locally(
+            self,
+            content: str,
+            source_start: int,
+            block: StructureBlock,
+    ) -> List[tuple[str, int, int]]:
+        if self.boundary_llm and len(content) > self.max_chunk_size:
+            try:
+                return self._split_content_with_llm(content, source_start, block)
+            except Exception as exc:
+                logger.warning("structured_semantic_refine_failed fallback=local error={}", exc)
+        return self._split_content_with_offsets(content, source_start)
+
+    def _split_content_with_llm(
+            self,
+            content: str,
+            source_start: int,
+            block: StructureBlock,
+    ) -> List[tuple[str, int, int]]:
+        prompt = self._build_semantic_split_prompt(content, block)
+        cache_key = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+        if cache_key in self._semantic_split_cache:
+            return self._semantic_split_cache[cache_key]
+        response = self.boundary_llm.invoke(prompt)
+        chunks = self._parse_semantic_split_response(getattr(response, "content", response))
+        pieces = self._map_semantic_chunks_to_offsets(content, source_start, chunks)
+        if not pieces:
+            raise ValueError("semantic refine returned no chunks")
+        self._semantic_split_cache[cache_key] = pieces
+        return pieces
+
+    def _build_semantic_split_prompt(self, content: str, block: StructureBlock) -> str:
+        context = {
+            "doc_title": block.doc_title,
+            "sub_document": block.sub_document,
+            "section_path": " > ".join(block.section_path),
+            "chunk_type": "appendix" if block.sub_document != "正文" else "text",
+            "max_chunk_size": self.max_chunk_size,
+        }
+        return (
+            "你是 RAG 文档切分边界微调器。输入文本已经由结构规则确认属于同一章节/同一附件，"
+            "你只能在这个范围内按语义边界拆分。\n"
+            "硬性规则：\n"
+            "1. 只能复制原文，不允许改写、总结、补充、删除。\n"
+            "2. 不允许跨章节、跨表格、跨附件；如果发现标题或表格边界，仍按原文顺序保留在本章节内。\n"
+            f"3. 每个 chunk 尽量不超过 {self.max_chunk_size} 字符，必须从完整句子、完整段落或完整编号项开始。\n"
+            "4. 返回严格 JSON，不要解释，不要 markdown 代码块。\n"
+            '{"chunks":[{"content":"原文片段1"},{"content":"原文片段2"}]}\n'
+            f"metadata={json.dumps(context, ensure_ascii=False)}\n"
+            f"【待拆分文本】\n{content}"
+        )
+
+    @staticmethod
+    def _parse_semantic_split_response(response: Any) -> List[str]:
+        text = str(response).strip()
+        fence = re.search(r"```(?:json)?\s*(.*?)```", text, flags=re.S | re.I)
+        if fence:
+            text = fence.group(1).strip()
+        match = re.search(r"\{.*\}", text, flags=re.S)
+        if match:
+            text = match.group(0)
+        payload = json.loads(text)
+        chunks = payload.get("chunks") if isinstance(payload, dict) else None
+        if not isinstance(chunks, list):
+            raise ValueError("semantic refine response missing chunks")
+        result = []
+        for chunk in chunks:
+            content = chunk.get("content") if isinstance(chunk, dict) else chunk
+            if isinstance(content, str) and content.strip():
+                result.append(content.strip())
+        if not result:
+            raise ValueError("semantic refine response empty chunks")
+        return result
+
+    @staticmethod
+    def _map_semantic_chunks_to_offsets(
+            source_content: str,
+            source_start: int,
+            chunks: List[str],
+    ) -> List[tuple[str, int, int]]:
+        pieces = []
+        cursor = 0
+        for chunk in chunks:
+            position = source_content.find(chunk, cursor)
+            if position < 0:
+                raise ValueError("semantic refine chunk cannot map back to source")
+            pieces.append((chunk, source_start + position, source_start + position + len(chunk) - 1))
+            cursor = position + len(chunk)
+        return pieces
 
     def _build_table_documents(self, block: StructureBlock, source_doc: Document) -> List[Document]:
         table_lines = [line for line, _, _ in block.row_lines]

@@ -23,7 +23,7 @@ class SemanticChunkingStrategy:
             min_chunk_size: int = 100,
             max_chunk_size: int = 1200,
             chunk_overlap: int = 80,
-            max_chars_per_request: int = 30720,
+            max_chars_per_request: int = 100000,
     ):
         self.llm = llm
         self.min_chunk_size = min_chunk_size
