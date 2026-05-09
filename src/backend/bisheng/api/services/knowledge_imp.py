@@ -64,13 +64,9 @@ from bisheng.knowledge.domain.models.knowledge_file import (
     QAKnowledgeUpsert,
     QAStatus,
 )
-from bisheng.knowledge.domain.services.semantic_chunking import (
-    SemanticChunkingError,
-    SemanticChunkingStrategy,
-)
-from bisheng.knowledge.domain.services.structured_chunking import (
-    StructuredChunkingError,
-    StructuredChunkingStrategy,
+from bisheng.knowledge.domain.services.embedding_chunking import (
+    EmbeddingChunkingError,
+    EmbeddingChunkingStrategy,
 )
 from bisheng.knowledge.domain.schemas.knowledge_rag_schema import Metadata
 from bisheng.llm.domain.services import LLMService
@@ -630,7 +626,7 @@ def add_file_embedding(
 
     # Convert split_rule string to dict if needed
     excel_rule = ExcelRule()
-    chunking_strategy = 3
+    chunking_strategy = 2
     semantic_min_chunk_size = 100
     semantic_max_chunk_size = 1200
     semantic_chunk_overlap = 80
@@ -952,40 +948,14 @@ def _log_knowledge_chunk_previews(documents: List[Document], strategy: str):
         )
 
 
-def _raise_if_structured_quality_too_low(documents: List[Document]):
-    low_quality = [
-        doc for doc in documents
-        if isinstance(doc.metadata.get("quality_score"), int) and doc.metadata.get("quality_score") < 60
-    ]
-    if low_quality:
-        flags = low_quality[0].metadata.get("quality_flags", "")
-        raise StructuredChunkingError(f"structured chunk quality below threshold flags={flags}")
-
-
-def _structured_quality_warning(documents: List[Document]) -> str:
-    warning_count = len([
-        doc for doc in documents
-        if isinstance(doc.metadata.get("quality_score"), int) and 60 <= doc.metadata.get("quality_score") < 80
-    ])
-    if not warning_count:
-        return ""
-    return f"结构增强切分存在 {warning_count} 个低质量 chunk，已允许入库"
-
-
-def _try_decide_boundary_llm(invoke_user_id: int) -> Any:
-    try:
-        return decide_knowledge_llm(invoke_user_id)
-    except Exception as exc:
-        logger.warning("structured_boundary_llm_unavailable error={}", exc)
-        return None
-
-
-async def _async_try_decide_boundary_llm(invoke_user_id: int) -> Any:
-    try:
-        return await async_decide_knowledge_llm(invoke_user_id)
-    except Exception as exc:
-        logger.warning("structured_boundary_llm_unavailable error={}", exc)
-        return None
+def _get_chunking_embedding_model(invoke_user_id: int) -> Embeddings:
+    knowledge_llm = LLMService.get_knowledge_llm()
+    if not knowledge_llm or not knowledge_llm.embedding_model_id:
+        raise EmbeddingChunkingError("knowledge embedding model is not configured")
+    return LLMService.get_bisheng_knowledge_embedding_sync(
+        invoke_user_id=invoke_user_id,
+        model_id=int(knowledge_llm.embedding_model_id),
+    )
 
 
 def _split_documents_by_strategy(
@@ -1007,42 +977,30 @@ def _split_documents_by_strategy(
         _log_knowledge_chunk_previews(fixed_documents, "fixed")
         return fixed_documents, ""
 
-    structured_error = ""
-    if chunking_strategy == 3:
+    if chunking_strategy == 2:
         try:
-            boundary_llm = _try_decide_boundary_llm(invoke_user_id)
-            structured_documents = StructuredChunkingStrategy(boundary_llm=boundary_llm).split_documents(documents)
-            _raise_if_structured_quality_too_low(structured_documents)
-            _log_knowledge_chunk_previews(structured_documents, "structured")
-            return structured_documents, _structured_quality_warning(structured_documents)
+            embeddings = _get_chunking_embedding_model(invoke_user_id)
+            threshold = settings.get_knowledge().embedding_similarity_threshold
+            embedding_splitter = EmbeddingChunkingStrategy(
+                embeddings=embeddings,
+                min_chunk_size=semantic_min_chunk_size,
+                max_chunk_size=semantic_max_chunk_size,
+                similarity_threshold=threshold,
+                chunk_overlap=semantic_chunk_overlap,
+            )
+            embedding_documents = embedding_splitter.split_documents(documents)
+            _log_knowledge_chunk_previews(embedding_documents, "embedding")
+            return embedding_documents, ""
         except Exception as exc:
-            structured_error = str(exc)
-            logger.warning("structured_chunking_failed fallback=semantic error={}", exc)
+            logger.warning("embedding_chunking_failed fallback=fixed error={}", exc)
+            warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
+            fixed_documents = fixed_splitter.split_documents(documents)
+            _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
+            return fixed_documents, warning
 
-    try:
-        llm = decide_knowledge_llm(invoke_user_id)
-        if not llm:
-            raise SemanticChunkingError("knowledge semantic chunking llm is not configured")
-        semantic_splitter = SemanticChunkingStrategy(
-            llm=llm,
-            min_chunk_size=semantic_min_chunk_size,
-            max_chunk_size=semantic_max_chunk_size,
-            chunk_overlap=semantic_chunk_overlap,
-            max_chars_per_request=semantic_max_chars_per_request,
-        )
-        semantic_documents = semantic_splitter.split_documents(documents)
-        _log_knowledge_chunk_previews(semantic_documents, "semantic")
-        if structured_error:
-            return semantic_documents, f"结构增强切分失败，已降级为语义切分：{structured_error}"
-        return semantic_documents, ""
-    except Exception as exc:
-        logger.warning("semantic_chunking_failed fallback=fixed error={}", exc)
-        warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
-        if structured_error:
-            warning = f"结构增强切分失败，已降级为语义切分；语义切分失败，已降级为固定切分：{structured_error}; {str(exc)}"
-        fixed_documents = fixed_splitter.split_documents(documents)
-        _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
-        return fixed_documents, warning
+    fixed_documents = fixed_splitter.split_documents(documents)
+    _log_knowledge_chunk_previews(fixed_documents, "fixed")
+    return fixed_documents, ""
 
 
 async def _async_split_documents_by_strategy(
@@ -1064,42 +1022,30 @@ async def _async_split_documents_by_strategy(
         _log_knowledge_chunk_previews(fixed_documents, "fixed")
         return fixed_documents, ""
 
-    structured_error = ""
-    if chunking_strategy == 3:
+    if chunking_strategy == 2:
         try:
-            boundary_llm = await _async_try_decide_boundary_llm(invoke_user_id)
-            structured_documents = await StructuredChunkingStrategy(boundary_llm=boundary_llm).async_split_documents(documents)
-            _raise_if_structured_quality_too_low(structured_documents)
-            _log_knowledge_chunk_previews(structured_documents, "structured")
-            return structured_documents, _structured_quality_warning(structured_documents)
+            embeddings = _get_chunking_embedding_model(invoke_user_id)
+            threshold = settings.get_knowledge().embedding_similarity_threshold
+            embedding_splitter = EmbeddingChunkingStrategy(
+                embeddings=embeddings,
+                min_chunk_size=semantic_min_chunk_size,
+                max_chunk_size=semantic_max_chunk_size,
+                similarity_threshold=threshold,
+                chunk_overlap=semantic_chunk_overlap,
+            )
+            embedding_documents = await embedding_splitter.async_split_documents(documents)
+            _log_knowledge_chunk_previews(embedding_documents, "embedding")
+            return embedding_documents, ""
         except Exception as exc:
-            structured_error = str(exc)
-            logger.warning("structured_chunking_failed fallback=semantic error={}", exc)
+            logger.warning("embedding_chunking_failed fallback=fixed error={}", exc)
+            warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
+            fixed_documents = fixed_splitter.split_documents(documents)
+            _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
+            return fixed_documents, warning
 
-    try:
-        llm = await async_decide_knowledge_llm(invoke_user_id)
-        if not llm:
-            raise SemanticChunkingError("knowledge semantic chunking llm is not configured")
-        semantic_splitter = SemanticChunkingStrategy(
-            llm=llm,
-            min_chunk_size=semantic_min_chunk_size,
-            max_chunk_size=semantic_max_chunk_size,
-            chunk_overlap=semantic_chunk_overlap,
-            max_chars_per_request=semantic_max_chars_per_request,
-        )
-        semantic_documents = await semantic_splitter.async_split_documents(documents)
-        _log_knowledge_chunk_previews(semantic_documents, "semantic")
-        if structured_error:
-            return semantic_documents, f"结构增强切分失败，已降级为语义切分：{structured_error}"
-        return semantic_documents, ""
-    except Exception as exc:
-        logger.warning("semantic_chunking_failed fallback=fixed error={}", exc)
-        warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
-        if structured_error:
-            warning = f"结构增强切分失败，已降级为语义切分；语义切分失败，已降级为固定切分：{structured_error}; {str(exc)}"
-        fixed_documents = fixed_splitter.split_documents(documents)
-        _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
-        return fixed_documents, warning
+    fixed_documents = fixed_splitter.split_documents(documents)
+    _log_knowledge_chunk_previews(fixed_documents, "fixed")
+    return fixed_documents, ""
 
 
 def read_chunk_text(
@@ -1137,7 +1083,7 @@ def read_chunk_text(
             llm = decide_knowledge_llm(invoke_user_id)
             knowledge_llm = LLMService.get_knowledge_llm()
         except Exception as e:
-            if chunking_strategy not in (2, 3):
+            if chunking_strategy != 2:
                 logger.exception("knowledge_llm_error:")
                 raise KnowledgeLLMError()
             logger.warning("knowledge_llm_error skip_summary_for_semantic_fallback error={}", e)
@@ -1375,7 +1321,7 @@ async def async_read_chunk_text(
             llm = await async_decide_knowledge_llm(invoke_user_id)
             knowledge_llm = await LLMService.aget_knowledge_llm()
         except Exception as e:
-            if chunking_strategy not in (2, 3):
+            if chunking_strategy != 2:
                 logger.exception("knowledge_llm_error:")
                 raise Exception(
                     f"Documentation Knowledge Base Summary Model is no longer valid, please go to Model Management-Configure in System Model Settings.{str(e)}"

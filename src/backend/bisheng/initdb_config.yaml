@@ -2,6 +2,8 @@ knowledges: # 知识库相关配置
   retrieval:
     # 知识库检索结果拼接进 prompt 的最大字符数
     max_content: 2400
+  # embedding 语义切分相似度阈值，相邻句子相似度低于此值则断点
+  embedding_similarity_threshold: 0.65
   etl4lm:
     # 文档解析模型服务配置，包括OCR、版式分析、表格识别、公式识别等
     url: ""  # http://192.168.106.12:8180/v1/etl4llm/predict

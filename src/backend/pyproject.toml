@@ -26,6 +26,7 @@ dependencies = [
     "ibm-db>=3.2.7",
     "ibm-db-sa>=0.4.2",
     "jieba>=0.42.1",
+    "hanlp>=2.1.0",
     "langchain>=0.3.23,<0.4.0",
     "langchain-anthropic>=0.3.10,<0.4.0",
     "langchain-community>=0.3.21,<0.4.0",

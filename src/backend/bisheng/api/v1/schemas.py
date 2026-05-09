@@ -430,13 +430,16 @@ class FileProcessBase(BaseModel):
     chunk_size: Optional[int] = Field(default=600, description='Split text length, default if not passed')
     chunk_overlap: Optional[int] = Field(default=60, description='Split text overlap length, default if not passed')
     chunking_strategy: Optional[int] = Field(
-        default=3, description='Chunking strategy: 1=fixed, 2=semantic, 3=structured'
+        default=2, description='Chunking strategy: 1=fixed, 2=embedding semantic'
     )
     semantic_min_chunk_size: Optional[int] = Field(default=100, description='Semantic min chunk length')
     semantic_max_chunk_size: Optional[int] = Field(default=1200, description='Semantic max chunk length')
     semantic_chunk_overlap: Optional[int] = Field(default=80, description='Semantic chunk overlap length')
     semantic_max_chars_per_request: Optional[int] = Field(
         default=100000, description='Semantic chunking max chars per LLM request'
+    )
+    similarity_threshold: Optional[float] = Field(
+        default=0.65, description='Embedding similarity threshold for sentence merging'
     )
     retain_images: Optional[int] = Field(default=1, description='Keep document image')
     force_ocr: Optional[int] = Field(default=0, description='EnableOCR')
@@ -458,7 +461,7 @@ class FileProcessBase(BaseModel):
         if values.get('chunk_overlap') is None:
             values['chunk_overlap'] = 60
         if values.get('chunking_strategy') is None:
-            values['chunking_strategy'] = 3
+            values['chunking_strategy'] = 2
         if values.get('semantic_min_chunk_size') is None:
             values['semantic_min_chunk_size'] = 100
         if values.get('semantic_max_chunk_size') is None:

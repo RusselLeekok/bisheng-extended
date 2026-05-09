@@ -226,6 +226,7 @@ class KnowledgeConf(BaseModel):
     etl4lm: Etl4lmConf = Field(default_factory=Etl4lmConf)
     retrieval: KnowledgeRetrievalConf = Field(default_factory=KnowledgeRetrievalConf)
     chunk_log_enabled: bool = Field(default=False, description='Whether to log knowledge chunk content')
+    embedding_similarity_threshold: float = Field(default=0.65, ge=0.0, le=1.0, description='Embedding chunking similarity threshold')
 
 
 class Settings(BaseModel):
