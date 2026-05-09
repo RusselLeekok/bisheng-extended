@@ -33,11 +33,11 @@ class StructureBlock:
 
 
 class StructuredChunkingStrategy:
-    min_chunk_size = 1200
-    target_chunk_size = 2000
-    max_chunk_size = 3000
+    min_chunk_size = 100
+    target_chunk_size = 500
+    max_chunk_size = 1200
     table_rows_per_chunk = 30
-    overlap_size = 80
+    overlap_size = 50
     max_reference_chars = 80000
 
     def __init__(self, boundary_llm: Any = None):

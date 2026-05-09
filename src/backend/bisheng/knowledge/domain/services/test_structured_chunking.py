@@ -20,12 +20,13 @@ def test_structured_chunking_keeps_section_boundaries():
     assert "二、评聘程序" not in docs[0].page_content
 
 
-def test_structured_chunking_uses_larger_size_defaults():
+def test_structured_chunking_uses_size_defaults():
     splitter = StructuredChunkingStrategy()
 
-    assert splitter.min_chunk_size == 1200
-    assert splitter.target_chunk_size == 2000
-    assert splitter.max_chunk_size == 3000
+    assert splitter.min_chunk_size == 100
+    assert splitter.target_chunk_size == 500
+    assert splitter.max_chunk_size == 1200
+    assert splitter.overlap_size == 50
 
 
 def test_structured_chunking_isolates_appendix():

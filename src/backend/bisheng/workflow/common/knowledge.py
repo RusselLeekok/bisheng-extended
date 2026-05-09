@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum
 from bisheng.common.constants.vectorstore_metadata import KNOWLEDGE_RAG_METADATA_SCHEMA
+from bisheng.common.services.config_service import settings
 from bisheng.core.vectorstore.multi_retriever import MultiRetriever
 from bisheng.knowledge.domain.knowledge_rag import KnowledgeRag
 from bisheng.knowledge.domain.models.knowledge import Knowledge, MetadataFieldType
@@ -176,6 +177,10 @@ class ConditionCases(BaseModel):
 
 
 class RagUtils(BaseNode):
+    DEFAULT_RETRIEVAL_K = 50
+    DEFAULT_RRF_TOP_K = 50
+    DEFAULT_MAX_CONTENT = 3000
+    DEFAULT_MAX_CHUNKS = 10
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -189,25 +194,33 @@ class RagUtils(BaseNode):
         if self._advance_kwargs:
             self._advance_kwargs = self.node_params.get('advanced_retrieval_switch', {})
             self._knowledge_auth = self._advance_kwargs.get('user_auth', False)
-            self._max_chunk_size = int(self._advance_kwargs.get('max_chunk_size', 20000))
-            self._rrf_top_k = int(self._advance_kwargs.get('rrf_top_k', 100))
+            self._max_chunk_size = int(self._advance_kwargs.get('max_chunk_size', self.DEFAULT_MAX_CONTENT))
+            self._max_chunks = int(self._advance_kwargs.get('max_chunks', self.DEFAULT_MAX_CHUNKS))
+            self._rrf_top_k = int(self._advance_kwargs.get('rrf_top_k', self.DEFAULT_RRF_TOP_K))
             self._keyword_weight = float(self._advance_kwargs.get('keyword_weight', 0.5))
             self._vector_weight = float(self._advance_kwargs.get('vector_weight', 0.5))
-            self._rerank_flag = self._advance_kwargs.get('rerank_flag', False)
-            self._rerank_model_id = self._advance_kwargs.get('rerank_model', '')
+            self._rerank_flag = self._advance_kwargs.get('rerank_flag', True)
+            self._rerank_model_id = (
+                self._advance_kwargs.get('rerank_model', '')
+                or settings.get_workstation_conf().rerank_model
+            )
         else:
             self._knowledge_auth = self.node_params.get('user_auth', False)
-            self._max_chunk_size = int(self.node_params.get('max_chunk_size', 20000))
-            self._rrf_top_k = int(self.node_params.get('rrf_top_k', 100))
+            self._max_chunk_size = int(self.node_params.get('max_chunk_size', self.DEFAULT_MAX_CONTENT))
+            self._max_chunks = int(self.node_params.get('max_chunks', self.DEFAULT_MAX_CHUNKS))
+            self._rrf_top_k = int(self.node_params.get('rrf_top_k', self.DEFAULT_RRF_TOP_K))
             self._keyword_weight = 0.5
             self._vector_weight = 0.5
-            self._rerank_flag = False
-            self._rerank_model_id = ''
+            self._rerank_flag = self.node_params.get('rerank_flag', True)
+            self._rerank_model_id = (
+                self.node_params.get('rerank_model', '')
+                or settings.get_workstation_conf().rerank_model
+            )
 
         self._multi_milvus_retriever = None
         self._multi_es_retriever = None
         self._knowledge_vector_list = []
-        self._retriever_kwargs = {"k": 100, "param": {"ef": 110}}
+        self._retriever_kwargs = {"k": self.DEFAULT_RETRIEVAL_K, "param": {"ef": 110}}
         self._rerank_model = None
         self._knowledge_retriever_tool = None
 
@@ -228,6 +241,7 @@ class RagUtils(BaseNode):
             vector_retriever=self._multi_milvus_retriever,
             elastic_retriever=self._multi_es_retriever,
             max_content=self._max_chunk_size,
+            max_chunks=self._max_chunks,
             rrf_weights=[self._vector_weight, self._keyword_weight],
             rrf_remove_zero_score=True,
             rrf_top_k=self._rrf_top_k,
@@ -267,7 +281,7 @@ class RagUtils(BaseNode):
             return
         if self._rerank_model:
             return
-        rerank_model_info = LLMDao.get_model_by_id(self._rerank_model_id)
+        rerank_model_info = self._resolve_rerank_model_info(self._rerank_model_id)
         if not rerank_model_info:
             logger.warning(
                 "workflow_knowledge_rerank_model_not_found workflow_id={} rerank_model={} skip_rerank=True",
@@ -284,7 +298,7 @@ class RagUtils(BaseNode):
             )
             return
         try:
-            self._rerank_model = LLMService.get_bisheng_rerank_sync(model_id=self._rerank_model_id,
+            self._rerank_model = LLMService.get_bisheng_rerank_sync(model_id=rerank_model_info.id,
                                                                     app_id=self.workflow_id,
                                                                     app_name=self.workflow_name,
                                                                     app_type=ApplicationTypeEnum.WORKFLOW,
@@ -295,6 +309,15 @@ class RagUtils(BaseNode):
                 self.workflow_id,
                 self._rerank_model_id,
             )
+
+    @staticmethod
+    def _resolve_rerank_model_info(model_ref: str):
+        model_ref = str(model_ref).strip()
+        if not model_ref:
+            return None
+        if model_ref.isdigit():
+            return LLMDao.get_model_by_id(int(model_ref))
+        return LLMDao.get_model_by_name_and_type(model_ref, LLMModelType.RERANK)
 
     def init_multi_retriever(self):
         if self._knowledge_type == "knowledge":

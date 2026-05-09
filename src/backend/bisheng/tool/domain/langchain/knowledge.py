@@ -43,6 +43,7 @@ class KnowledgeRetrieverTool(BaseTool):
     elastic_retriever: Optional[BaseRetriever] = None
     rerank: Optional[BaseDocumentCompressor] = None
     max_content: int = Field(default=15000, description='The max length of the combined document content.')
+    max_chunks: int = Field(default=0, description='The max number of documents returned. 0 means no limit.')
     enable_content_truncate: bool = Field(default=True, description='Whether to truncate retrieved content.')
     sort_by_source_and_index: bool = Field(default=False, description='Sort by document name & chunk index.')
     rrf_weights: List[float] = Field(default=None)
@@ -516,12 +517,14 @@ class KnowledgeRetrieverTool(BaseTool):
         return 0
 
     def _truncate_documents(self, finally_docs: List[Document]) -> List[Document]:
-        if self.max_content <= 0:
+        if self.max_content <= 0 or self.max_chunks < 0:
             return []
 
         ret = []
         doc_content_sum = 0
         for doc in finally_docs:
+            if self.max_chunks > 0 and len(ret) >= self.max_chunks:
+                break
             remaining_content = self.max_content - doc_content_sum
             if remaining_content <= 0:
                 break

@@ -425,7 +425,7 @@ class WorkStationService(BaseService):
         return str(content or "")
 
     @classmethod
-    async def get_chat_history(cls, chat_id: str, size: int = 4):
+    async def get_chat_history(cls, chat_id: str, size: int = 20):
         chat_history = []
         messages = await ChatMessageDao.aget_messages_by_chat_id(
             chat_id,

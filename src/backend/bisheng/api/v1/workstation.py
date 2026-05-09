@@ -71,7 +71,7 @@ QWEN_A3B_TOKENIZER_PATH = BACKEND_ROOT / 'models' / 'Qwen3-30B-A3B-tokenizer'
 KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助手。
 
 固定说明：
-你的任务是根据用户原始问题、历史对话、已查询问题、已保存的知识库上下文，判断是否还需要继续查询知识库。
+你的任务是根据用户原始问题、历史对话、已查询问题、已保存的知识库上下文，判断是否还需要继续查询知识库，最多进行 10 轮查询。
 
 要求：
 1. 不回答用户问题，只判断是否继续查询。
@@ -104,37 +104,6 @@ KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助
 
 已保存的知识库上下文：
 {knowledge_context}
-"""
-
-KNOWLEDGE_QUERY_PLAN_PROMPT = """你是一个 RAG 查询规划助手。
-
-你的任务：
-根据用户问题和历史对话，判断需要生成几个检索问题，并输出适合知识库检索的查询列表。
-
-要求：
-1. 不回答用户问题。
-2. 只生成检索问题。
-3. 检索问题数量由你自己决定，最少 1 个，最多 5 个。
-4. 如果问题简单，只生成 1 个。
-5. 如果问题复杂、多条件、多实体、多步骤，则拆成多个检索问题。
-6. 每个检索问题必须独立、清晰、适合向量检索。
-7. 不要编造用户没有提到的实体。
-8. 输出严格 JSON，不要输出解释说明。
-
-输出格式：
-{{
-  "need_multi_search": true,
-  "queries": [
-    "检索问题1",
-    "检索问题2"
-  ]
-}}
-
-历史对话：
-{history}
-
-用户问题：
-{question}
 """
 
 KNOWLEDGE_QUERY_REWRITE_PROMPT = """你是一个 RAG 检索问题重写助手。
@@ -366,10 +335,6 @@ def _render_knowledge_query_rewrite_prompt(history: str, question: str) -> str:
     return KNOWLEDGE_QUERY_REWRITE_PROMPT.format(history=history, question=question)
 
 
-def _render_knowledge_query_plan_prompt(history: str, question: str) -> str:
-    return KNOWLEDGE_QUERY_PLAN_PROMPT.format(history=history, question=question)
-
-
 def _fit_rewrite_history_for_budget(
         llm: BishengLLM,
         history_messages: list[BaseMessage],
@@ -402,52 +367,6 @@ def _fit_rewrite_history_for_budget(
             truncated_text = text[-mid:] if mid else ''
             truncated_message = _clone_message_with_text(message, truncated_text)
             truncated_prompt = _render_knowledge_query_rewrite_prompt(
-                _format_rewrite_history([truncated_message, *selected]),
-                question,
-            )
-            if _count_text_message_tokens(llm, [HumanMessage(content=truncated_prompt)]) <= max_input_tokens:
-                best = truncated_text
-                low = mid + 1
-            else:
-                high = mid - 1
-        if best:
-            selected = [_clone_message_with_text(message, best), *selected]
-        break
-    return selected
-
-
-def _fit_query_plan_history_for_budget(
-        llm: BishengLLM,
-        history_messages: list[BaseMessage],
-        question: str,
-        max_input_tokens: int) -> list[BaseMessage] | None:
-    if max_input_tokens <= 0:
-        return history_messages
-
-    base_prompt = _render_knowledge_query_plan_prompt('', question)
-    if _count_text_message_tokens(llm, [HumanMessage(content=base_prompt)]) > max_input_tokens:
-        return None
-
-    selected: list[BaseMessage] = []
-    for message in reversed(history_messages):
-        candidate = [message, *selected]
-        candidate_prompt = _render_knowledge_query_plan_prompt(
-            _format_rewrite_history(candidate),
-            question,
-        )
-        if _count_text_message_tokens(llm, [HumanMessage(content=candidate_prompt)]) <= max_input_tokens:
-            selected = candidate
-            continue
-
-        text = _message_text(message)
-        low = 0
-        high = len(text)
-        best = ''
-        while low <= high:
-            mid = (low + high) // 2
-            truncated_text = text[-mid:] if mid else ''
-            truncated_message = _clone_message_with_text(message, truncated_text)
-            truncated_prompt = _render_knowledge_query_plan_prompt(
                 _format_rewrite_history([truncated_message, *selected]),
                 question,
             )
@@ -565,12 +484,12 @@ async def _rewrite_knowledge_query(
         if override_parent_message_id:
             history_messages = await _get_regenerate_chat_history(
                 conversation_id=conversation_id,
-                size=8,
+                size=20,
                 override_parent_message_id=override_parent_message_id,
                 response_message_id=response_message_id,
             )
         else:
-            history_messages = await WorkStationService.get_chat_history(conversation_id, 8)
+            history_messages = await WorkStationService.get_chat_history(conversation_id, 20)
             if history_messages and isinstance(history_messages[-1], HumanMessage) \
                     and _message_text(history_messages[-1]).strip() == (question or '').strip():
                 history_messages = history_messages[:-1]
@@ -619,93 +538,6 @@ def _extract_json_object_text(text: str) -> str:
     if start == -1 or end == -1 or end < start:
         return text
     return text[start:end + 1]
-
-
-def _parse_knowledge_query_plan(content: Any, question: str) -> tuple[list[str], bool]:
-    text = _message_text(AIMessage(content=content)) if not isinstance(content, str) else content
-    try:
-        data = json.loads(_extract_json_object_text(text))
-    except Exception:
-        return [question], True
-    queries = data.get('queries') if isinstance(data, dict) else None
-    if not isinstance(queries, list):
-        return [question], True
-    ret = []
-    seen = set()
-    for query in queries:
-        if not isinstance(query, str):
-            continue
-        query = query.strip()
-        if not query or query in seen:
-            continue
-        seen.add(query)
-        ret.append(query)
-        if len(ret) >= 5:
-            break
-    if not ret:
-        return [question], True
-    return ret, False
-
-
-async def _plan_knowledge_queries(
-        llm: BishengLLM,
-        conversation_id: str,
-        question: str,
-        max_input_tokens: int,
-        override_parent_message_id: str | None = None,
-        response_message_id: str | None = None) -> list[str]:
-    fallback = False
-    planned_queries = [question]
-    try:
-        if override_parent_message_id:
-            history_messages = await _get_regenerate_chat_history(
-                conversation_id=conversation_id,
-                size=8,
-                override_parent_message_id=override_parent_message_id,
-                response_message_id=response_message_id,
-            )
-        else:
-            history_messages = await WorkStationService.get_chat_history(conversation_id, 8)
-            if history_messages and isinstance(history_messages[-1], HumanMessage) \
-                    and _message_text(history_messages[-1]).strip() == (question or '').strip():
-                history_messages = history_messages[:-1]
-
-        fitted_history = _fit_query_plan_history_for_budget(
-            llm=llm,
-            history_messages=history_messages,
-            question=question,
-            max_input_tokens=max_input_tokens,
-        )
-        if fitted_history is None:
-            logger.warning(
-                'knowledge_query_plan_skipped reason=base_prompt_exceeds_max_input_tokens max_input_tokens={} question_chars={}',
-                max_input_tokens,
-                len(question or ''),
-            )
-            fallback = True
-            planned_queries = [question]
-            return [question]
-
-        plan_prompt = _render_knowledge_query_plan_prompt(
-            _format_rewrite_history(fitted_history),
-            question,
-        )
-        planned = await llm.ainvoke([HumanMessage(content=plan_prompt)])
-        planned_queries, fallback = _parse_knowledge_query_plan(getattr(planned, 'content', planned), question)
-        return planned_queries
-    except Exception as exc:
-        logger.warning('knowledge_query_plan_failed error={} fallback=original_question', exc)
-        fallback = True
-        planned_queries = [question]
-        return [question]
-    finally:
-        logger.info(
-            'knowledge_query_plan_result question={} queries_count={} queries={} fallback={}',
-            (question or '')[:200],
-            len(planned_queries),
-            planned_queries,
-            fallback,
-        )
 
 
 def _render_knowledge_iterative_search_prompt(
@@ -779,12 +611,12 @@ async def _load_knowledge_planner_history(
     if override_parent_message_id:
         history_messages = await _get_regenerate_chat_history(
             conversation_id=conversation_id,
-            size=8,
+            size=20,
             override_parent_message_id=override_parent_message_id,
             response_message_id=response_message_id,
         )
     else:
-        history_messages = await WorkStationService.get_chat_history(conversation_id, 8)
+        history_messages = await WorkStationService.get_chat_history(conversation_id, 20)
         if history_messages and isinstance(history_messages[-1], HumanMessage) \
                 and _message_text(history_messages[-1]).strip() == (question or '').strip():
             history_messages = history_messages[:-1]
@@ -799,7 +631,7 @@ async def _iterative_query_knowledge_context(
         login_user: UserPayload,
         override_parent_message_id: str | None = None,
         response_message_id: str | None = None,
-        max_rounds: int = 5,
+        max_rounds: int = 10,
         per_round_max_chars: int = 6000) -> tuple[str, Any]:
     history_messages = await _load_knowledge_planner_history(
         conversation_id=conversation_id,
@@ -1522,13 +1354,13 @@ async def chat_completions(
             if data.overrideParentMessageId:
                 history_messages = await _get_regenerate_chat_history(
                     conversation_id=conversationId,
-                    size=8,
+                    size=20,
                     override_parent_message_id=data.overrideParentMessageId,
                     response_message_id=data.responseMessageId,
                 )
             else:
                 history_messages = (
-                    await WorkStationService.get_chat_history(conversationId, 8)
+                    await WorkStationService.get_chat_history(conversationId, 20)
                 )[:-1]
             if max_input_tokens > 0:
                 history_messages = _fit_history_messages(
@@ -1647,4 +1479,3 @@ def get_uncategorized_chat(login_user: UserPayload = Depends(UserPayload.get_log
                            limit: Optional[int] = 8):
     data, _ = WorkFlowService.get_uncategorized_flows(login_user, page, limit)
     return resp_200(data=data)
-
