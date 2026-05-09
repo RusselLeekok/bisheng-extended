@@ -36,6 +36,7 @@ class CommonRerank(BaseRerank):
         headers = {}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
+            headers["X-API-KEY"] = self.api_key
         return headers
 
     def get_default_params(self):
