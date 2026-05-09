@@ -35,7 +35,7 @@ function ModelItem({ data, type, onDelete, onInput, onConfig }) {
     const [inputAdvancedParams, setInputAdvancedParams] = useState('');
     const [savedInputParams, setSavedInputParams] = useState(data.config?.user_kwargs || '');
     const [advancedParams, setAdvancedParams] = useState(() => {
-        const template = getAdvancedParamsTemplate(type, model.model_type as 'llm' | 'embedding') || {};
+        const template = getAdvancedParamsTemplate(type, model.model_type as 'llm' | 'embedding' | 'rerank') || {};
         return templateToJsonString(template)
     });
     const [originalAdvancedParams, setOriginalAdvancedParams] = useState(advancedParams);
@@ -55,7 +55,7 @@ function ModelItem({ data, type, onDelete, onInput, onConfig }) {
         const userSavedParams = data.config?.user_kwargs || '';
         setSavedInputParams(userSavedParams);
 
-        const template = getAdvancedParamsTemplate(type, model.model_type as 'llm' | 'embedding') || {};
+        const template = getAdvancedParamsTemplate(type, model.model_type as 'llm' | 'embedding' | 'rerank') || {};
         const newPlaceholder = templateToJsonString(template) || '{"temperature": 0.7, "top_p": 0.9}';
         setAdvancedParams(newPlaceholder);
         setOriginalAdvancedParams(newPlaceholder);
@@ -68,10 +68,10 @@ function ModelItem({ data, type, onDelete, onInput, onConfig }) {
     }, [data, dialogOpen, type, model.model_type]);
 
     const initTemplate = () => {
-        if (!['llm', 'embedding'].includes(model.model_type)) return;
+        if (!['llm', 'embedding', 'rerank'].includes(model.model_type)) return;
 
         try {
-            const template = getAdvancedParamsTemplate(type, model.model_type as 'llm' | 'embedding');
+            const template = getAdvancedParamsTemplate(type, model.model_type as 'llm' | 'embedding' | 'rerank');
             const templateStr = templateToJsonString(template);
 
             if (templateStr !== advancedParams) {
@@ -225,7 +225,7 @@ function ModelItem({ data, type, onDelete, onInput, onConfig }) {
             <div className="flex items-center justify-between">
                 <span className="flex">{model.name.replace('model', t('model.model'))}
 
-                    {(model.model_type === 'llm' || model.model_type === 'embedding') && (
+                    {(model.model_type === 'llm' || model.model_type === 'embedding' || model.model_type === 'rerank') && (
                         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
                             <DialogTrigger asChild>
                                 <div className="flex items-center cursor-pointer ml-2">
@@ -458,7 +458,7 @@ export default function ModelConfig({ id, onGetName, onBack, onReload, onBerforS
     const handleModelChange = (name, type, index) => {
         const models = formData.models.map((el, i) => index === i ? {
             ...el,
-            config: type === 'llm' ? el.config : null,
+            config: ['llm', 'embedding', 'rerank'].includes(type) ? el.config : null,
             model_name: name,
             model_type: type,
             voice: type === 'tts' ? (el.voice || '') : ''

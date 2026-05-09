@@ -1,3 +1,4 @@
+import json
 from typing import Dict, Optional, Sequence
 
 import dashscope
@@ -13,25 +14,38 @@ from .llm import BishengBase
 from ..utils import wrapper_bisheng_model_limit_check, wrapper_bisheng_model_limit_check_async
 
 
+def _get_user_kwargs(model_config: dict) -> dict:
+    user_kwargs = model_config.get('user_kwargs', {})
+    if isinstance(user_kwargs, str) and user_kwargs:
+        return json.loads(user_kwargs)
+    return user_kwargs if user_kwargs else {}
+
+
 def _get_xinference_params(params: dict, server_config: dict, model_config: dict) -> dict:
     params['base_url'] = server_config.get('openai_api_base') or server_config.get('base_url')
     params['api_key'] = server_config.get('openai_api_key') or server_config.get('api_key') or 'empty'
     params['model_uid'] = params.pop('model', '')
-    return params
+    user_kwargs = _get_user_kwargs(model_config)
+    user_kwargs.update(params)
+    return user_kwargs
 
 
 def _get_common_params(params: dict, server_config: dict, model_config: dict) -> dict:
     params['base_url'] = server_config.get('openai_api_base') or server_config.get('base_url')
     params['api_key'] = server_config.get('openai_api_key') or server_config.get('api_key') or 'empty'
     params['rerank_endpoint'] = '/rerank'
-    return params
+    user_kwargs = _get_user_kwargs(model_config)
+    user_kwargs.update(params)
+    return user_kwargs
 
 
 def _get_qwen_params(params: dict, server_config: dict, model_config: dict) -> dict:
     params['dashscope_api_key'] = server_config.get('openai_api_key', '')
     params['top_n'] = None  # return all documents
     params["client"] = dashscope.TextReRank
-    return params
+    user_kwargs = _get_user_kwargs(model_config)
+    user_kwargs.update(params)
+    return user_kwargs
 
 
 _node_type: Dict = {

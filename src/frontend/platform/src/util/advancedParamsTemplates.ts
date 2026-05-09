@@ -220,6 +220,13 @@ export interface AdvancedParams {
       "chunk_size": 16
     }
   };
+
+  // Rerank模型模板
+  export const rerankTemplates: Record<string, AdvancedParams> = {
+    'common-rerank': {
+      "default_headers": null
+    }
+  };
   
   // 模型类型到模板的映射 (LLM)
   export const llmModelTypeToTemplateKey: Record<string, string> = {
@@ -262,16 +269,39 @@ export interface AdvancedParams {
     'qwen': 'qwen-embedding',
     'qianfan': 'qianfan-embedding'
   };
+
+  // 模型类型到模板的映射 (Rerank)
+  export const rerankModelTypeToTemplateKey: Record<string, string> = {
+    'xinference': 'common-rerank',
+    'llamacpp': 'common-rerank',
+    'vllm': 'common-rerank',
+    'qianfan': 'common-rerank',
+    'silicon': 'common-rerank'
+  };
   
   // 获取指定模型类型和模型类别的模板
-  export const getAdvancedParamsTemplate = (modelType: string, modelCategory: 'llm' | 'embedding'): AdvancedParams => {
+  export const getAdvancedParamsTemplate = (modelType: string, modelCategory: 'llm' | 'embedding' | 'rerank'): AdvancedParams => {
 
     // 根据模型类别选择对应的映射表
-    const templateMap = modelCategory === 'llm' ? llmModelTypeToTemplateKey : embeddingModelTypeToTemplateKey;
-    const templates = modelCategory === 'llm' ? llmTemplates : embeddingTemplates;
+    const templateMap = modelCategory === 'llm'
+      ? llmModelTypeToTemplateKey
+      : modelCategory === 'embedding'
+        ? embeddingModelTypeToTemplateKey
+        : rerankModelTypeToTemplateKey;
+    const templates = modelCategory === 'llm'
+      ? llmTemplates
+      : modelCategory === 'embedding'
+        ? embeddingTemplates
+        : rerankTemplates;
     
     // 查找对应的模板键，默认使用openai风格模板
-    const templateKey = templateMap[modelType] || (modelCategory === 'llm' ? 'openai-llm' : 'openai-embedding');
+    const templateKey = templateMap[modelType] || (
+      modelCategory === 'llm'
+        ? 'openai-llm'
+        : modelCategory === 'embedding'
+          ? 'openai-embedding'
+          : 'common-rerank'
+    );
     
     // 返回深拷贝的模板，避免原对象被修改
     return JSON.parse(JSON.stringify(templates[templateKey]));

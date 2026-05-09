@@ -1,4 +1,4 @@
-from typing import Optional, Sequence
+from typing import Dict, Optional, Sequence
 
 from httpx import Client, AsyncClient
 from langchain_core.callbacks import Callbacks
@@ -16,6 +16,7 @@ class CommonRerank(BaseRerank):
     rerank_endpoint: str = Field(default="/v1/rerank", description="rerank endpoint for base url")
 
     api_key: Optional[str] = Field(default="", description="api key for rerank server")
+    default_headers: Optional[Dict[str, str]] = Field(default=None, description="custom headers for rerank server")
     model: str = Field(..., description="model name for rerank model")
     timeout: int = Field(default=30, description="rerank request timeout in seconds")
 
@@ -33,10 +34,12 @@ class CommonRerank(BaseRerank):
         return self
 
     def get_default_headers(self):
+        if self.default_headers is not None:
+            return self.default_headers
+
         headers = {}
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
-            headers["X-API-KEY"] = self.api_key
         return headers
 
     def get_default_params(self):
