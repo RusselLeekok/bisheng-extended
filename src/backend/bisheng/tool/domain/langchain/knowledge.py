@@ -103,8 +103,7 @@ class KnowledgeRetrieverTool(BaseTool):
             "original_query": original_query[:200],
             "queries": normalized_queries,
             "queries_count": len(normalized_queries),
-            "per_query": [],
-            "rerank_enabled": False,
+            "rerank_enabled": bool(self.rerank),
             "mmr_enabled": False,
             "mmr_skipped_reason": "",
             "mmr_lambda": self.mmr_lambda,
@@ -128,9 +127,19 @@ class KnowledgeRetrieverTool(BaseTool):
                 and (len(milvus_docs) + len(es_docs)) > self.rrf_top_k
             tagged_rrf_docs = [self._tag_retrieval_query(doc, query) for doc in rrf_docs]
             query_docs, query_dedup_debug = self._deduplicate_query_documents(tagged_rrf_docs)
+            if self.rerank:
+                try:
+                    query_docs = await self.rerank.acompress_documents(query_docs, query)
+                    query_dedup_debug["post_rerank_docs"] = len(query_docs)
+                except Exception:
+                    logger.exception(
+                        "knowledge_retrieval_rerank_failed query={} docs_count={} skip_rerank=True",
+                        query[:200],
+                        len(query_docs),
+                    )
             logger.info(
                 "knowledge_multi_query_retrieval query={} milvus_docs={} es_docs={} rrf_docs={} rrf_top_k={} "
-                "rrf_truncated={} query_dedup_docs={} query_duplicate_docs={} query_overlap_dedup_removed_chars={}",
+                "rrf_truncated={} query_dedup_docs={} post_rerank_docs={} query_duplicate_docs={} query_overlap_dedup_removed_chars={}",
                 query[:200],
                 len(milvus_docs),
                 len(es_docs),
@@ -138,6 +147,7 @@ class KnowledgeRetrieverTool(BaseTool):
                 self.rrf_top_k,
                 rrf_truncated,
                 query_dedup_debug["query_dedup_docs"],
+                query_dedup_debug.get("post_rerank_docs", 0),
                 query_dedup_debug["query_duplicate_docs"],
                 query_dedup_debug["query_overlap_dedup_removed_chars"],
             )
@@ -149,6 +159,7 @@ class KnowledgeRetrieverTool(BaseTool):
                 "rrf_docs_before_query_dedup": len(rrf_docs),
                 "rrf_top_k": self.rrf_top_k,
                 "rrf_truncated": rrf_truncated,
+                "post_rerank_docs": query_dedup_debug.get("post_rerank_docs", 0),
             }
             per_query_debug.update(query_dedup_debug)
             debug_info["per_query"].append(per_query_debug)

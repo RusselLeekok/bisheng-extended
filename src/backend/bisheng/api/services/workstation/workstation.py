@@ -271,16 +271,37 @@ class WorkStationService(BaseService):
                     finally_k=50
                 )
             workstation_conf = bisheng_settings.get_workstation_conf()
-            if workstation_conf.rerank_flag:
-                logger.info(
-                    "knowledge_retrieval_rerank_disabled_for_workstation_multi_query configured_model={}",
-                    workstation_conf.rerank_model,
-                )
+            rerank = None
+            if workstation_conf.rerank_flag and workstation_conf.rerank_model:
+                rerank_model_info = await cls._resolve_rerank_model(workstation_conf.rerank_model)
+                if rerank_model_info:
+                    try:
+                        rerank = await LLMService.get_bisheng_rerank(
+                            model_id=rerank_model_info.id,
+                            app_id=ApplicationTypeEnum.DAILY_CHAT.value,
+                            app_name=ApplicationTypeEnum.DAILY_CHAT.value,
+                            app_type=ApplicationTypeEnum.DAILY_CHAT,
+                            user_id=login_user.user_id,
+                        )
+                        logger.info(
+                            "knowledge_retrieval_rerank_enabled rerank_model={}",
+                            workstation_conf.rerank_model,
+                        )
+                    except Exception:
+                        logger.exception(
+                            "knowledge_retrieval_rerank_init_failed rerank_model={} skip_rerank=True",
+                            workstation_conf.rerank_model,
+                        )
+                else:
+                    logger.warning(
+                        "knowledge_retrieval_rerank_model_not_found rerank_model={} skip_rerank=True",
+                        workstation_conf.rerank_model,
+                    )
             knowledge_retriever_tool = KnowledgeRetrieverTool(
                 vector_retriever=multi_milvus_retriever,
                 elastic_retriever=multi_es_retriever,
                 max_content=max_token,
-                rerank=None,
+                rerank=rerank,
                 enable_content_truncate=True,
                 rrf_top_k=0,
                 rrf_remove_zero_score=True,

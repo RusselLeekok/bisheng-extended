@@ -886,7 +886,7 @@ def update_knowledge_model(*,
 
     # Start asynchronous task
 
-    if knowledge.type == KnowledgeTypeEnum.NORMAL.value:
+    if knowledge.type in (KnowledgeTypeEnum.NORMAL.value, KnowledgeTypeEnum.PRIVATE.value):
 
         # Delay imports to avoid looping imports
         from bisheng.worker.knowledge.rebuild_knowledge_worker import rebuild_knowledge_celery

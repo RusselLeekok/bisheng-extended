@@ -179,8 +179,8 @@ class ConditionCases(BaseModel):
 class RagUtils(BaseNode):
     DEFAULT_RETRIEVAL_K = 50
     DEFAULT_RRF_TOP_K = 50
-    DEFAULT_MAX_CONTENT = 3000
-    DEFAULT_MAX_CHUNKS = 10
+    DEFAULT_MAX_CONTENT = 6000
+    DEFAULT_MAX_CHUNKS = 20
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
