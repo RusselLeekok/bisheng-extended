@@ -64,7 +64,7 @@ retriever:
           
 post_retrieval:
   delete_duplicate: False
-  with_rank: False
+  with_rank: True
   rerank:
     type: 'CustomReranker'
     model_path: '/home/public/llm/bge-reranker-large'
