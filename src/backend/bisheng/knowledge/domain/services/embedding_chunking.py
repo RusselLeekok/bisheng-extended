@@ -69,6 +69,9 @@ class EmbeddingChunkingStrategy:
         if len(sentences) < 2:
             return self._single_sentence_document(doc, sentences)
 
+        # Pack consecutive table sentences into super-sentences
+        sentences = self._pack_table_sentences(sentences)
+
         sentence_texts = [s[0] for s in sentences]
         embeddings = self._compute_embeddings(sentence_texts)
 
@@ -80,6 +83,55 @@ class EmbeddingChunkingStrategy:
         groups = self._merge_sentences(sentences, similarities)
         documents = self._create_documents(doc, groups)
         return self._add_overlap_context(documents)
+
+    @staticmethod
+    def _pack_table_sentences(
+        sentences: List[Tuple[str, int, int]],
+    ) -> List[Tuple[str, int, int]]:
+        """Pack consecutive Markdown table sentences into super-sentences.
+
+        Detects adjacent sentences that form a Markdown table (rows starting/ending
+        with ``|`` and a distinctive ``|---|---|`` separator), then merges them into
+        a single unit.  The packed super-sentence is treated as an atomic block in
+        subsequent similarity computation and merging, preserving table integrity.
+        """
+        if len(sentences) < 3:
+            return sentences
+
+        # Classify each sentence
+        is_table_row = []
+        has_separator = [False] * len(sentences)
+        for i, (text, _, _) in enumerate(sentences):
+            stripped = text.strip()
+            if re.match(r'^\|[\s:]*-{3,}[\s:]*\|$', stripped):
+                has_separator[i] = True
+                is_table_row.append(True)
+            elif re.match(r'^\|.+\|$', stripped):
+                is_table_row.append(True)
+            else:
+                is_table_row.append(False)
+
+        # Scan and pack consecutive table rows that contain a separator line
+        result: List[Tuple[str, int, int]] = []
+        i = 0
+        while i < len(sentences):
+            if is_table_row[i]:
+                j = i
+                sep_found = has_separator[i]
+                while j + 1 < len(sentences) and is_table_row[j + 1]:
+                    j += 1
+                    if has_separator[j]:
+                        sep_found = True
+                if sep_found and (j - i + 1) >= 2:
+                    # Pack into a single super-sentence tuple
+                    combined_text = "".join(sentences[k][0] for k in range(i, j + 1))
+                    result.append((combined_text, sentences[i][1], sentences[j][2]))
+                    i = j + 1
+                    continue
+            result.append(sentences[i])
+            i += 1
+
+        return result
 
     def _split_sentences(self, text: str) -> List[Tuple[str, int, int]]:
         tokenizer = self._get_tokenizer()
@@ -238,6 +290,12 @@ class EmbeddingChunkingStrategy:
             metadata["chunk_type"] = "text"
             self._map_bbox_metadata(metadata, source_doc.metadata, start, end)
 
+            # Override chunk_type for content-detected (metadata-free) table chunks
+            if metadata["chunk_type"] == "text" and re.search(
+                r'^\|[\s:]*-{3,}[\s:]*\|', text, re.MULTILINE
+            ):
+                metadata["chunk_type"] = "Table"
+
             documents.append(Document(page_content=text, metadata=metadata))
         return documents
 
@@ -281,7 +339,10 @@ class EmbeddingChunkingStrategy:
         metadata = copy.deepcopy(doc.metadata)
         metadata["source_start"] = start
         metadata["source_end"] = end
-        metadata["chunk_type"] = "text"
+        if re.search(r'^\|[\s:]*-{3,}[\s:]*\|', text, re.MULTILINE):
+            metadata["chunk_type"] = "Table"
+        else:
+            metadata["chunk_type"] = "text"
         metadata["chunk_bboxes"] = ""
         return [Document(page_content=text, metadata=metadata)]
 

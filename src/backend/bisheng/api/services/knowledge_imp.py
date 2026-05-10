@@ -958,6 +958,35 @@ def _get_chunking_embedding_model(invoke_user_id: int) -> Embeddings:
     )
 
 
+def _is_table_document(doc: Document) -> bool:
+    """Check if document represents a table based on metadata or content."""
+    if doc.metadata.get("table_name"):
+        return True
+    types = doc.metadata.get("types")
+    if types and isinstance(types, (list, tuple)) and len(types) > 0:
+        from collections import Counter
+        most_common = Counter(types).most_common(1)
+        if most_common and most_common[0][0] == "Table":
+            return True
+    # Detect Markdown tables in content (| col1 | col2 | with |---|---| separator)
+    content = doc.page_content or ""
+    if re.search(r'^\|[\s:]*-{3,}[\s:]*\|', content, re.MULTILINE):
+        table_row_count = len(re.findall(r'^\|.*\|', content, re.MULTILINE))
+        if table_row_count >= 3:
+            return True
+    return False
+
+
+def _split_table_documents(table_docs: List[Document]) -> List[Document]:
+    """Split table documents: keep each table as a single chunk."""
+    chunks = []
+    for doc in table_docs:
+        metadata = dict(doc.metadata)
+        metadata["chunk_type"] = "Table"
+        chunks.append(Document(page_content=doc.page_content, metadata=metadata))
+    return chunks
+
+
 def _split_documents_by_strategy(
         invoke_user_id: int,
         documents: List[Document],
@@ -971,11 +1000,24 @@ def _split_documents_by_strategy(
         semantic_chunk_overlap: int,
         semantic_max_chars_per_request: int,
 ) -> tuple[List[Document], str]:
+    # Table-aware preprocessing: extract and split table documents independently
+    table_docs = []
+    text_docs = []
+    for doc in documents:
+        if _is_table_document(doc):
+            table_docs.append(doc)
+        else:
+            text_docs.append(doc)
+    table_chunks = _split_table_documents(table_docs)
+
+    if not text_docs:
+        return table_chunks, ""
+
     fixed_splitter = _build_fixed_text_splitter(separator, separator_rule, chunk_size, chunk_overlap)
     if chunking_strategy == 1:
-        fixed_documents = fixed_splitter.split_documents(documents)
+        fixed_documents = fixed_splitter.split_documents(text_docs)
         _log_knowledge_chunk_previews(fixed_documents, "fixed")
-        return fixed_documents, ""
+        return table_chunks + fixed_documents, ""
 
     if chunking_strategy == 2:
         try:
@@ -988,19 +1030,19 @@ def _split_documents_by_strategy(
                 similarity_threshold=threshold,
                 chunk_overlap=semantic_chunk_overlap,
             )
-            embedding_documents = embedding_splitter.split_documents(documents)
+            embedding_documents = embedding_splitter.split_documents(text_docs)
             _log_knowledge_chunk_previews(embedding_documents, "embedding")
-            return embedding_documents, ""
+            return table_chunks + embedding_documents, ""
         except Exception as exc:
             logger.warning("embedding_chunking_failed fallback=fixed error={}", exc)
             warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
-            fixed_documents = fixed_splitter.split_documents(documents)
+            fixed_documents = fixed_splitter.split_documents(text_docs)
             _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
-            return fixed_documents, warning
+            return table_chunks + fixed_documents, warning
 
-    fixed_documents = fixed_splitter.split_documents(documents)
+    fixed_documents = fixed_splitter.split_documents(text_docs)
     _log_knowledge_chunk_previews(fixed_documents, "fixed")
-    return fixed_documents, ""
+    return table_chunks + fixed_documents, ""
 
 
 async def _async_split_documents_by_strategy(
@@ -1016,11 +1058,24 @@ async def _async_split_documents_by_strategy(
         semantic_chunk_overlap: int,
         semantic_max_chars_per_request: int,
 ) -> tuple[List[Document], str]:
+    # Table-aware preprocessing: extract and split table documents independently
+    table_docs = []
+    text_docs = []
+    for doc in documents:
+        if _is_table_document(doc):
+            table_docs.append(doc)
+        else:
+            text_docs.append(doc)
+    table_chunks = _split_table_documents(table_docs)
+
+    if not text_docs:
+        return table_chunks, ""
+
     fixed_splitter = _build_fixed_text_splitter(separator, separator_rule, chunk_size, chunk_overlap)
     if chunking_strategy == 1:
-        fixed_documents = fixed_splitter.split_documents(documents)
+        fixed_documents = fixed_splitter.split_documents(text_docs)
         _log_knowledge_chunk_previews(fixed_documents, "fixed")
-        return fixed_documents, ""
+        return table_chunks + fixed_documents, ""
 
     if chunking_strategy == 2:
         try:
@@ -1033,19 +1088,19 @@ async def _async_split_documents_by_strategy(
                 similarity_threshold=threshold,
                 chunk_overlap=semantic_chunk_overlap,
             )
-            embedding_documents = await embedding_splitter.async_split_documents(documents)
+            embedding_documents = await embedding_splitter.async_split_documents(text_docs)
             _log_knowledge_chunk_previews(embedding_documents, "embedding")
-            return embedding_documents, ""
+            return table_chunks + embedding_documents, ""
         except Exception as exc:
             logger.warning("embedding_chunking_failed fallback=fixed error={}", exc)
             warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
-            fixed_documents = fixed_splitter.split_documents(documents)
+            fixed_documents = fixed_splitter.split_documents(text_docs)
             _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
-            return fixed_documents, warning
+            return table_chunks + fixed_documents, warning
 
-    fixed_documents = fixed_splitter.split_documents(documents)
+    fixed_documents = fixed_splitter.split_documents(text_docs)
     _log_knowledge_chunk_previews(fixed_documents, "fixed")
-    return fixed_documents, ""
+    return table_chunks + fixed_documents, ""
 
 
 def read_chunk_text(
