@@ -71,7 +71,7 @@ QWEN_A3B_TOKENIZER_PATH = BACKEND_ROOT / 'models' / 'Qwen3-30B-A3B-tokenizer'
 KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助手。
 
 固定说明：
-你的任务是根据用户原始问题、历史对话、已查询问题、已保存的知识库上下文，判断是否还需要继续查询知识库，最多进行 8 轮查询。
+你的任务是根据用户原始问题、历史对话、已查询问题、已保存的知识库上下文，判断是否还需要继续查询知识库，最多进行 6 轮查询。
 
 要求：
 1. 不回答用户问题，只判断是否继续查询。
@@ -689,7 +689,7 @@ async def _iterative_query_knowledge_context(
         login_user: UserPayload,
         override_parent_message_id: str | None = None,
         response_message_id: str | None = None,
-        max_rounds: int = 10,
+        max_rounds: int = 6,
         per_round_max_chars: int = 6000) -> tuple[str, Any]:
     history_messages = await _load_knowledge_planner_history(
         conversation_id=conversation_id,

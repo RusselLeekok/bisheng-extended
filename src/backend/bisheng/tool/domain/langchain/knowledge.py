@@ -112,6 +112,7 @@ class KnowledgeRetrieverTool(BaseTool):
             "per_query": [],
             "merge_post_dedup_docs": 0,
             "merge_duplicate_docs": 0,
+            "per_query": [],
             "per_query_docs": [],
         }
 
