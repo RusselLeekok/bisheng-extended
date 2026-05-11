@@ -285,8 +285,11 @@ class EmbeddingChunkingStrategy:
             end = group[-1][2] + 1
 
             metadata = copy.deepcopy(source_doc.metadata)
-            metadata["source_start"] = start
-            metadata["source_end"] = end
+            base_offset = source_doc.metadata.get("source_start")
+            if not isinstance(base_offset, int):
+                base_offset = 0
+            metadata["source_start"] = base_offset + start
+            metadata["source_end"] = base_offset + end
             metadata["chunk_type"] = "text"
             self._map_bbox_metadata(metadata, source_doc.metadata, start, end)
 
@@ -337,8 +340,11 @@ class EmbeddingChunkingStrategy:
         start = sentences[0][1]
         end = sentences[0][2] + 1
         metadata = copy.deepcopy(doc.metadata)
-        metadata["source_start"] = start
-        metadata["source_end"] = end
+        base_offset = doc.metadata.get("source_start")
+        if not isinstance(base_offset, int):
+            base_offset = 0
+        metadata["source_start"] = base_offset + start
+        metadata["source_end"] = base_offset + end
         if re.search(r'^\|[\s:]*-{3,}[\s:]*\|', text, re.MULTILINE):
             metadata["chunk_type"] = "Table"
         else:

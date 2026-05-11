@@ -958,6 +958,18 @@ def _get_chunking_embedding_model(invoke_user_id: int) -> Embeddings:
     )
 
 
+def _is_markdown_table_row(line: str) -> bool:
+    return bool(re.match(r'^\s*\|.*\|\s*$', line))
+
+
+def _is_markdown_table_separator_row(line: str) -> bool:
+    return bool(
+        _is_markdown_table_row(line)
+        and re.match(r'^\s*\|[\s:|-]+\|\s*$', line)
+        and "---" in line
+    )
+
+
 def _is_table_document(doc: Document) -> bool:
     """Check if document represents a table based on metadata or content."""
     if doc.metadata.get("table_name"):
@@ -966,25 +978,240 @@ def _is_table_document(doc: Document) -> bool:
     if types and isinstance(types, (list, tuple)) and len(types) > 0:
         from collections import Counter
         most_common = Counter(types).most_common(1)
-        if most_common and most_common[0][0] == "Table":
+        if (
+                most_common
+                and most_common[0][0] == "Table"
+                and most_common[0][1] == len(types)
+        ):
             return True
-    # Detect Markdown tables in content (| col1 | col2 | with |---|---| separator)
+
+    # Detect standalone Markdown table documents.  A docx converted to Markdown is
+    # often loaded as one large document, so a single table inside mixed content
+    # must not make the whole document bypass normal chunking.
     content = doc.page_content or ""
-    if re.search(r'^\|[\s:]*-{3,}[\s:]*\|', content, re.MULTILINE):
-        table_row_count = len(re.findall(r'^\|.*\|', content, re.MULTILINE))
-        if table_row_count >= 3:
-            return True
+    lines = [line.strip() for line in content.splitlines() if line.strip()]
+    if not lines:
+        return False
+
+    table_rows = [line for line in lines if _is_markdown_table_row(line)]
+    has_table_separator = any(_is_markdown_table_separator_row(line) for line in table_rows)
+    if has_table_separator and len(table_rows) == len(lines):
+        return True
     return False
 
 
-def _split_table_documents(table_docs: List[Document]) -> List[Document]:
-    """Split table documents: keep each table as a single chunk."""
+def _split_mixed_markdown_table_document(
+        doc: Document,
+) -> tuple[List[Document], List[Document]]:
+    content = doc.page_content or ""
+    lines = content.splitlines(keepends=True)
+    if not lines:
+        return [doc], []
+
+    line_starts = []
+    cursor = 0
+    for line in lines:
+        line_starts.append(cursor)
+        cursor += len(line)
+    line_starts.append(cursor)
+
+    text_docs = []
+    table_docs = []
+    text_start = 0
+    index = 0
+    while index < len(lines):
+        if not _is_markdown_table_row(lines[index].strip()):
+            index += 1
+            continue
+
+        table_start = index
+        has_separator = False
+        while index < len(lines) and _is_markdown_table_row(lines[index].strip()):
+            if _is_markdown_table_separator_row(lines[index].strip()):
+                has_separator = True
+            index += 1
+
+        if not has_separator or index - table_start < 2:
+            continue
+
+        start_offset = line_starts[table_start]
+        end_offset = line_starts[index]
+        prefix = content[text_start:start_offset].strip()
+        if prefix:
+            metadata = dict(doc.metadata)
+            metadata["source_start"] = text_start
+            metadata["source_end"] = start_offset
+            text_docs.append(Document(page_content=prefix, metadata=metadata))
+
+        table_text = content[start_offset:end_offset].strip()
+        if table_text:
+            metadata = dict(doc.metadata)
+            metadata["chunk_type"] = "Table"
+            metadata["source_start"] = start_offset
+            metadata["source_end"] = end_offset
+            table_docs.append(Document(page_content=table_text, metadata=metadata))
+        text_start = end_offset
+
+    suffix = content[text_start:].strip()
+    if suffix:
+        metadata = dict(doc.metadata)
+        metadata["source_start"] = text_start
+        metadata["source_end"] = len(content)
+        text_docs.append(Document(page_content=suffix, metadata=metadata))
+
+    if not table_docs:
+        return [doc], []
+    return text_docs, table_docs
+
+
+def _split_table_documents(table_docs: List[Document], max_chunk_size: int) -> List[Document]:
+    """Split table documents, keeping tables together unless they exceed the hard limit."""
     chunks = []
     for doc in table_docs:
         metadata = dict(doc.metadata)
         metadata["chunk_type"] = "Table"
-        chunks.append(Document(page_content=doc.page_content, metadata=metadata))
+        content = doc.page_content or ""
+        if len(content) <= max_chunk_size:
+            chunks.append(Document(page_content=content, metadata=metadata))
+            continue
+
+        lines = content.splitlines(keepends=True)
+        header_lines = []
+        data_start = 0
+        for index, line in enumerate(lines[:2]):
+            if re.match(r'^\s*\|.*\|\s*$', line):
+                header_lines.append(line)
+                data_start = index + 1
+
+        current_lines = header_lines.copy()
+        current_len = sum(len(line) for line in current_lines)
+        row_start = 1
+        for row_index, line in enumerate(lines[data_start:], start=1):
+            if current_lines and current_len + len(line) > max_chunk_size:
+                chunk_metadata = dict(metadata)
+                chunk_metadata["row_range"] = f"{row_start}-{row_index - 1}"
+                chunks.append(
+                    Document(page_content="".join(current_lines), metadata=chunk_metadata)
+                )
+                current_lines = header_lines.copy()
+                current_len = sum(len(item) for item in current_lines)
+                row_start = row_index
+
+            current_lines.append(line)
+            current_len += len(line)
+
+        if current_lines:
+            chunk_metadata = dict(metadata)
+            chunk_metadata["row_range"] = f"{row_start}-{max(row_start, row_index)}" if lines[data_start:] else ""
+            chunks.append(Document(page_content="".join(current_lines), metadata=chunk_metadata))
     return chunks
+
+
+def _dedupe_separators(separators: List[str]) -> List[str]:
+    result = []
+    for separator in separators:
+        if separator not in result:
+            result.append(separator)
+    return result
+
+
+def _build_rescue_text_splitter(
+        separator: Optional[List[str]],
+        chunk_size: int,
+        chunk_overlap: int,
+        max_chunk_size: int,
+) -> ElemCharacterTextSplitter:
+    rescue_separators = _dedupe_separators(
+        (separator or ["\n\n", "\n"])
+        + ["。", "！", "？", "；", ";", "，", ",", " ", ""]
+    )
+    rescue_chunk_size = min(chunk_size or 600, max_chunk_size)
+    rescue_chunk_overlap = min(chunk_overlap or 0, max(0, rescue_chunk_size - 1))
+    return ElemCharacterTextSplitter(
+        separators=rescue_separators,
+        separator_rule=["after" for _ in rescue_separators],
+        chunk_size=rescue_chunk_size,
+        chunk_overlap=rescue_chunk_overlap,
+        is_separator_regex=True,
+    )
+
+
+def _split_oversized_documents(
+        documents: List[Document],
+        separator: Optional[List[str]],
+        chunk_size: int,
+        chunk_overlap: int,
+        max_chunk_size: int = 10000,
+) -> List[Document]:
+    if not documents:
+        return documents
+
+    result = []
+    rescue_splitter = None
+    for doc in documents:
+        content = doc.page_content or ""
+        if len(content) <= max_chunk_size:
+            result.append(doc)
+            continue
+
+        if rescue_splitter is None:
+            rescue_splitter = _build_rescue_text_splitter(
+                separator,
+                chunk_size,
+                chunk_overlap,
+                max_chunk_size,
+            )
+        rescued_docs = rescue_splitter.split_documents([doc])
+        for rescued_doc in rescued_docs:
+            rescued_content = rescued_doc.page_content or ""
+            if len(rescued_content) <= max_chunk_size:
+                result.append(rescued_doc)
+                continue
+
+            logger.warning(
+                "knowledge_chunk_rescue_force_split chunk_len={} max_chunk_size={}",
+                len(rescued_content),
+                max_chunk_size,
+            )
+            for start in range(0, len(rescued_content), max_chunk_size):
+                metadata = dict(rescued_doc.metadata)
+                metadata["parent_start"] = start
+                metadata["parent_end"] = min(start + max_chunk_size, len(rescued_content))
+                result.append(
+                    Document(
+                        page_content=rescued_content[start:start + max_chunk_size],
+                        metadata=metadata,
+                    )
+                )
+    return result
+
+
+def _sort_documents_by_source_start(documents: List[Document]) -> List[Document]:
+    return [
+        doc for _, doc in sorted(
+            enumerate(documents),
+            key=lambda item: (
+                item[1].metadata.get("source_start")
+                if isinstance(item[1].metadata.get("source_start"), int)
+                else float("inf"),
+                item[0],
+            ),
+        )
+    ]
+
+
+def _finalize_split_documents(
+        documents: List[Document],
+        separator: Optional[List[str]],
+        chunk_size: int,
+        chunk_overlap: int,
+) -> List[Document]:
+    return _split_oversized_documents(
+        _sort_documents_by_source_start(documents),
+        separator,
+        chunk_size,
+        chunk_overlap,
+    )
 
 
 def _split_documents_by_strategy(
@@ -1007,17 +1234,23 @@ def _split_documents_by_strategy(
         if _is_table_document(doc):
             table_docs.append(doc)
         else:
-            text_docs.append(doc)
-    table_chunks = _split_table_documents(table_docs)
+            split_text_docs, split_table_docs = _split_mixed_markdown_table_document(doc)
+            text_docs.extend(split_text_docs)
+            table_docs.extend(split_table_docs)
+    table_chunks = _split_table_documents(table_docs, max_chunk_size=10000)
 
     if not text_docs:
-        return table_chunks, ""
+        return _finalize_split_documents(
+            table_chunks, separator, chunk_size, chunk_overlap
+        ), ""
 
     fixed_splitter = _build_fixed_text_splitter(separator, separator_rule, chunk_size, chunk_overlap)
     if chunking_strategy == 1:
         fixed_documents = fixed_splitter.split_documents(text_docs)
         _log_knowledge_chunk_previews(fixed_documents, "fixed")
-        return table_chunks + fixed_documents, ""
+        return _finalize_split_documents(
+            table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+        ), ""
 
     if chunking_strategy == 2:
         try:
@@ -1032,17 +1265,23 @@ def _split_documents_by_strategy(
             )
             embedding_documents = embedding_splitter.split_documents(text_docs)
             _log_knowledge_chunk_previews(embedding_documents, "embedding")
-            return table_chunks + embedding_documents, ""
+            return _finalize_split_documents(
+                table_chunks + embedding_documents, separator, chunk_size, chunk_overlap
+            ), ""
         except Exception as exc:
             logger.warning("embedding_chunking_failed fallback=fixed error={}", exc)
             warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
             fixed_documents = fixed_splitter.split_documents(text_docs)
             _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
-            return table_chunks + fixed_documents, warning
+            return _finalize_split_documents(
+                table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+            ), warning
 
     fixed_documents = fixed_splitter.split_documents(text_docs)
     _log_knowledge_chunk_previews(fixed_documents, "fixed")
-    return table_chunks + fixed_documents, ""
+    return _finalize_split_documents(
+        table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+    ), ""
 
 
 async def _async_split_documents_by_strategy(
@@ -1065,17 +1304,23 @@ async def _async_split_documents_by_strategy(
         if _is_table_document(doc):
             table_docs.append(doc)
         else:
-            text_docs.append(doc)
-    table_chunks = _split_table_documents(table_docs)
+            split_text_docs, split_table_docs = _split_mixed_markdown_table_document(doc)
+            text_docs.extend(split_text_docs)
+            table_docs.extend(split_table_docs)
+    table_chunks = _split_table_documents(table_docs, max_chunk_size=10000)
 
     if not text_docs:
-        return table_chunks, ""
+        return _finalize_split_documents(
+            table_chunks, separator, chunk_size, chunk_overlap
+        ), ""
 
     fixed_splitter = _build_fixed_text_splitter(separator, separator_rule, chunk_size, chunk_overlap)
     if chunking_strategy == 1:
         fixed_documents = fixed_splitter.split_documents(text_docs)
         _log_knowledge_chunk_previews(fixed_documents, "fixed")
-        return table_chunks + fixed_documents, ""
+        return _finalize_split_documents(
+            table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+        ), ""
 
     if chunking_strategy == 2:
         try:
@@ -1090,17 +1335,23 @@ async def _async_split_documents_by_strategy(
             )
             embedding_documents = await embedding_splitter.async_split_documents(text_docs)
             _log_knowledge_chunk_previews(embedding_documents, "embedding")
-            return table_chunks + embedding_documents, ""
+            return _finalize_split_documents(
+                table_chunks + embedding_documents, separator, chunk_size, chunk_overlap
+            ), ""
         except Exception as exc:
             logger.warning("embedding_chunking_failed fallback=fixed error={}", exc)
             warning = f"语义切分失败，已降级为固定切分：{str(exc)}"
             fixed_documents = fixed_splitter.split_documents(text_docs)
             _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
-            return table_chunks + fixed_documents, warning
+            return _finalize_split_documents(
+                table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+            ), warning
 
     fixed_documents = fixed_splitter.split_documents(text_docs)
     _log_knowledge_chunk_previews(fixed_documents, "fixed")
-    return table_chunks + fixed_documents, ""
+    return _finalize_split_documents(
+        table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+    ), ""
 
 
 def read_chunk_text(
