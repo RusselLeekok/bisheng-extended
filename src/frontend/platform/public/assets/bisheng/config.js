@@ -21,8 +21,8 @@ window.BRAND_CONFIG = {
     },
 
     // 4. Loading 图标配置
-    loadingIcon: "",
-    loadingAnimation: "",
+    loadingIcon: "/assets/bisheng/loading.gif",
+    loadingAnimation: "/assets/bisheng/loading.gif",
 
     // 5. 品牌图片
     logos: {
