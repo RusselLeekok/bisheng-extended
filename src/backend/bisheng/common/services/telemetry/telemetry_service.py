@@ -313,7 +313,11 @@ class BaseTelemetryService(object):
             )
             self._es_client_sync.index(index=self.index_name, document=event_info.model_dump())
         except Exception as e:
-            logger.error(f"Failed to log telemetry event sync in thread: {e}", exc_info=True)
+            if isinstance(e, ConnectionError):
+                self._es_client_sync = None
+                logger.warning(f"Telemetry ES connection lost, will retry later: {e}")
+            else:
+                logger.error(f"Failed to log telemetry event sync: {e}", exc_info=True)
 
     def log_event_sync(self, user_id: int, event_type: BaseTelemetryTypeEnum, trace_id: str,
                        event_data: T_EventData = None):

@@ -466,7 +466,7 @@ class WorkStationService(BaseService):
                     content = one.message
                 chat_history.append(HumanMessage(content=content))
             elif one.category == MessageCategory.ANSWER.value:
-                chat_history.append(AIMessage(content=cls.strip_web_search_context(content)))
+                chat_history.append(AIMessage(content=content))
         logger.info(
             'loaded {} chat history for chat_id {}',
             len(chat_history),
