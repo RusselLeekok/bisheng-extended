@@ -33,6 +33,7 @@ from bisheng.user.domain.models.user import UserDao
 
 
 class WorkStationService(BaseService):
+    CHAT_HISTORY_SIZE = 20
 
     KNOWLEDGE_SUB_QUERY_ANSWER_PROMPT = """你是一个知识库信息提炼助手。
 
@@ -446,7 +447,7 @@ class WorkStationService(BaseService):
         return str(content or "")
 
     @classmethod
-    async def get_chat_history(cls, chat_id: str, size: int = 20):
+    async def get_chat_history(cls, chat_id: str, size: int = CHAT_HISTORY_SIZE):
         chat_history = []
         messages = await ChatMessageDao.aget_messages_by_chat_id(
             chat_id,
@@ -461,15 +462,31 @@ class WorkStationService(BaseService):
             extra = json.loads(one.extra) or {}
             content = extra['prompt'] if 'prompt' in extra else one.message
             if one.category == MessageCategory.QUESTION.value:
+                if cls.contains_web_search_context(content):
+                    content = one.message
                 chat_history.append(HumanMessage(content=content))
             elif one.category == MessageCategory.ANSWER.value:
-                chat_history.append(AIMessage(content=content))
+                chat_history.append(AIMessage(content=cls.strip_web_search_context(content)))
         logger.info(
             'loaded {} chat history for chat_id {}',
             len(chat_history),
             chat_id,
         )
         return chat_history
+
+    @staticmethod
+    def strip_web_search_context(content: str | None) -> str:
+        if not content or not content.startswith(':::web\n'):
+            return content or ''
+
+        end_index = content.find('\n:::', len(':::web\n'))
+        if end_index < 0:
+            return content
+        return content[end_index + len('\n:::'):]
+
+    @staticmethod
+    def contains_web_search_context(content: str | None) -> bool:
+        return bool(content and '[webpage $' in content)
 
 
 class WorkstationMessage(BaseModel):

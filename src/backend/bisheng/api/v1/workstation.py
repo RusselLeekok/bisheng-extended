@@ -401,9 +401,11 @@ def _chat_message_to_history_message(message: ChatMessage) -> BaseMessage | None
     extra = _json_loads_dict(message.extra)
     content = extra.get('prompt') if 'prompt' in extra else message.message
     if message.category == 'question':
+        if WorkStationService.contains_web_search_context(content):
+            content = message.message
         return HumanMessage(content=content or '')
     if message.category == 'answer':
-        return AIMessage(content=content or '')
+        return AIMessage(content=WorkStationService.strip_web_search_context(content))
     return None
 
 
@@ -418,7 +420,7 @@ async def _get_regenerate_chat_history(
 
     # Fetch extra rows so the replaced answer and current question do not push useful
     # earlier context out before they are filtered.
-    fetch_limit = max(size * 4, size + 20)
+    fetch_limit = max(size * 4, size + WorkStationService.CHAT_HISTORY_SIZE)
     messages = await ChatMessageDao.aget_messages_by_chat_id(
         conversation_id,
         ['question', 'answer'],
@@ -484,12 +486,15 @@ async def _rewrite_knowledge_query(
         if override_parent_message_id:
             history_messages = await _get_regenerate_chat_history(
                 conversation_id=conversation_id,
-                size=20,
+                size=WorkStationService.CHAT_HISTORY_SIZE,
                 override_parent_message_id=override_parent_message_id,
                 response_message_id=response_message_id,
             )
         else:
-            history_messages = await WorkStationService.get_chat_history(conversation_id, 20)
+            history_messages = await WorkStationService.get_chat_history(
+                conversation_id,
+                WorkStationService.CHAT_HISTORY_SIZE,
+            )
             if history_messages and isinstance(history_messages[-1], HumanMessage) \
                     and _message_text(history_messages[-1]).strip() == (question or '').strip():
                 history_messages = history_messages[:-1]
@@ -611,16 +616,69 @@ async def _load_knowledge_planner_history(
     if override_parent_message_id:
         history_messages = await _get_regenerate_chat_history(
             conversation_id=conversation_id,
-            size=20,
+            size=WorkStationService.CHAT_HISTORY_SIZE,
             override_parent_message_id=override_parent_message_id,
             response_message_id=response_message_id,
         )
     else:
-        history_messages = await WorkStationService.get_chat_history(conversation_id, 20)
+        history_messages = await WorkStationService.get_chat_history(
+            conversation_id,
+            WorkStationService.CHAT_HISTORY_SIZE,
+        )
         if history_messages and isinstance(history_messages[-1], HumanMessage) \
                 and _message_text(history_messages[-1]).strip() == (question or '').strip():
             history_messages = history_messages[:-1]
     return history_messages
+
+
+def _normalize_knowledge_content(content: str | None) -> str:
+    return ' '.join((content or '').split()).strip()
+
+
+def _extract_knowledge_chunk_content(chunk: str) -> str:
+    begin_marker = '[file content begin]'
+    end_marker = '[file content end]'
+    begin_index = chunk.find(begin_marker)
+    end_index = chunk.find(end_marker)
+    if begin_index >= 0 and end_index > begin_index:
+        return chunk[begin_index + len(begin_marker):end_index]
+    return chunk
+
+
+def _dedupe_knowledge_chunks(
+        chunks: list[str] | None,
+        seen_content: set[str],
+        existing_context: str) -> list[str]:
+    deduped_chunks: list[str] = []
+    for chunk in chunks or []:
+        fingerprint = _normalize_knowledge_content(_extract_knowledge_chunk_content(chunk))
+        if not fingerprint:
+            continue
+        if fingerprint in seen_content:
+            continue
+        if len(fingerprint) >= 80 and fingerprint in existing_context:
+            seen_content.add(fingerprint)
+            continue
+        seen_content.add(fingerprint)
+        deduped_chunks.append(chunk)
+    return deduped_chunks
+
+
+def _dedupe_source_documents(
+        source_documents: list[Any] | None,
+        seen_content: set[str],
+        existing_context: str) -> list[Any]:
+    deduped_documents = []
+    for document in source_documents or []:
+        fingerprint = _normalize_knowledge_content(getattr(document, 'page_content', ''))
+        if not fingerprint or fingerprint in seen_content:
+            continue
+        if len(fingerprint) >= 80 and fingerprint in existing_context:
+            seen_content.add(fingerprint)
+            continue
+        seen_content.add(fingerprint)
+        deduped_documents.append(document)
+    return deduped_documents
 
 
 async def _iterative_query_knowledge_context(
@@ -642,6 +700,9 @@ async def _iterative_query_knowledge_context(
     searched_queries: list[str] = []
     saved_contexts: list[str] = []
     source_documents = []
+    seen_chunk_content: set[str] = set()
+    seen_source_content: set[str] = set()
+    existing_context = _normalize_knowledge_content(_format_rewrite_history(history_messages))
     stop_reason = "max_rounds_reached"
     for round_index in range(1, max_rounds + 1):
         current_context = "\n\n".join(saved_contexts)
@@ -684,17 +745,22 @@ async def _iterative_query_knowledge_context(
             original_question=question,
             llm=None,
         )
+        deduped_chunks = _dedupe_knowledge_chunks(chunks, seen_chunk_content, existing_context)
         if round_source_document:
-            source_documents.extend(round_source_document)
-        round_context = "\n".join(chunks or "")[:per_round_max_chars]
+            source_documents.extend(
+                _dedupe_source_documents(round_source_document, seen_source_content, existing_context)
+            )
+        round_context = "\n".join(deduped_chunks)[:per_round_max_chars]
         if round_context:
             saved_contexts.append(
                 f"[knowledge search round {round_index}]\n查询问题：{search_query}\n检索结果：\n{round_context}"
             )
         logger.debug(
-            "knowledge_iterative_search_result round={} query={} saved_chars={} total_saved_chars={}",
+            "knowledge_iterative_search_result round={} query={} chunks={} deduped_chunks={} saved_chars={} total_saved_chars={}",
             round_index,
             search_query[:200],
+            len(chunks or []),
+            len(deduped_chunks),
             len(round_context),
             sum(len(item) for item in saved_contexts),
         )
@@ -1344,7 +1410,7 @@ async def chat_completions(
             )
 
             # Update message with the generated prompt if it changed
-            if prompt != data.text:
+            if prompt != data.text and not data.search_enabled:
                 extra = json.loads(message.extra) if message.extra else {}
                 extra['prompt'] = prompt
                 message.extra = json.dumps(extra, ensure_ascii=False)
@@ -1354,13 +1420,16 @@ async def chat_completions(
             if data.overrideParentMessageId:
                 history_messages = await _get_regenerate_chat_history(
                     conversation_id=conversationId,
-                    size=20,
+                    size=WorkStationService.CHAT_HISTORY_SIZE,
                     override_parent_message_id=data.overrideParentMessageId,
                     response_message_id=data.responseMessageId,
                 )
             else:
                 history_messages = (
-                    await WorkStationService.get_chat_history(conversationId, 20)
+                    await WorkStationService.get_chat_history(
+                        conversationId,
+                        WorkStationService.CHAT_HISTORY_SIZE,
+                    )
                 )[:-1]
             if max_input_tokens > 0:
                 history_messages = _fit_history_messages(
