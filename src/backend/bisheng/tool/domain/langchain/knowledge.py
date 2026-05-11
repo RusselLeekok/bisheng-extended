@@ -109,6 +109,7 @@ class KnowledgeRetrieverTool(BaseTool):
             "mmr_lambda": self.mmr_lambda,
             "mmr_top_k": self.mmr_top_k,
             "merge_pre_dedup_docs": 0,
+            "per_query": [],
             "merge_post_dedup_docs": 0,
             "merge_duplicate_docs": 0,
             "per_query_docs": [],
@@ -244,7 +245,7 @@ class KnowledgeRetrieverTool(BaseTool):
                 continue
             seen.add(query)
             ret.append(query)
-        return ret[:5] or [original_query]
+        return ret[:6] or [original_query]
 
     @staticmethod
     def _tag_retrieval_query(doc: Document, query: str) -> Document:

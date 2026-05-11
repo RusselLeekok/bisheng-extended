@@ -304,7 +304,7 @@ class WorkStationService(BaseService):
                 max_content=max_token,
                 rerank=rerank,
                 enable_content_truncate=True,
-                rrf_top_k=0,
+                rrf_top_k=50,
                 rrf_remove_zero_score=True,
                 sort_by_source_and_index=True,
             )
