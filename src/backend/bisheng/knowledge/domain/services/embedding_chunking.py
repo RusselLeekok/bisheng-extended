@@ -29,18 +29,19 @@ class EmbeddingChunkingStrategy:
         self.similarity_threshold = similarity_threshold
         self.chunk_overlap = chunk_overlap
         self.embedding_batch_size = embedding_batch_size
-        self._tokenizer = None
+        self._sentence_splitter = None
 
-    def _get_tokenizer(self):
-        if self._tokenizer is not None:
-            return self._tokenizer
+    def _get_sentence_splitter(self):
+        if self._sentence_splitter is not None:
+            return self._sentence_splitter
         try:
             import hanlp
-            self._tokenizer = hanlp.load(hanlp.pretrained.tokenizer.PKU_NAME)
+            self._sentence_splitter = hanlp.load(hanlp.pretrained.eos.UD_CTB_EOS_MUL)
+            logger.info("knowledge_sentence_splitter=hanlp model=UD_CTB_EOS_MUL")
         except Exception as exc:
             logger.warning("hanlp_load_failed fallback=regex error={}", exc)
-            self._tokenizer = False
-        return self._tokenizer
+            self._sentence_splitter = False
+        return self._sentence_splitter
 
     def split_documents(self, documents: Iterable[Document]) -> List[Document]:
         result: List[Document] = []
@@ -134,16 +135,19 @@ class EmbeddingChunkingStrategy:
         return result
 
     def _split_sentences(self, text: str) -> List[Tuple[str, int, int]]:
-        tokenizer = self._get_tokenizer()
-        if tokenizer:
+        sentence_splitter = self._get_sentence_splitter()
+        if sentence_splitter:
             try:
-                return self._split_sentences_hanlp(tokenizer, text)
+                return self._split_sentences_hanlp(sentence_splitter, text)
             except Exception as exc:
                 logger.warning("hanlp_sentence_split_failed fallback=regex error={}", exc)
         return self._split_sentences_fallback(text)
 
-    def _split_sentences_hanlp(self, tokenizer, text: str) -> List[Tuple[str, int, int]]:
-        raw_sentences = tokenizer(text)
+    def _split_sentences_hanlp(self, sentence_splitter, text: str) -> List[Tuple[str, int, int]]:
+        if hasattr(sentence_splitter, "predict"):
+            raw_sentences = sentence_splitter.predict(text)
+        else:
+            raw_sentences = sentence_splitter(text)
         sentences = []
         cursor = 0
         for sent_text in raw_sentences:
