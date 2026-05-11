@@ -28,11 +28,55 @@ from bisheng.database.models.api_key import (
     get_api_key_from_request,
     verify_api_key_resource,
 )
+from bisheng.database.models.flow import FlowType
+from bisheng.database.models.message import ChatMessage, ChatMessageDao
+from bisheng.database.models.session import MessageSession, MessageSessionDao
 from bisheng.open_endpoints.domain.utils import get_default_operator
 from bisheng.utils import generate_uuid
 from bisheng.utils import get_request_ip
 
 router = APIRouter(prefix='/assistant', tags=['OpenAPI', 'Assistant'])
+
+
+def _format_message_content(content) -> str:
+    if isinstance(content, str):
+        return content
+    return json.dumps(content, ensure_ascii=False)
+
+
+def _save_api_assistant_record(chat_id: str, assistant_id: str, assistant_info, user_id: int,
+                               api_key_id: str, question, answer):
+    if not MessageSessionDao.get_one(chat_id):
+        MessageSessionDao.insert_one(MessageSession(
+            chat_id=chat_id,
+            flow_id=assistant_id,
+            flow_name=assistant_info.name,
+            flow_type=FlowType.ASSISTANT.value,
+            user_id=user_id,
+            source='api',
+            api_key_id=api_key_id,
+        ))
+
+    ChatMessageDao.insert_batch([
+        ChatMessage(
+            flow_id=assistant_id,
+            chat_id=chat_id,
+            user_id=user_id,
+            is_bot=False,
+            message=_format_message_content(question),
+            type='human',
+            category='question',
+        ),
+        ChatMessage(
+            flow_id=assistant_id,
+            chat_id=chat_id,
+            user_id=user_id,
+            is_bot=True,
+            message=_format_message_content(answer) if answer else '',
+            type='bot',
+            category='answer',
+        ),
+    ])
 
 
 @router.post('/chat/completions')
@@ -54,6 +98,7 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
     api_key_value = get_api_key_from_request(request)
     api_key = verify_api_key_resource(api_key_value, ApiKeyResourceType.ASSISTANT.value, assistant_id)
     login_user = UserPayload.init_login_user_sync(api_key.created_by, '')
+    chat_id = generate_uuid()
     # Find Assistant Information
     try:
         assistant_info = await AssistantService.get_assistant_info(assistant_id, login_user)
@@ -96,6 +141,8 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
             answer = answer[-1].content
 
             openai_resp_id = generate_uuid()
+            _save_api_assistant_record(chat_id, assistant_id, assistant_info, login_user.user_id,
+                                       api_key.id, question, answer)
 
             # Package the results asopenaiData Format
             openai_resp = OpenAIChatCompletionResp(
@@ -130,6 +177,7 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
         async def _streaming_event_generator():
             """Real Streaming Event Generator"""
             logger.debug(f'[APIStreamed] _streaming_event_generatorto process')
+            answer_chunks = []
             try:
 
                 # Use True Streaming Calls
@@ -147,6 +195,8 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
                             continue
                         reasoning_content = latest_message.additional_kwargs.get("reasoning_content", "")
                         content = latest_message.content
+                        if content:
+                            answer_chunks.append(_format_message_content(content))
 
                         chunk_data = {
                             "id": openai_resp_id,
@@ -182,6 +232,8 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
                 }
                 yield f'data: {json.dumps(end_chunk, ensure_ascii=False)}\n\n'
                 yield 'data: [DONE]\n\n'
+                _save_api_assistant_record(chat_id, assistant_id, assistant_info, login_user.user_id,
+                                           api_key.id, question, ''.join(answer_chunks))
 
             except Exception as exc:
                 logger.error(f'Streaming error: {exc}')
@@ -199,6 +251,8 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
                 }
                 yield f'data: {json.dumps(error_chunk, ensure_ascii=False)}\n\n'
                 yield 'data: [DONE]\n\n'
+                _save_api_assistant_record(chat_id, assistant_id, assistant_info, login_user.user_id,
+                                           api_key.id, question, str(exc))
 
         try:
             logger.info(f'[APIStreamed] BuatStreamingResponse, generator function: {_streaming_event_generator}')
@@ -216,7 +270,7 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
                                               app_id=assistant_id,
                                               app_name=assistant_info.name,
                                               app_type=ApplicationTypeEnum.ASSISTANT,
-                                              chat_id='',
+                                              chat_id=chat_id,
                                               start_time=int(start_time),
                                               end_time=int(end_time)))
         await telemetry_service.log_event(user_id=login_user.user_id,
@@ -226,7 +280,7 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
                                               app_id=assistant_id,
                                               app_name=assistant_info.name,
                                               app_type=ApplicationTypeEnum.ASSISTANT,
-                                              chat_id='',
+                                              chat_id=chat_id,
                                               start_time=int(start_time),
                                               end_time=int(end_time),
                                               process_time=int((end_time - start_time) * 1000)

@@ -1,3 +1,5 @@
+# 这个个文件定义了 MessageSession 数据模型和相关的数据访问对象（DAO）。
+# MessageSession 表示一个会话，包含了会话的基本信息，如 chat_id、flow_id、user_id、source 等。MessageSessionDao 提供了对 MessageSession 表的各种操作方法，包括插入、查询、更新等。
 from datetime import datetime
 from enum import Enum
 from typing import Optional, List
@@ -24,6 +26,8 @@ class MessageSessionBase(SQLModelSerializable):
     flow_description: Optional[str] = Field(default=None, description='App Description')
     flow_logo: Optional[str] = Field(default=None, description='Applicationslogo')
     user_id: int = Field(index=True, description='User who created the sessionID')
+    source: str = Field(default='platform', index=True, description='Session source: platform or api')
+    api_key_id: Optional[str] = Field(default=None, index=True, description='API Key ID for API calls')
     group_ids: Optional[List[int]] = Field(default=None, sa_column=Column(JSON),
                                            description="Belongs to a user groupIDVertical")
     is_delete: Optional[bool] = Field(default=False,
@@ -101,7 +105,9 @@ class MessageSessionDao(MessageSessionBase):
                                           end_date: datetime = None,
                                           include_delete: bool = True,
                                           exclude_chats: List[str] = None,
-                                          flow_type: int = None):
+                                          flow_type: int = None,
+                                          source: str = None,
+                                          api_key_ids: List[str] = None):
         if chat_ids:
             statement = statement.where(MessageSession.chat_id.in_(chat_ids))
         if flow_ids:
@@ -129,6 +135,10 @@ class MessageSessionDao(MessageSessionBase):
                 MessageSession.sensitive_status.in_([one.value for one in sensitive_status]))
         if flow_type:
             statement = statement.where(MessageSession.flow_type.in_(flow_type))
+        if source:
+            statement = statement.where(MessageSession.source == source)
+        if api_key_ids:
+            statement = statement.where(MessageSession.api_key_id.in_(api_key_ids))
         return statement
 
     @classmethod
@@ -144,7 +154,9 @@ class MessageSessionDao(MessageSessionBase):
                        exclude_chats: List[str] = None,
                        page: int = 0,
                        limit: int = 0,
-                       flow_type: List[int] = None) -> List[MessageSession]:
+                       flow_type: List[int] = None,
+                       source: str = None,
+                       api_key_ids: List[str] = None) -> List[MessageSession]:
         statement = select(MessageSession)
         statement = cls.generate_filter_session_statement(statement,
                                                           chat_ids,
@@ -156,7 +168,9 @@ class MessageSessionDao(MessageSessionBase):
                                                           end_date,
                                                           include_delete,
                                                           exclude_chats,
-                                                          flow_type=flow_type)
+                                                          flow_type=flow_type,
+                                                          source=source,
+                                                          api_key_ids=api_key_ids)
         if page and limit:
             statement = statement.offset((page - 1) * limit).limit(limit)
         statement = statement.order_by(MessageSession.create_time.desc())
@@ -176,7 +190,9 @@ class MessageSessionDao(MessageSessionBase):
                               exclude_chats: List[str] = None,
                               page: int = 0,
                               limit: int = 0,
-                              flow_type: List[int] = None) -> List[MessageSession]:
+                              flow_type: List[int] = None,
+                              source: str = None,
+                              api_key_ids: List[str] = None) -> List[MessageSession]:
 
         statement = select(MessageSession)
         statement = cls.generate_filter_session_statement(statement,
@@ -189,7 +205,9 @@ class MessageSessionDao(MessageSessionBase):
                                                           end_date,
                                                           include_delete,
                                                           exclude_chats,
-                                                          flow_type=flow_type)
+                                                          flow_type=flow_type,
+                                                          source=source,
+                                                          api_key_ids=api_key_ids)
         if page and limit:
             statement = statement.offset((page - 1) * limit).limit(limit)
         statement = statement.order_by(MessageSession.create_time.desc())
@@ -225,11 +243,16 @@ class MessageSessionDao(MessageSessionBase):
                                    end_date: datetime = None,
                                    include_delete: bool = True,
                                    exclude_chats: List[str] = None,
-                                   flow_type: List[int] = None) -> int:
+                                   flow_type: List[int] = None,
+                                   source: str = None,
+                                   api_key_ids: List[str] = None) -> int:
         statement = select(func.count(MessageSession.chat_id))
         statement = cls.generate_filter_session_statement(statement, chat_ids, sensitive_status,
                                                           flow_ids, user_ids, feedback, start_date,
-                                                          end_date, include_delete, exclude_chats, flow_type=flow_type)
+                                                          end_date, include_delete, exclude_chats,
+                                                          flow_type=flow_type,
+                                                          source=source,
+                                                          api_key_ids=api_key_ids)
         async with get_async_db_session() as session:
             result = await session.exec(statement)
             return result.first()

@@ -19,6 +19,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/bs-ui/dialog";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from "@/components/bs-ui/tabs";
 
 import {
   ApiKey,
@@ -33,6 +39,7 @@ import { copyText } from "@/utils";
 import { useTable } from "@/util/hook";
 import { Check, Clipboard, Eye, EyeOff } from "lucide-react";
 import { useMemo, useState } from "react";
+import ApiInvokeRecords from "./ApiInvokeRecords";
 import CreateApiKey from "./CreateApiKey";
 
 function formatTime(value?: string) {
@@ -254,7 +261,7 @@ export default function ApiKeys() {
     });
   };
 
-  return (
+  const keyTable = (
     <div className="relative">
       <div className="h-[calc(100vh-128px)] overflow-y-auto pb-10">
         <div className="flex justify-end gap-6">
@@ -406,5 +413,18 @@ export default function ApiKeys() {
       </Dialog>
 
     </div>
+  );
+
+  return (
+    <Tabs defaultValue="keys" className="w-full">
+      <TabsList className="mb-4">
+        <TabsTrigger value="keys">API Key</TabsTrigger>
+        <TabsTrigger value="records">调用记录</TabsTrigger>
+      </TabsList>
+      <TabsContent value="keys">{keyTable}</TabsContent>
+      <TabsContent value="records">
+        <ApiInvokeRecords />
+      </TabsContent>
+    </Tabs>
   );
 }

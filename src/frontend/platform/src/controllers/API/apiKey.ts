@@ -38,12 +38,67 @@ export type ApiKey = {
   resources?: ApiKeyResource[];
 };
 
+export type ApiInvokeRecord = {
+  chat_id: string;
+  flow_id: string;
+  flow_name: string;
+  flow_type: number;
+  source: "api";
+  api_key_id?: string;
+  api_key_name?: string;
+  latest_message?: any;
+  create_time?: string;
+  update_time?: string;
+};
+
 export function getApiKeysApi({ name = "", page, pageSize }) {
   return axios.get("/api/v1/api_key/list", {
     params: {
       name,
       page_num: page,
       page_size: pageSize,
+    },
+  });
+}
+
+export function getApiInvokeRecordsApi({
+  api_key_id,
+  resource_type,
+  flow_id,
+  page,
+  pageSize,
+}: {
+  api_key_id?: string;
+  resource_type?: "assistant" | "workflow";
+  flow_id?: string;
+  page: number;
+  pageSize: number;
+}) {
+  return axios.get("/api/v1/api_key/invoke/list", {
+    params: {
+      api_key_id,
+      resource_type,
+      flow_id,
+      page_num: page,
+      page_size: pageSize,
+    },
+  });
+}
+
+export function getApiInvokeHistoryApi({
+  chat_id,
+  flow_id,
+  page_size = 200,
+}: {
+  chat_id: string;
+  flow_id?: string;
+  page_size?: number;
+}) {
+  return axios.get("/api/v1/api_key/invoke/history", {
+    params: {
+      chat_id,
+      flow_id,
+      page_size,
     },
   });
 }

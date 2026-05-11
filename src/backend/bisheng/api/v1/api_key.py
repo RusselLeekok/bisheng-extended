@@ -16,7 +16,9 @@ from bisheng.database.models.api_key import (
     generate_api_key,
 )
 from bisheng.database.models.flow import FlowDao, FlowStatus, FlowType
+from bisheng.database.models.message import ChatMessageDao
 from bisheng.database.models.role_access import WebMenuResource
+from bisheng.database.models.session import MessageSessionDao
 from bisheng.user.domain.models.user import UserDao
 
 router = APIRouter(prefix='/api_key', tags=['ApiKey'])
@@ -208,6 +210,98 @@ def list_api_keys(
         'data': [build_api_key_read(one) for one in data],
         'total': total,
     })
+
+
+@router.get('/invoke/list')
+async def list_api_invoke_records(
+        api_key_id: str = Query(default=None),
+        resource_type: str = Query(default=None),
+        flow_id: str = Query(default=None),
+        page_size: int = Query(default=20),
+        page_num: int = Query(default=1),
+        login_user: UserPayload = Depends(get_api_key_manager),
+):
+    flow_type = None
+    if resource_type:
+        if resource_type == ApiKeyResourceType.ASSISTANT.value:
+            flow_type = [FlowType.ASSISTANT.value]
+        elif resource_type == ApiKeyResourceType.WORKFLOW.value:
+            flow_type = [FlowType.WORKFLOW.value]
+        else:
+            raise HTTPException(status_code=400, detail=f'Unsupported resource type: {resource_type}')
+
+    sessions = MessageSessionDao.filter_session(
+        flow_ids=[flow_id] if flow_id else None,
+        api_key_ids=[api_key_id] if api_key_id else None,
+        flow_type=flow_type,
+        source='api',
+        include_delete=False,
+        page=page_num,
+        limit=page_size,
+    )
+    total = await count_api_invoke_records(api_key_id, flow_type, flow_id)
+
+    chat_ids = [one.chat_id for one in sessions]
+    latest_messages = {}
+    if chat_ids:
+        latest_messages = {
+            one.chat_id: one
+            for one in ChatMessageDao.get_latest_message_by_chat_ids(chat_ids)
+        }
+
+    api_key_ids = list({one.api_key_id for one in sessions if one.api_key_id})
+    api_key_name_map = {}
+    for one_api_key_id in api_key_ids:
+        api_key = ApiKeyDao.get_by_id(one_api_key_id)
+        if api_key:
+            api_key_name_map[one_api_key_id] = api_key.name
+
+    return resp_200({
+        'data': [
+            {
+                'chat_id': one.chat_id,
+                'flow_id': one.flow_id,
+                'flow_name': one.flow_name,
+                'flow_type': one.flow_type,
+                'source': one.source,
+                'api_key_id': one.api_key_id,
+                'api_key_name': api_key_name_map.get(one.api_key_id, '-'),
+                'latest_message': latest_messages.get(one.chat_id),
+                'create_time': one.create_time,
+                'update_time': one.update_time,
+            }
+            for one in sessions
+        ],
+        'total': total,
+    })
+
+
+async def count_api_invoke_records(api_key_id: str = None, flow_type: list[int] = None,
+                                   flow_id: str = None) -> int:
+    return await MessageSessionDao.filter_session_count(
+        flow_ids=[flow_id] if flow_id else None,
+        api_key_ids=[api_key_id] if api_key_id else None,
+        flow_type=flow_type,
+        source='api',
+        include_delete=False,
+    )
+
+
+@router.get('/invoke/history')
+async def get_api_invoke_history(
+        chat_id: str = Query(...),
+        flow_id: str = Query(default=None),
+        page_size: int = Query(default=200),
+        login_user: UserPayload = Depends(get_api_key_manager),
+):
+    session_info = await MessageSessionDao.async_get_one(chat_id)
+    if not session_info or session_info.source != 'api':
+        raise HTTPException(status_code=404, detail='API invoke record not found')
+    if flow_id and session_info.flow_id != flow_id:
+        raise HTTPException(status_code=404, detail='API invoke record not found')
+
+    messages = await ChatMessageDao.aget_messages_by_chat_id(chat_id, limit=page_size)
+    return resp_200(messages)
 
 
 @router.post('/create')

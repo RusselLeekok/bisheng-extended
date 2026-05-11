@@ -76,7 +76,8 @@ async def invoke_workflow(request: Request,
         unique_id = session_id
     start_time = time.time()
     logger.debug(f'invoke_workflow: {workflow_id}, {session_id}')
-    workflow = RedisCallback(unique_id, workflow_id, chat_id, login_user.user_id, source="api")
+    workflow = RedisCallback(unique_id, workflow_id, chat_id, login_user.user_id,
+                             source="api", api_key_id=api_key.id)
 
     execute_worker = await workflow_stateful_worker.find_task_node(chat_id)
     # Query workflow status
@@ -87,7 +88,7 @@ async def invoke_workflow(request: Request,
         workflow.set_workflow_status(WorkflowStatus.WAITING.value)
         # Start asynchronous task
         run_workflow_task(execute_workflow, execute_workflow_local,
-                          [unique_id, workflow_id, chat_id, login_user.user_id, "api"],
+                          [unique_id, workflow_id, chat_id, login_user.user_id, "api", api_key.id],
                           execute_worker)
     elif status_info['status'] == WorkflowStatus.INPUT.value:
         if not user_input:
@@ -98,7 +99,7 @@ async def invoke_workflow(request: Request,
         await workflow.async_set_user_input(user_input, message_id, verify_input=True)
         await workflow.async_set_workflow_status(WorkflowStatus.INPUT_OVER.value)
         run_workflow_task(continue_workflow, continue_workflow_local,
-                          [unique_id, workflow_id, chat_id, login_user.user_id, "api"],
+                          [unique_id, workflow_id, chat_id, login_user.user_id, "api", api_key.id],
                           execute_worker)
 
     logger.debug(f'waiting workflow over or input: {workflow_id}, {session_id}')
@@ -173,7 +174,8 @@ async def stop_workflow(request: Request,
 
     chat_id = session_id.split('_', 1)[0]
     unique_id = session_id
-    workflow = RedisCallback(unique_id, workflow_id, chat_id, login_user.user_id, source="api")
+    workflow = RedisCallback(unique_id, workflow_id, chat_id, login_user.user_id,
+                             source="api", api_key_id=api_key.id)
     await workflow.async_set_workflow_stop()
     return resp_200()
 
@@ -231,7 +233,7 @@ async def invoke_workflow_test(request: Request,
         unique_id = session_id
     start_time = time.time()
     logger.debug(f'invoke_workflow: {workflow_id}, {session_id}')
-    workflow = RedisCallback(unique_id, workflow_id, chat_id, login_user.user_id, source="api")
+    workflow = RedisCallback(unique_id, workflow_id, chat_id, login_user.user_id, source="platform")
 
     execute_worker = await workflow_stateful_worker.find_task_node(chat_id)
     # Query workflow status
@@ -242,7 +244,7 @@ async def invoke_workflow_test(request: Request,
         workflow.set_workflow_status(WorkflowStatus.WAITING.value)
         # Start asynchronous task
         run_workflow_task(execute_workflow, execute_workflow_local,
-                          [unique_id, workflow_id, chat_id, login_user.user_id, "api"],
+                          [unique_id, workflow_id, chat_id, login_user.user_id, "platform"],
                           execute_worker)
     elif status_info['status'] == WorkflowStatus.INPUT.value:
         if not user_input:
@@ -253,7 +255,7 @@ async def invoke_workflow_test(request: Request,
         await workflow.async_set_user_input(user_input, message_id, verify_input=True)
         await workflow.async_set_workflow_status(WorkflowStatus.INPUT_OVER.value)
         run_workflow_task(continue_workflow, continue_workflow_local,
-                          [unique_id, workflow_id, chat_id, login_user.user_id, "api"],
+                          [unique_id, workflow_id, chat_id, login_user.user_id, "platform"],
                           execute_worker)
 
     logger.debug(f'waiting workflow over or input: {workflow_id}, {session_id}')

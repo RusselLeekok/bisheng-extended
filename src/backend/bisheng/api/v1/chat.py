@@ -469,7 +469,8 @@ def get_session_list(page: Optional[int] = Query(default=1, ge=1, le=1000),
                                            flow_type=flow_type,
                                            page=page,
                                            limit=limit,
-                                           include_delete=False)
+                                           include_delete=False,
+                                           source='platform')
     chat_ids = []
     flow_ids = []
     for one in res:

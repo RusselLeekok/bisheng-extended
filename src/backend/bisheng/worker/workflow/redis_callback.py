@@ -42,6 +42,7 @@ class RedisCallback(BaseCallback):
         self.workflow = None
         self.create_session = False
         self.source = kwargs.get('source', 'platform')  # only platform or api
+        self.api_key_id = kwargs.get('api_key_id')
 
         self.redis_client = get_redis_client_sync()
         self.workflow_data_key = f'workflow:{unique_id}:data'
@@ -476,6 +477,8 @@ class RedisCallback(BaseCallback):
                     flow_name=db_workflow.name,
                     flow_type=FlowType.WORKFLOW.value,
                     user_id=self.user_id,
+                    source=self.source,
+                    api_key_id=self.api_key_id,
                 ))
 
                 # RecordTelemetryJournal

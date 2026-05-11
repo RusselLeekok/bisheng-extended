@@ -81,8 +81,10 @@ def _judge_workflow_status(redis_callback: RedisCallback, workflow: Workflow):
     _clear_workflow_obj(redis_callback.unique_id)
 
 
-def _execute_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: int, source: str = "platform"):
-    redis_callback = RedisCallback(unique_id, workflow_id, chat_id, user_id, source=source)
+def _execute_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: int,
+                      source: str = "platform", api_key_id: str = None):
+    redis_callback = RedisCallback(unique_id, workflow_id, chat_id, user_id,
+                                   source=source, api_key_id=api_key_id)
     try:
         # update workflow status
         redis_callback.set_workflow_status(WorkflowStatus.RUNNING.value)
@@ -106,17 +108,19 @@ def _execute_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: i
 
 
 @bisheng_celery.task
-def execute_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: int, source: str = "platform"):
+def execute_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: int,
+                     source: str = "platform", api_key_id: str = None):
     """ Implementationworkflow """
-    execute_workflow_local(unique_id, workflow_id, chat_id, user_id, source)
+    execute_workflow_local(unique_id, workflow_id, chat_id, user_id, source, api_key_id)
 
 
-def execute_workflow_local(unique_id: str, workflow_id: str, chat_id: str, user_id: int, source: str = "platform"):
+def execute_workflow_local(unique_id: str, workflow_id: str, chat_id: str, user_id: int,
+                           source: str = "platform", api_key_id: str = None):
     """Execute workflow in the current process when no workflow worker is available."""
     trace_id_var.set(unique_id)
     start_time = time.time()
     try:
-        _execute_workflow(unique_id, workflow_id, chat_id, user_id, source)
+        _execute_workflow(unique_id, workflow_id, chat_id, user_id, source, api_key_id)
     finally:
         end_time = time.time()
         workflow_info = WorkFlowService.get_one_workflow_simple_info_sync(workflow_id)
@@ -135,9 +139,11 @@ def execute_workflow_local(unique_id: str, workflow_id: str, chat_id: str, user_
                                          ))
 
 
-def _continue_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: int, source: str = "platform"):
+def _continue_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: int,
+                       source: str = "platform", api_key_id: str = None):
     """ Resumeworkflow """
-    redis_callback = RedisCallback(unique_id, workflow_id, chat_id, user_id, source=source)
+    redis_callback = RedisCallback(unique_id, workflow_id, chat_id, user_id,
+                                   source=source, api_key_id=api_key_id)
     try:
         workflow = _global_workflow.get(redis_callback.unique_id, None)
         if not workflow:
@@ -161,17 +167,19 @@ def _continue_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: 
 
 
 @bisheng_celery.task
-def continue_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: int, source: str = "platform"):
+def continue_workflow(unique_id: str, workflow_id: str, chat_id: str, user_id: int,
+                      source: str = "platform", api_key_id: str = None):
     """ Resumeworkflow """
-    continue_workflow_local(unique_id, workflow_id, chat_id, user_id, source)
+    continue_workflow_local(unique_id, workflow_id, chat_id, user_id, source, api_key_id)
 
 
-def continue_workflow_local(unique_id: str, workflow_id: str, chat_id: str, user_id: int, source: str = "platform"):
+def continue_workflow_local(unique_id: str, workflow_id: str, chat_id: str, user_id: int,
+                            source: str = "platform", api_key_id: str = None):
     """Resume workflow in the current process when no workflow worker is available."""
     trace_id_var.set(unique_id)
     start_time = time.time()
     try:
-        _continue_workflow(unique_id, workflow_id, chat_id, user_id, source)
+        _continue_workflow(unique_id, workflow_id, chat_id, user_id, source, api_key_id)
     finally:
         end_time = time.time()
         workflow_info = WorkFlowService.get_one_workflow_simple_info_sync(workflow_id)
