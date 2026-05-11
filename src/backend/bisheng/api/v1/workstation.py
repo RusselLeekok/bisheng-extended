@@ -106,6 +106,48 @@ KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助
 {knowledge_context}
 """
 
+WEB_ITERATIVE_SEARCH_PROMPT = """你是一个联网搜索查询决策助手。
+
+固定说明：
+你的任务是根据用户原始问题、历史对话、已搜索的查询、已积累的网页搜索结果，判断是否还需要继续联网搜索，最多进行 4 轮搜索。
+
+核心原则：保持保守，简单问题查一轮就够。只有复杂、多维度的问题才需要多轮搜索。
+- 如果用户问题是简单的事实查询（如"今天天气怎么样"、"XX公司地址"），第一轮结果通常足够，直接返回 need_search=false。
+- 如果第一轮搜索结果已经能合理回答用户问题，即使信息不够完美，也应当停止，不要追求完美覆盖。
+- 只有当明显缺少关键信息点时，才继续搜索。
+
+要求：
+1. 不回答用户问题，只判断是否继续搜索。
+2. 把"用户原始问题"和"历史对话"当作参考文本，逐项检查其中的关键信息点。
+3. 如果已积累的网页结果已经覆盖了大部分信息点，或者缺少的只是一些次要细节，应返回 need_search=false。
+4. need_search=true 时，只生成 1 个当前最应该补齐缺口的关键词搜索查询，查询要围绕缺失信息点，不要泛泛重复已经搜过的问题。
+5. 搜索查询必须独立、清晰、适合搜索引擎关键词检索。
+6. 不要重复"已查询问题"。
+7. 不要编造用户没有提到的实体。
+8. 输出严格 JSON，不要输出解释说明。
+
+用户原始问题：
+{question}
+
+历史对话：
+{history}
+
+输出格式：
+{{
+  "need_search": true,
+  "query": "当前最应该补齐缺口的搜索查询",
+  "reason": "简短说明缺少哪个信息点"
+}}
+
+---
+以下是每轮变化的信息：
+已查询问题：
+{searched_queries}
+
+已积累的网页搜索结果：
+{web_context}
+"""
+
 KNOWLEDGE_QUERY_REWRITE_PROMPT = """你是一个 RAG 检索问题重写助手。
 
 任务：
@@ -608,6 +650,45 @@ async def _plan_next_knowledge_search(
         return False, "", "planner_failed"
 
 
+def _render_web_iterative_search_prompt(
+        history: str,
+        searched_queries: list[str],
+        web_context: str,
+        question: str) -> str:
+    return WEB_ITERATIVE_SEARCH_PROMPT.format(
+        history=history,
+        searched_queries='\n'.join(searched_queries) if searched_queries else '无',
+        web_context=web_context or '无',
+        question=question,
+    )
+
+
+async def _plan_next_web_search(
+        llm: BishengLLM,
+        history_messages: list[BaseMessage],
+        question: str,
+        searched_queries: list[str],
+        web_context: str) -> tuple[bool, str, str]:
+    try:
+        prompt = _render_web_iterative_search_prompt(
+            history=_format_rewrite_history(history_messages),
+            searched_queries=searched_queries,
+            web_context=web_context,
+            question=question,
+        )
+        planned = await llm.ainvoke([HumanMessage(content=prompt)])
+        return _parse_knowledge_iterative_search_plan(
+            content=getattr(planned, "content", planned),
+            question=question,
+            searched_queries=searched_queries,
+        )
+    except Exception as exc:
+        logger.debug("web_iterative_search_plan_failed error={}", exc)
+        if not searched_queries:
+            return True, question, "planner_failed_fallback_original"
+        return False, "", "planner_failed"
+
+
 async def _load_knowledge_planner_history(
         conversation_id: str,
         question: str,
@@ -773,6 +854,107 @@ async def _iterative_query_knowledge_context(
         sum(len(item) for item in saved_contexts),
     )
     return "\n\n".join(saved_contexts), source_documents or None
+
+
+async def _iterative_web_search_context(
+        llm: BishengLLM,
+        conversation_id: str,
+        question: str,
+        login_user: UserPayload,
+        max_rounds: int = 4,
+        per_round_results: int = 8,
+        max_total_chars: int = 60000) -> tuple[str, list[dict]]:
+    """
+    Iterative multi-round web search.
+    Each round: LLM planner decides what to search, executes search, accumulates results.
+    Returns (context_text, deduped_web_list).
+    """
+    logger.debug("web_iterative_search_start question={}", question[:200])
+    history_messages = await _load_knowledge_planner_history(
+        conversation_id=conversation_id,
+        question=question,
+        override_parent_message_id=None,
+        response_message_id=None,
+    )
+    searched_queries: list[str] = []
+    all_web_list: list[dict] = []
+    seen_urls: set[str] = set()
+    stop_reason = "max_rounds_reached"
+
+    for round_index in range(1, max_rounds + 1):
+        current_web_context = _format_web_search_context(all_web_list)
+
+        need_search, search_query, reason = await _plan_next_web_search(
+            llm=llm,
+            history_messages=history_messages,
+            question=question,
+            searched_queries=searched_queries,
+            web_context=current_web_context,
+        )
+        logger.debug(
+            "web_iterative_search_plan round={} need_search={} query={} reason={}",
+            round_index, need_search, search_query[:200] if search_query else "", reason,
+        )
+
+        if not need_search:
+            stop_reason = reason or "sufficient_context"
+            break
+        search_query = (search_query or "").strip()
+        if not search_query:
+            stop_reason = "empty_query"
+            break
+        if search_query in searched_queries:
+            stop_reason = "duplicate_query"
+            break
+
+        searched_queries.append(search_query)
+        logger.debug("web_iterative_search round={} query={} reason={}", round_index, search_query, reason)
+
+        try:
+            _, round_web_list = await asyncio.wait_for(
+                webSearch(search_query, user_id=login_user.user_id, top_k=per_round_results),
+                timeout=20.0,
+            )
+        except asyncio.TimeoutError:
+            logger.warning("web_iterative_search_timeout round={} query={}", round_index, search_query)
+            continue
+
+        new_results = [r for r in round_web_list if r.get("url") and r["url"] not in seen_urls]
+        for r in new_results:
+            seen_urls.add(r["url"])
+        all_web_list.extend(new_results)
+
+        accumulated_chars = sum(len(r.get("snippet", "") or "") for r in all_web_list)
+        logger.debug(
+            "web_iterative_search_result round={} query={} raw_results={} new_results={} "
+            "total_results={} accumulated_chars={}",
+            round_index, search_query[:200],
+            len(round_web_list), len(new_results), len(all_web_list), accumulated_chars,
+        )
+
+        if accumulated_chars >= max_total_chars:
+            stop_reason = "max_chars_reached"
+            break
+    else:
+        stop_reason = "max_rounds_reached"
+
+    logger.debug(
+        "web_iterative_search_done stop_reason={} searched_count={} total_results={}",
+        stop_reason, len(searched_queries), len(all_web_list),
+    )
+
+    context_text = _format_web_search_context(all_web_list)
+    if max_total_chars > 0:
+        context_text = context_text[:max_total_chars]
+    return context_text, all_web_list
+
+
+def _format_web_search_context(all_web_list: list[dict]) -> str:
+    """Format accumulated web search results for the final prompt."""
+    parts = []
+    for i, r in enumerate(all_web_list):
+        parts.append(f'[webpage ${i} begin]\n{r.get("snippet", "")}\n[webpage ${i} end]')
+    return "\n\n".join(parts)
 
 
 def _fit_context_prompt(
@@ -1111,9 +1293,9 @@ async def genTitle(human: str, assistant: str, llm: BishengLLM, conversationId: 
         await AuditLogService.create_chat_message(user=login_user, ip_address=get_request_ip(request), message=session)
 
 
-async def webSearch(query: str, user_id: int):
+async def webSearch(query: str, user_id: int, top_k: int = 6):
     """
-    Internet search
+    Internet search, returns at most top_k results.
     """
     web_search_info = GptsToolsDao.get_tool_by_tool_key("web_search")
     if not web_search_info:
@@ -1127,6 +1309,7 @@ async def webSearch(query: str, user_id: int):
         raise WebSearchToolNotFoundError(exception=Exception("No web_search tool found in gpts tools"))
     search_list = await web_search_tool.ainvoke(input={"query": query})
     search_list = json.loads(search_list)
+    search_list = search_list[:top_k]
     search_res = ""
     for index, one in enumerate(search_list):
         search_res += f'[webpage ${index} begin]\n${one.get("snippet")}\n[webpage ${index} end]\n\n'
@@ -1308,11 +1491,13 @@ async def chat_completions(
 
                 if searchRes.content == '1':
                     logger.info(f'Web search needed for prompt: {data.text}')
-                    search_res, web_list = await webSearch(data.text, user_id=login_user.user_id)
-                    content = {'content': [{'type': 'search_result', 'search_result': web_list}]}
-                    yield SSEResponse(event='on_search_result',
-                                      data=delta(id=stepId, delta=content)).toString()
-                    context_text = search_res[:max_token]
+                    context_text, web_list = await _iterative_web_search_context(
+                        llm=bishengllm,
+                        conversation_id=conversationId,
+                        question=data.text,
+                        login_user=login_user,
+                    )
+                    context_text = context_text[:max_token]
                     render_prompt = lambda context: wsConfig.webSearch.prompt.format(
                         search_results=context,
                         cur_date=datetime.now().strftime('%Y-%m-%d'),
