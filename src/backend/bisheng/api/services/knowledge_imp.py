@@ -85,6 +85,17 @@ filetype_load_map = {
     "pptx": UnstructuredPowerPointLoader,
 }
 
+KNOWLEDGE_MIN_CHUNK_SIZE = 300
+KNOWLEDGE_MERGED_CHUNK_MAX_SIZE = 2000
+KNOWLEDGE_MAX_CHUNK_SIZE = 2000
+
+
+def _normalize_min_chunk_size(value: Any) -> int:
+    try:
+        return max(int(value), KNOWLEDGE_MIN_CHUNK_SIZE)
+    except (TypeError, ValueError):
+        return KNOWLEDGE_MIN_CHUNK_SIZE
+
 
 class KnowledgeUtils:
     # Used to distinguishchunkand automated production summary content  Format e.g. Filename\nDocument Summary\n--------\n chunkContents
@@ -356,19 +367,21 @@ def delete_vector_files(file_ids: List[int], knowledge: Knowledge) -> bool:
         return True
     logger.info(f"delete_files file_ids={file_ids} knowledge_id={knowledge.id}")
     logger.info("start init Milvus")
-    vector_client = KnowledgeRag.init_knowledge_milvus_vectorstore_sync(0, knowledge=knowledge,
-                                                                        metadata_schemas=KNOWLEDGE_RAG_METADATA_SCHEMA)
+    # Deleting by metadata does not need a real embedding model. Use FakeEmbedding so files can still
+    # be deleted after the knowledge embedding model is switched, offline, or removed.
+    embeddings = FakeEmbedding()
+    vector_client = decide_vectorstores(knowledge.collection_name, "Milvus", embeddings)
     logger.info("start init ES")
-    es_client = KnowledgeRag.init_knowledge_es_vectorstore_sync(knowledge=knowledge,
-                                                                metadata_schemas=KNOWLEDGE_RAG_METADATA_SCHEMA)
+    index_name = knowledge.index_name or knowledge.collection_name
+    es_client = decide_vectorstores(index_name, "ElasticKeywordsSearch", embeddings)
     # Automatically close purchase order aftercollectionIf it does not exist, it will not
     if vector_client.col:
         vector_client.col.delete(expr=f"document_id in {file_ids}", timeout=10)
     logger.info(f"delete_milvus file_ids={file_ids}")
 
-    if es_client.client.indices.exists(index=knowledge.index_name):
+    if es_client.client.indices.exists(index=index_name):
         res = es_client.client.delete_by_query(
-            index=knowledge.index_name,
+            index=index_name,
             query={"terms": {"metadata.document_id": file_ids}},
         )
         logger.info(f"act=delete_es file_ids={file_ids} res={res}")
@@ -627,7 +640,7 @@ def add_file_embedding(
     # Convert split_rule string to dict if needed
     excel_rule = ExcelRule()
     chunking_strategy = 2
-    semantic_min_chunk_size = 100
+    semantic_min_chunk_size = KNOWLEDGE_MIN_CHUNK_SIZE
     semantic_max_chunk_size = 1200
     semantic_chunk_overlap = 80
     semantic_max_chars_per_request = 100000
@@ -642,6 +655,7 @@ def add_file_embedding(
         semantic_max_chars_per_request = split_rule.get(
             "semantic_max_chars_per_request", semantic_max_chars_per_request
         )
+    semantic_min_chunk_size = _normalize_min_chunk_size(semantic_min_chunk_size)
     # # extract text from file
     try:
         texts, metadatas, parse_type, partitions, chunking_warning = read_chunk_text(
@@ -687,7 +701,7 @@ def add_file_embedding(
                 texts.append(val["text"])
                 metadatas.append(Metadata(**val["metadata"]))
     for index, one in enumerate(texts):
-        if len(one) > 10000:
+        if len(one) > KNOWLEDGE_MAX_CHUNK_SIZE:
             if file_ext in (".xlsx", ".xls", ".csv"):
                 raise KnowledgeExcelChunkMaxError()
             raise KnowledgeFileChunkMaxError()
@@ -1141,7 +1155,7 @@ def _split_oversized_documents(
         separator: Optional[List[str]],
         chunk_size: int,
         chunk_overlap: int,
-        max_chunk_size: int = 10000,
+        max_chunk_size: int = KNOWLEDGE_MAX_CHUNK_SIZE,
 ) -> List[Document]:
     if not documents:
         return documents
@@ -1186,6 +1200,89 @@ def _split_oversized_documents(
     return result
 
 
+def _merge_document_group(documents: List[Document]) -> Document:
+    content = "\n\n".join(doc.page_content or "" for doc in documents if doc.page_content)
+    metadata = dict(documents[0].metadata)
+
+    starts = [
+        doc.metadata.get("source_start")
+        for doc in documents
+        if isinstance(doc.metadata.get("source_start"), int)
+    ]
+    ends = [
+        doc.metadata.get("source_end")
+        for doc in documents
+        if isinstance(doc.metadata.get("source_end"), int)
+    ]
+    if starts:
+        metadata["source_start"] = min(starts)
+    if ends:
+        metadata["source_end"] = max(ends)
+
+    chunk_types = {
+        doc.metadata.get("chunk_type")
+        for doc in documents
+        if doc.metadata.get("chunk_type")
+    }
+    if len(chunk_types) == 1:
+        metadata["chunk_type"] = next(iter(chunk_types))
+    elif len(chunk_types) > 1:
+        metadata["chunk_type"] = "mixed"
+
+    return Document(page_content=content, metadata=metadata)
+
+
+def _merge_small_documents(
+        documents: List[Document],
+        min_chunk_size: int = KNOWLEDGE_MIN_CHUNK_SIZE,
+        max_chunk_size: int = KNOWLEDGE_MERGED_CHUNK_MAX_SIZE,
+) -> List[Document]:
+    if not documents:
+        return documents
+
+    result = []
+    buffer = []
+    buffer_len = 0
+
+    for doc in documents:
+        content_len = len(doc.page_content or "")
+        if content_len == 0:
+            continue
+
+        if content_len < min_chunk_size:
+            if buffer and buffer_len + content_len > max_chunk_size:
+                result.append(_merge_document_group(buffer))
+                buffer = []
+                buffer_len = 0
+            buffer.append(doc)
+            buffer_len += content_len
+            if buffer_len >= min_chunk_size:
+                result.append(_merge_document_group(buffer))
+                buffer = []
+                buffer_len = 0
+            continue
+
+        if buffer:
+            if buffer_len + content_len <= max_chunk_size:
+                result.append(_merge_document_group(buffer + [doc]))
+            else:
+                result.append(_merge_document_group(buffer))
+                result.append(doc)
+            buffer = []
+            buffer_len = 0
+        else:
+            result.append(doc)
+
+    if buffer:
+        if result and len(result[-1].page_content or "") + buffer_len <= max_chunk_size:
+            previous = result.pop()
+            result.append(_merge_document_group([previous] + buffer))
+        else:
+            result.append(_merge_document_group(buffer))
+
+    return result
+
+
 def _sort_documents_by_source_start(documents: List[Document]) -> List[Document]:
     return [
         doc for _, doc in sorted(
@@ -1206,8 +1303,15 @@ def _finalize_split_documents(
         chunk_size: int,
         chunk_overlap: int,
 ) -> List[Document]:
-    return _split_oversized_documents(
+    sized_documents = _split_oversized_documents(
         _sort_documents_by_source_start(documents),
+        separator,
+        chunk_size,
+        chunk_overlap,
+    )
+    merged_documents = _merge_small_documents(sized_documents)
+    return _split_oversized_documents(
+        merged_documents,
         separator,
         chunk_size,
         chunk_overlap,
@@ -1237,7 +1341,10 @@ def _split_documents_by_strategy(
             split_text_docs, split_table_docs = _split_mixed_markdown_table_document(doc)
             text_docs.extend(split_text_docs)
             table_docs.extend(split_table_docs)
-    table_chunks = _split_table_documents(table_docs, max_chunk_size=10000)
+    table_chunks = _split_table_documents(
+        table_docs,
+        max_chunk_size=KNOWLEDGE_MAX_CHUNK_SIZE,
+    )
 
     if not text_docs:
         return _finalize_split_documents(
@@ -1307,7 +1414,10 @@ async def _async_split_documents_by_strategy(
             split_text_docs, split_table_docs = _split_mixed_markdown_table_document(doc)
             text_docs.extend(split_text_docs)
             table_docs.extend(split_table_docs)
-    table_chunks = _split_table_documents(table_docs, max_chunk_size=10000)
+    table_chunks = _split_table_documents(
+        table_docs,
+        max_chunk_size=KNOWLEDGE_MAX_CHUNK_SIZE,
+    )
 
     if not text_docs:
         return _finalize_split_documents(
@@ -1370,7 +1480,7 @@ def read_chunk_text(
         excel_rule: ExcelRule = None,
         no_summary: bool = False,
         chunking_strategy: int = 3,
-        semantic_min_chunk_size: int = 100,
+        semantic_min_chunk_size: int = KNOWLEDGE_MIN_CHUNK_SIZE,
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
         semantic_max_chars_per_request: int = 100000,
@@ -1383,6 +1493,7 @@ def read_chunk_text(
     3: ocr bbox data: maybe None
     """
     # Gets the title of the document summaryllm
+    semantic_min_chunk_size = _normalize_min_chunk_size(semantic_min_chunk_size)
     llm = None
     if not no_summary:
         try:
@@ -1614,13 +1725,14 @@ async def async_read_chunk_text(
         excel_rule: ExcelRule = None,
         no_summary: bool = False,
         chunking_strategy: int = 3,
-        semantic_min_chunk_size: int = 100,
+        semantic_min_chunk_size: int = KNOWLEDGE_MIN_CHUNK_SIZE,
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
         semantic_max_chars_per_request: int = 100000,
         return_chunking_warning: bool = False,
 ) -> (List[str], List[Metadata], str, Any):  # type: ignore
     """Asynchronous version of read_chunk_text"""
+    semantic_min_chunk_size = _normalize_min_chunk_size(semantic_min_chunk_size)
     llm = None
     if not no_summary:
         try:

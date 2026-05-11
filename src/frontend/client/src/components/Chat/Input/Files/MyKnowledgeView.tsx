@@ -57,8 +57,6 @@ export default function MyKnowledgeView({ open, onOpenChange }) {
   };
 
   const handleDelete = async (id) => {
-    if (building) return backToast()
-
     try {
       const res = await dataService.deleteKnowledge(id);
       console.info(res);

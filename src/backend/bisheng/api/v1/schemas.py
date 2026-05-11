@@ -432,7 +432,7 @@ class FileProcessBase(BaseModel):
     chunking_strategy: Optional[int] = Field(
         default=2, description='Chunking strategy: 1=fixed, 2=embedding semantic'
     )
-    semantic_min_chunk_size: Optional[int] = Field(default=100, description='Semantic min chunk length')
+    semantic_min_chunk_size: Optional[int] = Field(default=300, description='Semantic min chunk length')
     semantic_max_chunk_size: Optional[int] = Field(default=1200, description='Semantic max chunk length')
     semantic_chunk_overlap: Optional[int] = Field(default=80, description='Semantic chunk overlap length')
     semantic_max_chars_per_request: Optional[int] = Field(
@@ -463,7 +463,9 @@ class FileProcessBase(BaseModel):
         if values.get('chunking_strategy') is None:
             values['chunking_strategy'] = 2
         if values.get('semantic_min_chunk_size') is None:
-            values['semantic_min_chunk_size'] = 100
+            values['semantic_min_chunk_size'] = 300
+        else:
+            values['semantic_min_chunk_size'] = max(int(values['semantic_min_chunk_size']), 300)
         if values.get('semantic_max_chunk_size') is None:
             values['semantic_max_chunk_size'] = 1200
         if values.get('semantic_chunk_overlap') is None:
