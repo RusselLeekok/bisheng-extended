@@ -107,7 +107,8 @@ class MessageSessionDao(MessageSessionBase):
                                           exclude_chats: List[str] = None,
                                           flow_type: int = None,
                                           source: str = None,
-                                          api_key_ids: List[str] = None):
+                                          api_key_ids: List[str] = None,
+                                          flow_name: str = None):
         if chat_ids:
             statement = statement.where(MessageSession.chat_id.in_(chat_ids))
         if flow_ids:
@@ -139,6 +140,8 @@ class MessageSessionDao(MessageSessionBase):
             statement = statement.where(MessageSession.source == source)
         if api_key_ids:
             statement = statement.where(MessageSession.api_key_id.in_(api_key_ids))
+        if flow_name:
+            statement = statement.where(MessageSession.flow_name.like(f'%{flow_name}%'))
         return statement
 
     @classmethod
@@ -156,7 +159,8 @@ class MessageSessionDao(MessageSessionBase):
                        limit: int = 0,
                        flow_type: List[int] = None,
                        source: str = None,
-                       api_key_ids: List[str] = None) -> List[MessageSession]:
+                       api_key_ids: List[str] = None,
+                       flow_name: str = None) -> List[MessageSession]:
         statement = select(MessageSession)
         statement = cls.generate_filter_session_statement(statement,
                                                           chat_ids,
@@ -170,7 +174,8 @@ class MessageSessionDao(MessageSessionBase):
                                                           exclude_chats,
                                                           flow_type=flow_type,
                                                           source=source,
-                                                          api_key_ids=api_key_ids)
+                                                          api_key_ids=api_key_ids,
+                                                          flow_name=flow_name)
         if page and limit:
             statement = statement.offset((page - 1) * limit).limit(limit)
         statement = statement.order_by(MessageSession.create_time.desc())
@@ -192,7 +197,8 @@ class MessageSessionDao(MessageSessionBase):
                               limit: int = 0,
                               flow_type: List[int] = None,
                               source: str = None,
-                              api_key_ids: List[str] = None) -> List[MessageSession]:
+                              api_key_ids: List[str] = None,
+                              flow_name: str = None) -> List[MessageSession]:
 
         statement = select(MessageSession)
         statement = cls.generate_filter_session_statement(statement,
@@ -207,7 +213,8 @@ class MessageSessionDao(MessageSessionBase):
                                                           exclude_chats,
                                                           flow_type=flow_type,
                                                           source=source,
-                                                          api_key_ids=api_key_ids)
+                                                          api_key_ids=api_key_ids,
+                                                          flow_name=flow_name)
         if page and limit:
             statement = statement.offset((page - 1) * limit).limit(limit)
         statement = statement.order_by(MessageSession.create_time.desc())
@@ -245,14 +252,16 @@ class MessageSessionDao(MessageSessionBase):
                                    exclude_chats: List[str] = None,
                                    flow_type: List[int] = None,
                                    source: str = None,
-                                   api_key_ids: List[str] = None) -> int:
+                                   api_key_ids: List[str] = None,
+                                   flow_name: str = None) -> int:
         statement = select(func.count(MessageSession.chat_id))
         statement = cls.generate_filter_session_statement(statement, chat_ids, sensitive_status,
                                                           flow_ids, user_ids, feedback, start_date,
                                                           end_date, include_delete, exclude_chats,
                                                           flow_type=flow_type,
                                                           source=source,
-                                                          api_key_ids=api_key_ids)
+                                                          api_key_ids=api_key_ids,
+                                                          flow_name=flow_name)
         async with get_async_db_session() as session:
             result = await session.exec(statement)
             return result.first()

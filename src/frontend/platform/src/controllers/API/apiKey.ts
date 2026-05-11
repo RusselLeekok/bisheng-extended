@@ -63,22 +63,34 @@ export function getApiKeysApi({ name = "", page, pageSize }) {
 
 export function getApiInvokeRecordsApi({
   api_key_id,
+  api_key_name,
   resource_type,
   flow_id,
+  flow_name,
+  start_time,
+  end_time,
   page,
   pageSize,
 }: {
   api_key_id?: string;
+  api_key_name?: string;
   resource_type?: "assistant" | "workflow";
   flow_id?: string;
+  flow_name?: string;
+  start_time?: string;
+  end_time?: string;
   page: number;
   pageSize: number;
 }) {
   return axios.get("/api/v1/api_key/invoke/list", {
     params: {
       api_key_id,
+      api_key_name,
       resource_type,
       flow_id,
+      flow_name,
+      start_time,
+      end_time,
       page_num: page,
       page_size: pageSize,
     },

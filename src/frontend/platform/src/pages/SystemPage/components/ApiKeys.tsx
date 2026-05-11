@@ -272,7 +272,7 @@ export default function ApiKeys() {
             />
           </div>
           <Button
-            className="flex justify-around"
+            className="flex justify-around mr-3"
             onClick={() => {
               setCurrent(null);
               setOpenCreate(true);

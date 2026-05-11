@@ -1,4 +1,6 @@
 import AutoPagination from "@/components/bs-ui/pagination/autoPagination";
+import { DatePicker } from "@/components/bs-ui/calendar/datePicker";
+import { Input } from "@/components/bs-ui/input";
 import {
   Table,
   TableBody,
@@ -21,6 +23,7 @@ import {
   getApiInvokeRecordsApi,
 } from "@/controllers/API/apiKey";
 import { useTable } from "@/util/hook";
+import { formatDate } from "@/util/utils";
 import { useEffect, useMemo, useState } from "react";
 
 function formatTime(value?: string) {
@@ -54,6 +57,24 @@ function stringifyMessage(message: any) {
 
 function getRecordSummary(record: ApiInvokeRecord) {
   return stringifyMessage(record.latest_message?.message).slice(0, 80) || "-";
+}
+
+type FilterState = {
+  flow_name: string;
+  api_key_name: string;
+  start_time?: Date;
+  end_time?: Date;
+};
+
+const initFilters: FilterState = {
+  flow_name: "",
+  api_key_name: "",
+};
+
+function formatFilterTime(value?: Date, endOfDay = false) {
+  if (!value) return undefined;
+  const time = formatDate(value, "yyyy-MM-dd HH:mm:ss");
+  return endOfDay ? time.replace("00:00:00", "23:59:59") : time;
 }
 
 function getCategoryLabel(category?: string) {
@@ -145,27 +166,89 @@ function ApiInvokeDetail({ record }: { record: ApiInvokeRecord }) {
 }
 
 export default function ApiInvokeRecords() {
-  const { page, pageSize, data, total, setPage } = useTable(
+  const { page, pageSize, data, total, setPage, filterData } = useTable(
     { pageSize: 20 },
     (param) =>
       getApiInvokeRecordsApi({
         page: param.page,
         pageSize: param.pageSize,
+        flow_name: param.flow_name,
+        api_key_name: param.api_key_name,
+        start_time: param.start_time,
+        end_time: param.end_time,
       })
   );
+  const [filters, setFilters] = useState<FilterState>({ ...initFilters });
   const [current, setCurrent] = useState<ApiInvokeRecord | null>(null);
 
   const tableData = useMemo(() => (data || []) as ApiInvokeRecord[], [data]);
   const tableTotal = total || tableData.length;
 
+  const handleFilter = () => {
+    filterData({
+      flow_name: filters.flow_name.trim(),
+      api_key_name: filters.api_key_name.trim(),
+      start_time: formatFilterTime(filters.start_time),
+      end_time: formatFilterTime(filters.end_time, true),
+    });
+  };
+
+  const handleReset = () => {
+    setFilters({ ...initFilters });
+    filterData({
+      flow_name: "",
+      api_key_name: "",
+      start_time: undefined,
+      end_time: undefined,
+    });
+  };
+
   return (
     <div className="relative">
-      <div className="h-[calc(100vh-168px)] overflow-y-auto pb-10">
+      <div className="h-[calc(100vh-168px)] overflow-y-auto px-2 py-4 pb-10">
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          {/* 这两个固定在同一排 */}
+          <div className="flex gap-3">
+            <Input
+              className="w-[200px]"
+              placeholder="应用"
+              value={filters.flow_name}
+              onChange={(e) => setFilters({ ...filters, flow_name: e.target.value })}
+            />
+            <Input
+              className="w-[200px]"
+              placeholder="API Key 名称"
+              value={filters.api_key_name}
+              onChange={(e) => setFilters({ ...filters, api_key_name: e.target.value })}
+            />
+          </div>
+          
+          <div className="w-[180px]">
+            <DatePicker
+              value={filters.start_time}
+              placeholder="开始时间"
+              onChange={(value) => setFilters({ ...filters, start_time: value })}
+            />
+          </div>
+          <div className="w-[180px]">
+            <DatePicker
+              value={filters.end_time}
+              placeholder="结束时间"
+              onChange={(value) => setFilters({ ...filters, end_time: value })}
+            />
+          </div>
+          <Button className="px-6" onClick={handleFilter}>
+            过滤
+          </Button>
+          <Button variant="outline" className="px-6" onClick={handleReset}>
+            重置
+          </Button>
+        </div>
         <Table className="mb-[50px]">
           <TableHeader>
             <TableRow>
               <TableHead className="w-[220px]">应用</TableHead>
-              <TableHead className="w-[180px]">名称</TableHead>
+              <TableHead className="w-[180px]">API 名称</TableHead>
               <TableHead>最新消息</TableHead>
               <TableHead className="w-[180px]">调用时间</TableHead>
               <TableHead className="w-[100px] text-right">操作</TableHead>

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from loguru import logger
 
@@ -215,8 +217,12 @@ def list_api_keys(
 @router.get('/invoke/list')
 async def list_api_invoke_records(
         api_key_id: str = Query(default=None),
+        api_key_name: str = Query(default=None),
         resource_type: str = Query(default=None),
         flow_id: str = Query(default=None),
+        flow_name: str = Query(default=None),
+        start_time: datetime = Query(default=None),
+        end_time: datetime = Query(default=None),
         page_size: int = Query(default=20),
         page_num: int = Query(default=1),
         login_user: UserPayload = Depends(get_api_key_manager),
@@ -230,16 +236,42 @@ async def list_api_invoke_records(
         else:
             raise HTTPException(status_code=400, detail=f'Unsupported resource type: {resource_type}')
 
+    filtered_api_key_ids = [api_key_id] if api_key_id else None
+    if api_key_name:
+        matched_api_keys, _ = ApiKeyDao.list(keyword=api_key_name, page=0, limit=0)
+        matched_api_key_ids = {one.id for one in matched_api_keys}
+
+        if filtered_api_key_ids:
+            filtered_api_key_ids = [one for one in filtered_api_key_ids if one in matched_api_key_ids]
+        else:
+            filtered_api_key_ids = list(matched_api_key_ids)
+
+        if not filtered_api_key_ids:
+            return resp_200({
+                'data': [],
+                'total': 0,
+            })
+
     sessions = MessageSessionDao.filter_session(
         flow_ids=[flow_id] if flow_id else None,
-        api_key_ids=[api_key_id] if api_key_id else None,
+        api_key_ids=filtered_api_key_ids,
         flow_type=flow_type,
+        flow_name=flow_name,
+        start_date=start_time,
+        end_date=end_time,
         source='api',
         include_delete=False,
         page=page_num,
         limit=page_size,
     )
-    total = await count_api_invoke_records(api_key_id, flow_type, flow_id)
+    total = await count_api_invoke_records(
+        api_key_ids=filtered_api_key_ids,
+        flow_type=flow_type,
+        flow_id=flow_id,
+        flow_name=flow_name,
+        start_time=start_time,
+        end_time=end_time,
+    )
 
     chat_ids = [one.chat_id for one in sessions]
     latest_messages = {}
@@ -276,12 +308,16 @@ async def list_api_invoke_records(
     })
 
 
-async def count_api_invoke_records(api_key_id: str = None, flow_type: list[int] = None,
-                                   flow_id: str = None) -> int:
+async def count_api_invoke_records(api_key_ids: list[str] = None, flow_type: list[int] = None,
+                                   flow_id: str = None, flow_name: str = None,
+                                   start_time: datetime = None, end_time: datetime = None) -> int:
     return await MessageSessionDao.filter_session_count(
         flow_ids=[flow_id] if flow_id else None,
-        api_key_ids=[api_key_id] if api_key_id else None,
+        api_key_ids=api_key_ids,
         flow_type=flow_type,
+        flow_name=flow_name,
+        start_date=start_time,
+        end_date=end_time,
         source='api',
         include_delete=False,
     )
