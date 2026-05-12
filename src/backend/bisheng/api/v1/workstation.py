@@ -447,7 +447,7 @@ def _chat_message_to_history_message(message: ChatMessage) -> BaseMessage | None
             content = message.message
         return HumanMessage(content=content or '')
     if message.category == 'answer':
-        return AIMessage(content=content)
+        return AIMessage(content=WorkStationService.strip_answer_metadata_context(content))
     return None
 
 
@@ -515,6 +515,15 @@ def _normalize_rewritten_query(content: Any) -> str:
         if text.startswith(prefix):
             text = text[len(prefix):].strip()
     return text.splitlines()[0].strip(' "\'')
+
+
+def _is_web_search_needed(content: Any) -> bool:
+    text = _message_text(AIMessage(content=content)) if not isinstance(content, str) else content
+    text = (text or '').strip()
+    if '</think>' in text:
+        text = text.split('</think>')[-1].strip()
+    text = text.lstrip(' \t\r\n"\'`：:，,。.')
+    return bool(text) and text[0] == '1'
 
 
 async def _rewrite_knowledge_query(
@@ -861,6 +870,8 @@ async def _iterative_web_search_context(
         conversation_id: str,
         question: str,
         login_user: UserPayload,
+        override_parent_message_id: str | None = None,
+        response_message_id: str | None = None,
         max_rounds: int = 4,
         per_round_results: int = 8,
         max_total_chars: int = 60000) -> tuple[str, list[dict]]:
@@ -873,8 +884,8 @@ async def _iterative_web_search_context(
     history_messages = await _load_knowledge_planner_history(
         conversation_id=conversation_id,
         question=question,
-        override_parent_message_id=None,
-        response_message_id=None,
+        override_parent_message_id=override_parent_message_id,
+        response_message_id=response_message_id,
     )
     searched_queries: list[str] = []
     all_web_list: list[dict] = []
@@ -1489,13 +1500,15 @@ async def chat_completions(
                 search_decision_prompt = promptSearch % data.text
                 searchRes = await bishengllm.ainvoke(search_decision_prompt)
 
-                if searchRes.content == '1':
+                if _is_web_search_needed(getattr(searchRes, 'content', searchRes)):
                     logger.info(f'Web search needed for prompt: {data.text}')
                     context_text, web_list = await _iterative_web_search_context(
                         llm=bishengllm,
                         conversation_id=conversationId,
                         question=data.text,
                         login_user=login_user,
+                        override_parent_message_id=data.overrideParentMessageId,
+                        response_message_id=data.responseMessageId,
                     )
                     context_text = context_text[:max_token]
                     render_prompt = lambda context: wsConfig.webSearch.prompt.format(

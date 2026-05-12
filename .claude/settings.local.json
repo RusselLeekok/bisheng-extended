@@ -2,7 +2,9 @@
   "permissions": {
     "allow": [
       "Bash(ls \"e:\\\\bi-sheng-master\\\\\")",
-      "Read(//e//**)"
+      "Read(//e//**)",
+      "PowerShell(docker system df)",
+      "PowerShell(docker history bisheng-backend:local --format \"table {{.Size}}\\\\t{{.CreatedBy}}\")"
     ]
   }
 }

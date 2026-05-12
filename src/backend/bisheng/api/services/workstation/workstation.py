@@ -466,7 +466,7 @@ class WorkStationService(BaseService):
                     content = one.message
                 chat_history.append(HumanMessage(content=content))
             elif one.category == MessageCategory.ANSWER.value:
-                chat_history.append(AIMessage(content=content))
+                chat_history.append(AIMessage(content=cls.strip_answer_metadata_context(content)))
         logger.info(
             'loaded {} chat history for chat_id {}',
             len(chat_history),
@@ -475,14 +475,19 @@ class WorkStationService(BaseService):
         return chat_history
 
     @staticmethod
-    def strip_web_search_context(content: str | None) -> str:
-        if not content or not content.startswith(':::web\n'):
-            return content or ''
+    def strip_answer_metadata_context(content: str | None) -> str:
+        content = content or ''
+        metadata_markers = (':::web\n', ':::thinking\n')
+        while content.startswith(metadata_markers):
+            end_index = content.find('\n:::', min(len(marker) for marker in metadata_markers))
+            if end_index < 0:
+                return content
+            content = content[end_index + len('\n:::'):]
+        return content
 
-        end_index = content.find('\n:::', len(':::web\n'))
-        if end_index < 0:
-            return content
-        return content[end_index + len('\n:::'):]
+    @staticmethod
+    def strip_web_search_context(content: str | None) -> str:
+        return WorkStationService.strip_answer_metadata_context(content)
 
     @staticmethod
     def contains_web_search_context(content: str | None) -> bool:
