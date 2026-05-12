@@ -806,6 +806,7 @@ async def _iterative_query_knowledge_context(
             question=question,
             searched_queries=searched_queries,
             knowledge_context=current_context,
+            max_rounds=max_rounds,
         )
         logger.debug(
             "knowledge_iterative_search_plan round={} need_search={} query={} reason={}",

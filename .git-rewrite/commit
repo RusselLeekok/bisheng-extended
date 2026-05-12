@@ -1,0 +1,6 @@
+tree 3fecffaa3f4b521a9b573d008b5ad8c128c39b1b
+parent ea0149b75d7382b22887e614d84d6765db018909
+author GuoQing Zhang <zhangguoqing@dataelem.com> 1715171367 +0800
+committer GuoQing Zhang <zhangguoqing@dataelem.com> 1715171367 +0800
+
+feat: 助手的知识库检索实现修改
