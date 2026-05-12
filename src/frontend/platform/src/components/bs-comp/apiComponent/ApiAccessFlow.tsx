@@ -59,7 +59,7 @@ payload = json.dumps({
 
 headers = {
    'Content-Type': 'application/json',
-   'X-API-Key': '你的_API_Key'
+   'X-API-Key': '你的_API_Key' #填入你获取的API Key
 }
 
 response = requests.request("POST", url, headers=headers, data=payload)
