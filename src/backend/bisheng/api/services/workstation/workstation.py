@@ -35,27 +35,6 @@ from bisheng.user.domain.models.user import UserDao
 class WorkStationService(BaseService):
     CHAT_HISTORY_SIZE = 20
 
-    KNOWLEDGE_SUB_QUERY_ANSWER_PROMPT = """你是一个知识库信息提炼助手。
-
-请只基于下面的知识库片段，提炼对“用户原始问题”有帮助的信息。
-
-要求：
-1. 不要直接回答用户原始问题。
-2. 不要使用知识库片段之外的信息。
-3. 如果片段中没有对用户原始问题有用的信息，请直接说明“未找到足够相关内容”。
-4. 输出信息要简洁，保留关键规则、数值、条件和出处线索。
-5. 可以围绕检索子问题组织信息，但最终只保留对用户原始问题有用的内容。
-
-知识库片段：
-{context}
-
-用户原始问题：
-{original_question}
-
-检索子问题：
-{query}
-"""
-
     @staticmethod
     async def _resolve_rerank_model(model_ref: str):
         model_ref = str(model_ref).strip()
@@ -193,11 +172,10 @@ class WorkStationService(BaseService):
         return res, total
 
     @classmethod
-    async def queryChunksFromDB(cls, question: str | list[str], use_knowledge_param: UseKnowledgeBaseParam,
+    async def queryChunksFromDB(cls, question: str, use_knowledge_param: UseKnowledgeBaseParam,
                                 max_token: int,
                                 login_user: UserPayload,
-                                original_question: str | None = None,
-                                llm: Any = None) -> tuple[list[Any], None] | tuple[list[Any], Any]:
+                                original_question: str | None = None) -> tuple[list[Any], None] | tuple[list[Any], Any]:
         """
         Query relevant knowledge blocks from the database
         
@@ -213,21 +191,7 @@ class WorkStationService(BaseService):
         """
         knowledge_vector_list = {}
         try:
-            if isinstance(question, list):
-                queries = []
-                seen_queries = set()
-                for one in question:
-                    if not isinstance(one, str):
-                        continue
-                    one = one.strip()
-                    if not one or one in seen_queries:
-                        continue
-                    seen_queries.add(one)
-                    queries.append(one)
-                queries = queries[:5]
-            else:
-                queries = [question] if question else []
-            original_question = original_question or (queries[0] if queries else "")
+            query = question.strip() if isinstance(question, str) else ""
 
             knowledge_ids = []
 
@@ -313,23 +277,10 @@ class WorkStationService(BaseService):
                 **tool_kwargs,
             )
 
-            finally_docs, retrieval_debug = await knowledge_retriever_tool.aretrieve_queries_with_debug(
-                queries=queries,
-                original_query=original_question,
-            )
-            sub_query_answers = []
-            if len(queries) >= 2 and llm:
-                sub_query_answers = await cls._generate_sub_query_answers(
-                    llm=llm,
-                    per_query_docs=retrieval_debug.get("per_query_docs", []),
-                    max_content=tool_kwargs["max_content"],
-                    original_question=original_question,
-                )
+            finally_docs = await knowledge_retriever_tool.ainvoke({"query": query})
 
             # Format the retrieval results to the specified template format
             formatted_results = []
-            if sub_query_answers:
-                formatted_results.append(cls._format_sub_query_answers(sub_query_answers))
             if finally_docs:
                 for doc in finally_docs:
                     # Get the filename, preferably from metadata Get in
@@ -370,85 +321,6 @@ class WorkStationService(BaseService):
                         vectorstore_key,
                         vectorstore.__class__.__name__,
                     )
-
-    @classmethod
-    async def _generate_sub_query_answers(cls, llm: Any, per_query_docs: list[dict], max_content: int,
-                                          original_question: str) -> list[dict]:
-        if not per_query_docs:
-            return []
-        queries_count = len(per_query_docs)
-        per_query_budget = min(2000, max(1, max_content // max(queries_count, 1)))
-        sub_answers = []
-        for item in per_query_docs:
-            query = item.get("query") or ""
-            docs = item.get("docs") or []
-            context, used_docs = cls._format_docs_for_sub_answer(docs, per_query_budget)
-            if not context:
-                answer = "未找到足够相关内容"
-                sub_answers.append({"query": query, "answer": answer})
-                continue
-            try:
-                prompt = cls.KNOWLEDGE_SUB_QUERY_ANSWER_PROMPT.format(
-                    context=context,
-                    original_question=original_question,
-                    query=query,
-                )
-                response = await llm.ainvoke([HumanMessage(content=prompt)])
-                answer = cls._stringify_llm_content(getattr(response, "content", response)).strip()
-                if not answer:
-                    answer = "未找到足够相关内容"
-            except Exception:
-                answer = "未找到足够相关内容"
-            sub_answers.append({"query": query, "answer": answer})
-        return sub_answers
-
-    @staticmethod
-    def _format_docs_for_sub_answer(docs: list[Any], max_chars: int) -> tuple[str, int]:
-        if max_chars <= 0:
-            return "", 0
-        parts = []
-        used_docs = 0
-        current_chars = 0
-        for doc in docs:
-            file_name = doc.metadata.get("source") or doc.metadata.get("document_name") or ""
-            content = (doc.page_content or "").strip()
-            if not content:
-                continue
-            formatted = f"[file name]:{file_name}\n[file content begin]\n{content}\n[file content end]\n"
-            remaining = max_chars - current_chars
-            if remaining <= 0:
-                break
-            if len(formatted) > remaining:
-                parts.append(formatted[:remaining])
-                used_docs += 1
-                break
-            parts.append(formatted)
-            current_chars += len(formatted)
-            used_docs += 1
-        return "\n".join(parts), used_docs
-
-    @staticmethod
-    def _format_sub_query_answers(sub_query_answers: list[dict]) -> str:
-        parts = ["[sub query answers begin]"]
-        for item in sub_query_answers:
-            parts.append(f"子问题：{item.get('query') or ''}")
-            parts.append(f"临时回答：{item.get('answer') or '未找到足够相关内容'}")
-        parts.append("[sub query answers end]\n")
-        return "\n".join(parts)
-
-    @staticmethod
-    def _stringify_llm_content(content: Any) -> str:
-        if isinstance(content, str):
-            return content
-        if isinstance(content, list):
-            parts = []
-            for item in content:
-                if isinstance(item, dict):
-                    parts.append(str(item.get("text") or item.get("content") or ""))
-                else:
-                    parts.append(str(item))
-            return "".join(parts)
-        return str(content or "")
 
     @classmethod
     async def get_chat_history(cls, chat_id: str, size: int = CHAT_HISTORY_SIZE):

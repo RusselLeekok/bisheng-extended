@@ -14,6 +14,13 @@ knowledges: # 知识库相关配置
     keyword_search:
       # 每个知识库通过关键词召回的最大 chunk 数
       result_count: 50
+    iterative_search:
+      # 是否启用迭代检索。开启后会由模型逐轮判断是否需要继续补充检索
+      enabled: true
+      # 单次回答最多进行多少轮知识库检索
+      max_rounds: 6
+      # 每轮检索最多保存多少字符进入本轮知识库上下文
+      round_context_max_chars: 6000
     # 多个知识库合并后，每一路检索最多保留的 chunk 数
     merged_result_count: 50
     # 语义检索结果在混合排序中的权重，范围建议 0~1

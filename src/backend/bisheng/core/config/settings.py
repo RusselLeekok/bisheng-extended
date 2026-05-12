@@ -225,6 +225,13 @@ class KnowledgeKeywordSearchConf(BaseModel):
     result_count: int = Field(default=50, ge=0, description='Maximum keyword search chunks per knowledge base')
 
 
+class KnowledgeIterativeSearchConf(BaseModel):
+    """ Knowledge iterative search configuration """
+    enabled: bool = Field(default=True, description='Whether to enable iterative knowledge search')
+    max_rounds: int = Field(default=6, ge=1, description='Maximum iterative search rounds')
+    round_context_max_chars: int = Field(default=6000, ge=1, description='Maximum context characters saved per round')
+
+
 class KnowledgeRetrievalConf(BaseModel):
     """ Knowledge retrieval configuration """
     max_content: int = Field(default=60000, ge=0, description='Maximum combined characters for knowledge retrieval')
@@ -232,6 +239,7 @@ class KnowledgeRetrievalConf(BaseModel):
     rerank_model: Optional[str] = Field(default='', description='Rerank model id, display name, or model name')
     vector_search: KnowledgeVectorSearchConf = Field(default_factory=KnowledgeVectorSearchConf)
     keyword_search: KnowledgeKeywordSearchConf = Field(default_factory=KnowledgeKeywordSearchConf)
+    iterative_search: KnowledgeIterativeSearchConf = Field(default_factory=KnowledgeIterativeSearchConf)
     merged_result_count: int = Field(default=50, ge=0, description='Maximum merged chunks per retriever')
     vector_weight: float = Field(default=0.5, ge=0.0, le=1.0, description='Vector search weight in hybrid ranking')
     keyword_weight: float = Field(default=0.5, ge=0.0, le=1.0, description='Keyword search weight in hybrid ranking')

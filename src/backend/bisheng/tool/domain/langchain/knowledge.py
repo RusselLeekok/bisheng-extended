@@ -93,109 +93,6 @@ class KnowledgeRetrieverTool(BaseTool):
         finally_docs, _ = self._post_process_documents(finally_docs)
         return finally_docs
 
-    async def aretrieve_queries_with_debug(self, queries: List[str], original_query: str) -> tuple[List[Document], dict]:
-        normalized_queries = self._normalize_queries(queries, original_query)
-        debug_info = {
-            "original_query": original_query[:200],
-            "queries": normalized_queries,
-            "queries_count": len(normalized_queries),
-            "rerank_enabled": bool(self.rerank),
-            "merge_pre_dedup_docs": 0,
-            "per_query": [],
-            "merge_post_dedup_docs": 0,
-            "merge_duplicate_docs": 0,
-            "per_query": [],
-            "per_query_docs": [],
-        }
-
-        all_docs: List[Document] = []
-        for query in normalized_queries:
-            milvus_docs, es_docs = [], []
-            if self.vector_retriever:
-                milvus_docs = await self.vector_retriever.ainvoke(query)
-            if self.elastic_retriever:
-                es_docs = await self.elastic_retriever.ainvoke(query)
-
-            rrf_docs, rrf_debug = self._rrf_rerank(milvus_docs, es_docs, query)
-            rrf_truncated = self.rrf_top_k > 0 and rrf_debug["rrf_docs"] == self.rrf_top_k \
-                and (len(milvus_docs) + len(es_docs)) > self.rrf_top_k
-            tagged_rrf_docs = [self._tag_retrieval_query(doc, query) for doc in rrf_docs]
-            query_docs, query_dedup_debug = self._deduplicate_query_documents(tagged_rrf_docs)
-            if self.rerank:
-                try:
-                    query_docs = await self.rerank.acompress_documents(query_docs, query)
-                    query_dedup_debug["post_rerank_docs"] = len(query_docs)
-                except Exception:
-                    logger.exception(
-                        "knowledge_retrieval_rerank_failed query={} docs_count={} skip_rerank=True",
-                        query[:200],
-                        len(query_docs),
-                    )
-            logger.info(
-                "knowledge_multi_query_retrieval query={} milvus_docs={} es_docs={} rrf_docs={} rrf_top_k={} "
-                "rrf_truncated={} query_dedup_docs={} post_rerank_docs={} query_duplicate_docs={} query_overlap_dedup_removed_chars={}",
-                query[:200],
-                len(milvus_docs),
-                len(es_docs),
-                len(rrf_docs),
-                self.rrf_top_k,
-                rrf_truncated,
-                query_dedup_debug["query_dedup_docs"],
-                query_dedup_debug.get("post_rerank_docs", 0),
-                query_dedup_debug["query_duplicate_docs"],
-                query_dedup_debug["query_overlap_dedup_removed_chars"],
-            )
-            per_query_debug = {
-                "query": query,
-                "milvus_docs": rrf_debug["milvus_docs"],
-                "es_docs": rrf_debug["es_docs"],
-                "rrf_docs": rrf_debug["rrf_docs"],
-                "rrf_docs_before_query_dedup": len(rrf_docs),
-                "rrf_top_k": self.rrf_top_k,
-                "rrf_truncated": rrf_truncated,
-                "post_rerank_docs": query_dedup_debug.get("post_rerank_docs", 0),
-            }
-            per_query_debug.update(query_dedup_debug)
-            debug_info["per_query"].append(per_query_debug)
-            debug_info["per_query_docs"].append({
-                "query": query,
-                "docs": query_docs,
-            })
-            all_docs.extend(query_docs)
-
-        debug_info["merge_pre_dedup_docs"] = len(all_docs)
-        finally_docs, merge_debug = self._deduplicate_retrieval_documents(all_docs)
-        debug_info.update(merge_debug)
-        logger.info(
-            "knowledge_multi_query_merge pre_dedup_docs={} post_dedup_docs={} duplicate_docs={}",
-            debug_info["merge_pre_dedup_docs"],
-            debug_info["merge_post_dedup_docs"],
-            debug_info["merge_duplicate_docs"],
-        )
-        self._log_debug_documents("knowledge_multi_query_merged_doc", finally_docs)
-
-        debug_info["pre_dedup_docs"] = len(finally_docs)
-        pre_truncate_chars = sum(len(doc.page_content) for doc in finally_docs)
-        finally_docs, dedup_groups = self._post_process_documents(finally_docs)
-        post_truncate_chars = sum(len(doc.page_content) for doc in finally_docs)
-        debug_info["post_dedup_docs"] = len(finally_docs)
-        debug_info["dedup_groups"] = dedup_groups
-        debug_info["dedup_removed_chars"] = sum(group["dedup_removed_chars"] for group in dedup_groups)
-        debug_info["final_docs"] = len(finally_docs)
-        debug_info["max_content"] = self.max_content
-        debug_info["content_truncate_enabled"] = self.enable_content_truncate
-        debug_info["content_truncated"] = self.enable_content_truncate and post_truncate_chars < pre_truncate_chars
-        logger.info(
-            "knowledge_final_context pre_dedup_docs={} post_dedup_docs={} final_docs={} max_content={} content_truncated={}",
-            debug_info["pre_dedup_docs"],
-            debug_info["post_dedup_docs"],
-            debug_info["final_docs"],
-            self.max_content,
-            debug_info["content_truncated"],
-        )
-        self._log_debug_documents("knowledge_final_doc", finally_docs)
-        return finally_docs, debug_info
-
     def _rrf_rerank(self, milvus_docs: List[Document], es_docs: List[Document], query: str) -> tuple[List[Document], dict]:
         if not milvus_docs and not es_docs:
             return [], {
@@ -214,32 +111,6 @@ class KnowledgeRetrieverTool(BaseTool):
             "es_docs": len(es_docs),
             "rrf_docs": len(finally_docs),
         }
-
-    @staticmethod
-    def _normalize_queries(queries: List[str], original_query: str) -> List[str]:
-        ret = []
-        seen = set()
-        for query in queries or []:
-            if not isinstance(query, str):
-                continue
-            query = query.strip()
-            if not query or query in seen:
-                continue
-            seen.add(query)
-            ret.append(query)
-        return ret[:6] or [original_query]
-
-    @staticmethod
-    def _tag_retrieval_query(doc: Document, query: str) -> Document:
-        metadata = doc.metadata.copy()
-        retrieval_queries = metadata.get("retrieval_queries")
-        if not isinstance(retrieval_queries, list):
-            retrieval_queries = []
-        if query not in retrieval_queries:
-            retrieval_queries.append(query)
-        metadata["retrieval_query"] = query
-        metadata["retrieval_queries"] = retrieval_queries
-        return Document(page_content=doc.page_content, metadata=metadata)
 
     @staticmethod
     def _document_dedup_key(doc: Document) -> tuple[Any, ...]:
@@ -262,49 +133,38 @@ class KnowledgeRetrieverTool(BaseTool):
                 deduped.append(doc)
                 continue
             duplicate_docs += 1
-            existing = deduped[key_to_index[key]]
-            existing_queries = existing.metadata.get("retrieval_queries")
-            if not isinstance(existing_queries, list):
-                existing_queries = []
-            for query in doc.metadata.get("retrieval_queries", []):
-                if query not in existing_queries:
-                    existing_queries.append(query)
-            metadata = existing.metadata.copy()
-            metadata["retrieval_queries"] = existing_queries
-            deduped[key_to_index[key]] = Document(page_content=existing.page_content, metadata=metadata)
         return deduped, {
             "merge_post_dedup_docs": len(deduped),
             "merge_duplicate_docs": duplicate_docs,
         }
 
-    def _deduplicate_query_documents(self, docs: List[Document]) -> tuple[List[Document], dict]:
-        deduped_docs, dedup_debug = self._deduplicate_retrieval_documents(docs)
-        overlap_dedup_groups: list[dict] = []
-        if self.merge_contiguous_chunks:
-            deduped_docs, overlap_dedup_groups = self._deduplicate_overlapping_contiguous_chunks(deduped_docs)
-        return deduped_docs, {
-            "query_dedup_docs": len(deduped_docs),
-            "query_duplicate_docs": dedup_debug["merge_duplicate_docs"],
-            "query_overlap_dedup_groups": overlap_dedup_groups,
-            "query_overlap_dedup_removed_chars": sum(
-                group["dedup_removed_chars"]
-                for group in overlap_dedup_groups
-            ),
-            "sub_answer_context_docs": len(deduped_docs),
-            "sub_answer_context_chars": sum(len(doc.page_content) for doc in deduped_docs),
-        }
-
     @staticmethod
-    def _log_debug_documents(prefix: str, docs: List[Document]) -> None:
-        for index, doc in enumerate(docs):
+    def _log_retrieval_debug_info(query: str, debug_info: dict) -> None:
+        logger.debug(
+            "knowledge_retrieval_debug query={} milvus_docs={} es_docs={} rrf_docs={} "
+            "rerank_enabled={} rerank_skipped={} pre_rerank_docs={} post_rerank_docs={} "
+            "pre_dedup_docs={} post_dedup_docs={} dedup_groups={} dedup_removed_chars={} "
+            "final_docs={} content_truncate_enabled={}",
+            query[:200],
+            debug_info.get("milvus_docs", 0),
+            debug_info.get("es_docs", 0),
+            debug_info.get("rrf_docs", 0),
+            debug_info.get("rerank_enabled", False),
+            debug_info.get("rerank_skipped", False),
+            debug_info.get("pre_rerank_docs", 0),
+            debug_info.get("post_rerank_docs", 0),
+            debug_info.get("pre_dedup_docs", 0),
+            debug_info.get("post_dedup_docs", 0),
+            len(debug_info.get("dedup_groups") or []),
+            debug_info.get("dedup_removed_chars", 0),
+            debug_info.get("final_docs", 0),
+            debug_info.get("content_truncate_enabled", False),
+        )
+        if debug_info.get("rerank_error"):
             logger.debug(
-                "{} index={} document_id={} document_name={} chunk_index={} retrieval_queries={}",
-                prefix,
-                index,
-                doc.metadata.get("document_id") or doc.metadata.get("file_id"),
-                doc.metadata.get("document_name") or doc.metadata.get("source"),
-                doc.metadata.get("chunk_index"),
-                doc.metadata.get("retrieval_queries"),
+                "knowledge_retrieval_debug_rerank_error query={} error={}",
+                query[:200],
+                debug_info["rerank_error"],
             )
 
     def _post_process_documents(self, finally_docs: List[Document]) -> tuple[List[Document], List[dict]]:
@@ -480,6 +340,7 @@ class KnowledgeRetrieverTool(BaseTool):
         )
         debug_info["final_docs"] = len(finally_docs)
         debug_info["content_truncate_enabled"] = self.enable_content_truncate
+        self._log_retrieval_debug_info(query, debug_info)
         return finally_docs, debug_info
 
 

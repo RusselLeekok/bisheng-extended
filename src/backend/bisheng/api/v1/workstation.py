@@ -71,7 +71,7 @@ QWEN_A3B_TOKENIZER_PATH = BACKEND_ROOT / 'models' / 'Qwen3-30B-A3B-tokenizer'
 KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助手。
 
 固定说明：
-你的任务是根据用户原始问题、历史对话、已查询问题、已保存的知识库上下文，判断是否还需要继续查询知识库，最多进行 6 轮查询。
+你的任务是根据用户原始问题、历史对话、已查询问题、已保存的知识库上下文，判断是否还需要继续查询知识库，最多进行 {max_rounds} 轮查询。
 
 要求：
 1. 不回答用户问题，只判断是否继续查询。
@@ -491,7 +491,7 @@ async def _get_regenerate_chat_history(
 
     if len(filtered) > size:
         filtered = filtered[-size:]
-    logger.info(
+    logger.debug(
         'loaded {} regenerate chat history for chat_id {} dropped={} dropped_ids={} '
         'override_parent_message_id={} response_message_id={}',
         len(filtered),
@@ -600,12 +600,14 @@ def _render_knowledge_iterative_search_prompt(
         history: str,
         searched_queries: list[str],
         knowledge_context: str,
-        question: str) -> str:
+        question: str,
+        max_rounds: int) -> str:
     return KNOWLEDGE_ITERATIVE_SEARCH_PROMPT.format(
         history=history,
         searched_queries='\n'.join(searched_queries) if searched_queries else '无',
         knowledge_context=knowledge_context or '无',
         question=question,
+        max_rounds=max_rounds,
     )
 
 
@@ -638,13 +640,15 @@ async def _plan_next_knowledge_search(
         history_messages: list[BaseMessage],
         question: str,
         searched_queries: list[str],
-        knowledge_context: str) -> tuple[bool, str, str]:
+        knowledge_context: str,
+        max_rounds: int) -> tuple[bool, str, str]:
     try:
         prompt = _render_knowledge_iterative_search_prompt(
             history=_format_rewrite_history(history_messages),
             searched_queries=searched_queries,
             knowledge_context=knowledge_context,
             question=question,
+            max_rounds=max_rounds,
         )
         planned = await llm.ainvoke([HumanMessage(content=prompt)])
         return _parse_knowledge_iterative_search_plan(
@@ -821,19 +825,12 @@ async def _iterative_query_knowledge_context(
             stop_reason = "duplicate_query"
             break
         searched_queries.append(search_query)
-        # logger.info(
-        #     "knowledge_iterative_search_query round={} query={} reason={}",
-        #     round_index,
-        #     search_query[:200],
-        #     reason,
-        # )
         chunks, round_source_document = await WorkStationService.queryChunksFromDB(
             search_query,
             use_knowledge_param=use_knowledge_param,
             max_token=per_round_max_chars,
             login_user=login_user,
             original_question=question,
-            llm=None,
         )
         deduped_chunks = _dedupe_knowledge_chunks(chunks, seen_chunk_content, existing_context)
         if round_source_document:
@@ -1005,7 +1002,7 @@ def _fit_context_prompt(
         else:
             high = mid - 1
 
-    logger.info(
+    logger.debug(
         'workstation_context_truncated max_input_tokens={} user_question_chars={} original_context_chars={} final_prompt_tokens={}',
         max_input_tokens,
         len(user_question),
@@ -1036,7 +1033,7 @@ def _log_workstation_input_stats(
     final_prompt = _message_text(final_inputs[-1]) if final_inputs else ''
     final_input_tokens, tokenizer_type = _count_text_message_tokens_with_type(llm, final_inputs)
 
-    logger.info(
+    logger.debug(
         'workstation_model_input_stats conversation_id={} max_input_tokens={} tokenizer_type={} '
         'system_chars={} system_tokens={} '
         'user_prompt_chars={} user_prompt_tokens={} '
@@ -1501,7 +1498,7 @@ async def chat_completions(
                 searchRes = await bishengllm.ainvoke(search_decision_prompt)
 
                 if _is_web_search_needed(getattr(searchRes, 'content', searchRes)):
-                    logger.info(f'Web search needed for prompt: {data.text}')
+                    logger.debug(f'Web search needed for prompt: {data.text}')
                     context_text, web_list = await _iterative_web_search_context(
                         llm=bishengllm,
                         conversation_id=conversationId,
