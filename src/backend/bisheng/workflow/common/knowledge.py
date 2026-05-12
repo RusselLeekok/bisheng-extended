@@ -177,11 +177,6 @@ class ConditionCases(BaseModel):
 
 
 class RagUtils(BaseNode):
-    DEFAULT_RETRIEVAL_K = 50
-    DEFAULT_RRF_TOP_K = 50
-    DEFAULT_MAX_CONTENT = 6000
-    DEFAULT_MAX_CHUNKS = 20
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._knowledge_type = self.node_params.get('knowledge', {}).get('type', "knowledge")
@@ -191,36 +186,42 @@ class RagUtils(BaseNode):
 
         self._advance_kwargs = self.node_params.get('advanced_retrieval_switch', {})
         self._metadata_filter = ConditionCases(**self.node_params.get('metadata_filter', {}))
+        retrieval_conf = settings.get_knowledge().retrieval
         if self._advance_kwargs:
             self._advance_kwargs = self.node_params.get('advanced_retrieval_switch', {})
             self._knowledge_auth = self._advance_kwargs.get('user_auth', False)
-            self._max_chunk_size = int(self._advance_kwargs.get('max_chunk_size', self.DEFAULT_MAX_CONTENT))
-            self._max_chunks = int(self._advance_kwargs.get('max_chunks', self.DEFAULT_MAX_CHUNKS))
-            self._rrf_top_k = int(self._advance_kwargs.get('rrf_top_k', self.DEFAULT_RRF_TOP_K))
-            self._keyword_weight = float(self._advance_kwargs.get('keyword_weight', 0.5))
-            self._vector_weight = float(self._advance_kwargs.get('vector_weight', 0.5))
-            self._rerank_flag = self._advance_kwargs.get('rerank_flag', True)
+            self._max_chunk_size = int(self._advance_kwargs.get('max_chunk_size', retrieval_conf.max_content))
+            self._max_chunks = int(self._advance_kwargs.get('max_chunks', retrieval_conf.max_chunks))
+            self._rrf_top_k = int(self._advance_kwargs.get('rrf_top_k', retrieval_conf.ranked_result_count))
+            self._keyword_weight = float(self._advance_kwargs.get('keyword_weight', retrieval_conf.keyword_weight))
+            self._vector_weight = float(self._advance_kwargs.get('vector_weight', retrieval_conf.vector_weight))
+            self._rerank_flag = self._advance_kwargs.get('rerank_flag', retrieval_conf.rerank_enabled)
             self._rerank_model_id = (
                 self._advance_kwargs.get('rerank_model', '')
-                or settings.get_workstation_conf().rerank_model
+                or retrieval_conf.rerank_model
             )
         else:
             self._knowledge_auth = self.node_params.get('user_auth', False)
-            self._max_chunk_size = int(self.node_params.get('max_chunk_size', self.DEFAULT_MAX_CONTENT))
-            self._max_chunks = int(self.node_params.get('max_chunks', self.DEFAULT_MAX_CHUNKS))
-            self._rrf_top_k = int(self.node_params.get('rrf_top_k', self.DEFAULT_RRF_TOP_K))
-            self._keyword_weight = 0.5
-            self._vector_weight = 0.5
-            self._rerank_flag = self.node_params.get('rerank_flag', True)
+            self._max_chunk_size = int(self.node_params.get('max_chunk_size', retrieval_conf.max_content))
+            self._max_chunks = int(self.node_params.get('max_chunks', retrieval_conf.max_chunks))
+            self._rrf_top_k = int(self.node_params.get('rrf_top_k', retrieval_conf.ranked_result_count))
+            self._keyword_weight = retrieval_conf.keyword_weight
+            self._vector_weight = retrieval_conf.vector_weight
+            self._rerank_flag = self.node_params.get('rerank_flag', retrieval_conf.rerank_enabled)
             self._rerank_model_id = (
                 self.node_params.get('rerank_model', '')
-                or settings.get_workstation_conf().rerank_model
+                or retrieval_conf.rerank_model
             )
+        self._retrieval_conf = retrieval_conf
 
         self._multi_milvus_retriever = None
         self._multi_es_retriever = None
         self._knowledge_vector_list = []
-        self._retriever_kwargs = {"k": self.DEFAULT_RETRIEVAL_K, "param": {"ef": 110}}
+        self._vector_retriever_kwargs = {
+            "k": retrieval_conf.vector_search.result_count,
+            "param": {"ef": retrieval_conf.vector_search.candidate_count},
+        }
+        self._keyword_retriever_kwargs = {"k": retrieval_conf.keyword_search.result_count}
         self._rerank_model = None
         self._knowledge_retriever_tool = None
 
@@ -243,11 +244,13 @@ class RagUtils(BaseNode):
             max_content=self._max_chunk_size,
             max_chunks=self._max_chunks,
             rrf_weights=[self._vector_weight, self._keyword_weight],
-            rrf_remove_zero_score=True,
+            rrf_remove_zero_score=self._retrieval_conf.filter_empty_score,
             rrf_top_k=self._rrf_top_k,
             rerank=self._rerank_model,
-            enable_content_truncate=True,
-            sort_by_source_and_index=True
+            enable_content_truncate=self._retrieval_conf.content_truncate_enabled,
+            sort_by_source_and_index=self._retrieval_conf.source_order_enabled,
+            merge_contiguous_chunks=self._retrieval_conf.overlap_dedup_enabled,
+            merge_min_overlap_chars=self._retrieval_conf.overlap_dedup_min_chars,
         )
         finally_docs = knowledge_retriever_tool.invoke(input={"query": question})
         all_file_id = set([one.metadata.get("document_id") for one in finally_docs])
@@ -354,23 +357,23 @@ class RagUtils(BaseNode):
                 all_milvus.append(milvus_vector)
                 milvus_filter = {"expr": milvus_filter} if milvus_filter else {}
                 logger.debug(f'retrieve milvus filter: {milvus_filter}')
-                all_milvus_filter.append(milvus_filter | self._retriever_kwargs)
+                all_milvus_filter.append(milvus_filter | self._vector_retriever_kwargs)
             if es_vector:
                 all_es.append(es_vector)
                 logger.debug(f'retrieve es filter: {es_filter}')
-                all_es_filter.append(es_filter | self._retriever_kwargs)
+                all_es_filter.append(es_filter | self._keyword_retriever_kwargs)
 
         if all_milvus:
             self._multi_milvus_retriever = MultiRetriever(
                 vectors=all_milvus,
                 search_kwargs=all_milvus_filter,
-                finally_k=self._retriever_kwargs["k"]
+                finally_k=self._retrieval_conf.merged_result_count
             )
         if all_es:
             self._multi_es_retriever = MultiRetriever(
                 vectors=all_es,
                 search_kwargs=all_es_filter,
-                finally_k=self._retriever_kwargs["k"]
+                finally_k=self._retrieval_conf.merged_result_count
             )
 
     def init_file_retriever(self):
@@ -394,8 +397,12 @@ class RagUtils(BaseNode):
         tmp_collection_name = self.get_milvus_collection_name(getattr(embeddings, 'model_id'))
         milvus_vector = KnowledgeRag.init_milvus_vectorstore(collection_name=tmp_collection_name, embeddings=embeddings)
         milvus_extra = {"expr": f"document_id in {file_ids}"}
-        self._multi_milvus_retriever = milvus_vector.as_retriever(search_kwargs=self._retriever_kwargs | milvus_extra)
+        self._multi_milvus_retriever = milvus_vector.as_retriever(
+            search_kwargs=self._vector_retriever_kwargs | milvus_extra
+        )
 
         es_extra = {"filter": [{"terms": {"metadata.document_id": file_ids}}]}
         es_vector = KnowledgeRag.init_es_vectorstore_sync(index_name=self.tmp_collection_name)
-        self._multi_es_retriever = es_vector.as_retriever(search_kwargs=self._retriever_kwargs | es_extra)
+        self._multi_es_retriever = es_vector.as_retriever(
+            search_kwargs=self._keyword_retriever_kwargs | es_extra
+        )

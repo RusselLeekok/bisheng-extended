@@ -69,10 +69,9 @@ class AssistantAgent(AssistantUtils):
         self.llm: BaseLanguageModel | None = None
         self.llm_agent_executor = None
         # Knowledge Base Retrieval Related Parameters
-        self.knowledge_retriever = {
-            'max_content': bisheng_settings.get_knowledge().retrieval.max_content,
-            'sort_by_source_and_index': False
-        }
+        self.knowledge_retriever = bisheng_settings.get_knowledge().retrieval.as_tool_kwargs(
+            sort_by_source_and_index=False
+        )
 
     async def init_assistant(self, callbacks: Callbacks = None):
         await self.init_llm()
@@ -95,10 +94,9 @@ class AssistantAgent(AssistantUtils):
             raise AssistantModelNotConfigError()
 
         self.llm_agent_executor = default_llm.agent_executor_type
-        self.knowledge_retriever = {
-            'max_content': bisheng_settings.get_knowledge().retrieval.max_content,
-            'sort_by_source_and_index': default_llm.knowledge_sort_index
-        }
+        self.knowledge_retriever = bisheng_settings.get_knowledge().retrieval.as_tool_kwargs(
+            sort_by_source_and_index=default_llm.knowledge_sort_index
+        )
 
         # Inisialisasillm
         self.llm = await LLMService.get_bisheng_llm(model_id=default_llm.model_id,

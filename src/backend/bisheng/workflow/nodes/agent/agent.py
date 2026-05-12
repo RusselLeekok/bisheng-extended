@@ -118,10 +118,9 @@ class AgentNode(BaseNode):
             raise Exception('The selected inference model is not in the list of assistant inference models')
         default_llm = default_llm[0]
         self._agent_executor_type = default_llm.agent_executor_type
-        knowledge_retriever = {
-            'max_content': bisheng_settings.get_knowledge().retrieval.max_content,
-            'sort_by_source_and_index': default_llm.knowledge_sort_index
-        }
+        knowledge_retriever = bisheng_settings.get_knowledge().retrieval.as_tool_kwargs(
+            sort_by_source_and_index=default_llm.knowledge_sort_index
+        )
 
         func_tools = self._init_tools()
         knowledge_tools = self._init_knowledge_tools(knowledge_retriever)

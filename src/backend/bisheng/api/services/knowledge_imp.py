@@ -642,7 +642,7 @@ def add_file_embedding(
     chunking_strategy = 2
     semantic_min_chunk_size = KNOWLEDGE_MIN_CHUNK_SIZE
     semantic_max_chunk_size = 1200
-    semantic_chunk_overlap = 80
+    semantic_chunk_overlap = 40
     semantic_max_chars_per_request = 100000
     if db_file.split_rule and isinstance(db_file.split_rule, str):
         split_rule = json.loads(db_file.split_rule)

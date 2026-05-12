@@ -1,7 +1,39 @@
 knowledges: # 知识库相关配置
   retrieval:
     # 知识库检索结果拼接进 prompt 的最大字符数
-    max_content: 2400
+    max_content: 60000
+    # 是否启用结果重排。开启后会使用 rerank_model 对召回结果重新排序
+    rerank_enabled: false
+    # 结果重排模型名称或模型标识
+    rerank_model: ""
+    vector_search:
+      # 每个知识库通过语义相似度召回的最大 chunk 数
+      result_count: 50
+      # 语义检索候选范围。数值越大召回更充分但更慢，建议不小于 result_count
+      candidate_count: 100
+    keyword_search:
+      # 每个知识库通过关键词召回的最大 chunk 数
+      result_count: 50
+    # 多个知识库合并后，每一路检索最多保留的 chunk 数
+    merged_result_count: 50
+    # 语义检索结果在混合排序中的权重，范围建议 0~1
+    vector_weight: 0.5
+    # 关键词检索结果在混合排序中的权重，范围建议 0~1
+    keyword_weight: 0.5
+    # 混合排序后、进入 rerank 和内容截断前最多保留的 chunk 数
+    ranked_result_count: 50
+    # 混合排序时是否过滤无效得分结果
+    filter_empty_score: true
+    # 最终返回给模型的最大 chunk 数，0 表示不限
+    max_chunks: 0
+    # 是否按 max_content 截断最终内容
+    content_truncate_enabled: true
+    # 单文件命中时，是否按文件顺序组织 chunk
+    source_order_enabled: true
+    # 是否合并连续 chunk 中重复的重叠内容
+    overlap_dedup_enabled: false
+    # 判定连续 chunk 内容重叠的最小字符数
+    overlap_dedup_min_chars: 20
   # embedding 语义切分相似度阈值，相邻句子相似度低于此值则断点
   embedding_similarity_threshold: 0.65
   etl4lm:
@@ -68,10 +100,6 @@ workstation:
   chat_max_input_chars: 2048
   # 模型支持的最大输入 token 数
   max_input_tokens: 128000
-  # 工作台聊天页个人/组织知识库检索是否启用rerank
-  rerank_flag: false
-  # rerank模型ID，启用rerank时必填，使用模型管理中的rerank类型模型
-  rerank_model: ""
 
 # 灵思模块相关配置
 linsight:

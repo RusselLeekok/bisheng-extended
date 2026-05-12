@@ -136,8 +136,6 @@ class WorkstationConf(BaseModel):
     """ Workstation system configuration """
     chat_max_input_chars: int = Field(default=2048, ge=0, description='Maximum characters for chat input')
     max_input_tokens: int = Field(default=128000, ge=0, description='Maximum input tokens supported by the model')
-    rerank_flag: bool = Field(default=False, description='Whether to enable rerank for workstation knowledge retrieval')
-    rerank_model: Optional[str] = Field(default='', description='Rerank model id, display name, or model name for workstation knowledge retrieval')
 
 
 class CeleryConf(BaseModel):
@@ -216,9 +214,48 @@ class Etl4lmConf(BaseModel):
     ocr_sdk_url: str = Field(default='', description='etl4lm ocr sdkService Address')
 
 
+class KnowledgeVectorSearchConf(BaseModel):
+    """ Knowledge vector search configuration """
+    result_count: int = Field(default=50, ge=0, description='Maximum vector search chunks per knowledge base')
+    candidate_count: int = Field(default=100, ge=0, description='Vector search candidate count')
+
+
+class KnowledgeKeywordSearchConf(BaseModel):
+    """ Knowledge keyword search configuration """
+    result_count: int = Field(default=50, ge=0, description='Maximum keyword search chunks per knowledge base')
+
+
 class KnowledgeRetrievalConf(BaseModel):
     """ Knowledge retrieval configuration """
-    max_content: int = Field(default=2400, ge=0, description='Maximum combined characters for knowledge retrieval')
+    max_content: int = Field(default=60000, ge=0, description='Maximum combined characters for knowledge retrieval')
+    rerank_enabled: bool = Field(default=False, description='Whether to enable rerank for knowledge retrieval')
+    rerank_model: Optional[str] = Field(default='', description='Rerank model id, display name, or model name')
+    vector_search: KnowledgeVectorSearchConf = Field(default_factory=KnowledgeVectorSearchConf)
+    keyword_search: KnowledgeKeywordSearchConf = Field(default_factory=KnowledgeKeywordSearchConf)
+    merged_result_count: int = Field(default=50, ge=0, description='Maximum merged chunks per retriever')
+    vector_weight: float = Field(default=0.5, ge=0.0, le=1.0, description='Vector search weight in hybrid ranking')
+    keyword_weight: float = Field(default=0.5, ge=0.0, le=1.0, description='Keyword search weight in hybrid ranking')
+    ranked_result_count: int = Field(default=50, ge=0, description='Maximum chunks after hybrid ranking')
+    filter_empty_score: bool = Field(default=True, description='Whether to filter empty score chunks in hybrid ranking')
+    max_chunks: int = Field(default=0, ge=0, description='Maximum final chunks. 0 means no limit')
+    content_truncate_enabled: bool = Field(default=True, description='Whether to truncate final content by max_content')
+    source_order_enabled: bool = Field(default=True, description='Whether to sort chunks by source order for a single file')
+    overlap_dedup_enabled: bool = Field(default=False, description='Whether to deduplicate overlapping contiguous chunks')
+    overlap_dedup_min_chars: int = Field(default=20, ge=0, description='Minimum overlap chars for contiguous chunk deduplication')
+
+    def as_tool_kwargs(self, sort_by_source_and_index: Optional[bool] = None) -> Dict:
+        return {
+            'max_content': self.max_content,
+            'max_chunks': self.max_chunks,
+            'rrf_weights': [self.vector_weight, self.keyword_weight],
+            'rrf_remove_zero_score': self.filter_empty_score,
+            'rrf_top_k': self.ranked_result_count,
+            'enable_content_truncate': self.content_truncate_enabled,
+            'sort_by_source_and_index': self.source_order_enabled
+            if sort_by_source_and_index is None else sort_by_source_and_index,
+            'merge_contiguous_chunks': self.overlap_dedup_enabled,
+            'merge_min_overlap_chars': self.overlap_dedup_min_chars,
+        }
 
 
 class KnowledgeConf(BaseModel):

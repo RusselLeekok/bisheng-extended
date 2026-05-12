@@ -250,31 +250,34 @@ class WorkStationService(BaseService):
             all_milvus, all_milvus_filter = [], []
             all_es, all_es_filter = [], []
             multi_milvus_retriever, multi_es_retriever = None, None
+            retrieval_conf = bisheng_settings.get_knowledge().retrieval
             for knowledge_id, vectorstore_info in knowledge_vector_list.items():
                 milvus_vectorstore = vectorstore_info.get("milvus")
                 es_vectorstore = vectorstore_info.get("es")
                 if milvus_vectorstore:
                     all_milvus.append(milvus_vectorstore)
-                    all_milvus_filter.append({"k": 50, "param": {"ef": 100}})
+                    all_milvus_filter.append({
+                        "k": retrieval_conf.vector_search.result_count,
+                        "param": {"ef": retrieval_conf.vector_search.candidate_count}
+                    })
                 if es_vectorstore:
                     all_es.append(es_vectorstore)
-                    all_es_filter.append({"k": 50})
+                    all_es_filter.append({"k": retrieval_conf.keyword_search.result_count})
             if all_milvus:
                 multi_milvus_retriever = MultiRetriever(
                     vectors=all_milvus,
                     search_kwargs=all_milvus_filter,
-                    finally_k=50
+                    finally_k=retrieval_conf.merged_result_count
                 )
             if all_es:
                 multi_es_retriever = MultiRetriever(
                     vectors=all_es,
                     search_kwargs=all_es_filter,
-                    finally_k=50
+                    finally_k=retrieval_conf.merged_result_count
                 )
-            workstation_conf = bisheng_settings.get_workstation_conf()
             rerank = None
-            if workstation_conf.rerank_flag and workstation_conf.rerank_model:
-                rerank_model_info = await cls._resolve_rerank_model(workstation_conf.rerank_model)
+            if retrieval_conf.rerank_enabled and retrieval_conf.rerank_model:
+                rerank_model_info = await cls._resolve_rerank_model(retrieval_conf.rerank_model)
                 if rerank_model_info:
                     try:
                         rerank = await LLMService.get_bisheng_rerank(
@@ -286,27 +289,28 @@ class WorkStationService(BaseService):
                         )
                         logger.info(
                             "knowledge_retrieval_rerank_enabled rerank_model={}",
-                            workstation_conf.rerank_model,
+                            retrieval_conf.rerank_model,
                         )
                     except Exception:
                         logger.exception(
                             "knowledge_retrieval_rerank_init_failed rerank_model={} skip_rerank=True",
-                            workstation_conf.rerank_model,
+                            retrieval_conf.rerank_model,
                         )
                 else:
                     logger.warning(
                         "knowledge_retrieval_rerank_model_not_found rerank_model={} skip_rerank=True",
-                        workstation_conf.rerank_model,
+                        retrieval_conf.rerank_model,
                     )
+            tool_kwargs = retrieval_conf.as_tool_kwargs()
+            tool_kwargs["max_content"] = (
+                min(max_token, retrieval_conf.max_content)
+                if max_token > 0 else retrieval_conf.max_content
+            )
             knowledge_retriever_tool = KnowledgeRetrieverTool(
                 vector_retriever=multi_milvus_retriever,
                 elastic_retriever=multi_es_retriever,
-                max_content=max_token,
                 rerank=rerank,
-                enable_content_truncate=True,
-                rrf_top_k=50,
-                rrf_remove_zero_score=True,
-                sort_by_source_and_index=True,
+                **tool_kwargs,
             )
 
             finally_docs, retrieval_debug = await knowledge_retriever_tool.aretrieve_queries_with_debug(
@@ -318,7 +322,7 @@ class WorkStationService(BaseService):
                 sub_query_answers = await cls._generate_sub_query_answers(
                     llm=llm,
                     per_query_docs=retrieval_debug.get("per_query_docs", []),
-                    max_content=max_token,
+                    max_content=tool_kwargs["max_content"],
                     original_question=original_question,
                 )
 
