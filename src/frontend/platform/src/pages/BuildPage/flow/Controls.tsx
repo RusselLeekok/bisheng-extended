@@ -1,30 +1,31 @@
-import { FileIcon, Maximize, ZoomIn, ZoomOut } from "lucide-react";
-import { forwardRef } from "react";
+import { FileIcon, FunctionSquare, Maximize, ZoomIn, ZoomOut } from "lucide-react";
+import { forwardRef, type Dispatch, type SetStateAction } from "react";
 
 import { Button } from "@/components/bs-ui/button";
 import { cn } from "@/util/utils";
 import {
+    Edge,
+    Node,
     Panel,
     PanelProps,
     useReactFlow,
-    useStore,
-    useViewport,
 } from "@xyflow/react";
+import { useWorkflowOrganize } from "./workflow/use-workflow-organize";
+
+type ControlsProps = Omit<PanelProps, "children"> & {
+    onCreateNote: () => void;
+    nodes: Node[];
+    edges: Edge[];
+    setNodes: Dispatch<SetStateAction<Node[]>>;
+    takeSnapshot: () => void;
+};
 
 export const Controls = forwardRef<
     HTMLDivElement,
-    Omit<PanelProps, "children"> & { onCreateNote: () => void }
->(({ className, ...props }) => {
-    // const { zoom } = useViewport();
-    const { zoomTo, zoomIn, zoomOut, fitView } = useReactFlow();
-
-    const { minZoom, maxZoom } = useStore(
-        (state) => ({
-            minZoom: state.minZoom,
-            maxZoom: state.maxZoom,
-        }),
-        (a, b) => a.minZoom !== b.minZoom || a.maxZoom !== b.maxZoom,
-    );
+    ControlsProps
+>(({ className, onCreateNote, nodes, edges, setNodes, takeSnapshot, ...props }) => {
+    const { zoomIn, zoomOut, fitView } = useReactFlow();
+    const { handleLayout } = useWorkflowOrganize({ nodes, edges, setNodes, takeSnapshot });
 
     return (
         <Panel
@@ -65,10 +66,21 @@ export const Controls = forwardRef<
             <Button
                 variant="ghost"
                 size="icon"
-                onClick={props.onCreateNote}
+                onClick={onCreateNote}
             >
                 <span>+</span>
                 <FileIcon className="size-5 ml-0.5" />
+            </Button>
+
+            {/* 新增：整理节点 */}
+            <Button
+                variant="ghost"
+                size="icon"
+                onClick={handleLayout}
+                className="tooltip"
+                data-tooltip="优化布局 (Ctrl/⌘ + Shift + U)"
+            >
+                <FunctionSquare className="size-5" />
             </Button>
         </Panel>
     );

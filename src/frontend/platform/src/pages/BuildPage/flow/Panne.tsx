@@ -17,6 +17,8 @@ import Header from "./Header";
 import NoteNode from "./NoteNode";
 import Sidebar from "./Sidebar";
 import useFlowStore from "./flowStore";
+import { useShortcuts } from "./workflow/use-shortcuts";
+
 
 // 自定义组件
 const nodeTypes = { flowNode: FlowNode, noteNode: NoteNode };
@@ -50,6 +52,14 @@ export default function Panne({ flow, preFlow }: { flow: WorkFlow, preFlow: stri
         setNodes, onNodesChange, onSelectionChange, onEdgesChange,
         onEdgeSelect, onConnect, onDragOver, onDrop, setEdges, setViewport, createNote
     } = useFlow(reactFlowInstance, flow, takeSnapshot)
+
+    useShortcuts({
+    nodes,
+    edges,
+    setNodes,
+    takeSnapshot,
+    });
+
 
     /**
      * 监听节点变化，更新flow数据
@@ -189,7 +199,14 @@ export default function Panne({ flow, preFlow }: { flow: WorkFlow, preFlow: stri
                             }}
                         >
                             <Background className="dark:bg-gray-950" color='#999' variant={BackgroundVariant.Dots} />
-                            <Controls position="bottom-left" onCreateNote={createNote}></Controls>
+                            <Controls
+                                position="bottom-left"
+                                onCreateNote={createNote}
+                                nodes={nodes}
+                                edges={edges}
+                                setNodes={setNodes}
+                                takeSnapshot={takeSnapshot}
+                            ></Controls>
                         </ReactFlow>
                     </div>
                 </div>

@@ -38,6 +38,7 @@ const ApiAccess = ({ }) => {
         return `curl -X POST "${window.location.protocol}//${window.location.host}/api/v2/assistant/chat/completions" \\
 -H "User-Agent: Apifox/1.0.0 (https://apifox.com)" \\
 -H "Content-Type: application/json" \\
+-H "X-API-Key: 你的_api_key" \\
 -d '{
   "model": "${assisId}",
   "messages": [
@@ -56,7 +57,7 @@ const ApiAccess = ({ }) => {
         return `from openai import OpenAI
 base_url = "${window.location.protocol}//${window.location.host}/api/v2/assistant"
 model = "${assisId}"
-client = OpenAI(base_url=base_url, api_key="empty")
+client = OpenAI(base_url=base_url, api_key="你的_api_key")
 # Round 1
 messages = [{"role": "user", "content": "9.11 and 9.8, 谁更大?"}]
 response = client.chat.completions.create(
