@@ -1,4 +1,10 @@
-import { FileIcon, FunctionSquare, Maximize, ZoomIn, ZoomOut } from "lucide-react";
+import { FileIcon, Maximize, WandSparkles, ZoomIn, ZoomOut } from "lucide-react";
+import { Workflow } from "lucide-react";
+import { GitFork } from "lucide-react";
+import { Network } from "lucide-react";
+import { Waypoints } from "lucide-react";
+import { Share2 } from "lucide-react";
+import { GitBranch } from "lucide-react";
 import { forwardRef, type Dispatch, type SetStateAction } from "react";
 
 import { Button } from "@/components/bs-ui/button";
@@ -80,7 +86,7 @@ export const Controls = forwardRef<
                 className="tooltip"
                 data-tooltip="优化布局 (Ctrl/⌘ + Shift + U)"
             >
-                <FunctionSquare className="size-5" />
+                <Share2 className="size-5" />
             </Button>
         </Panel>
     );
