@@ -1,3 +1,5 @@
+import json
+import re
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -12,6 +14,11 @@ from bisheng.workflow.nodes.prompt_template import PromptTemplateParser
 
 
 class LLMNode(BaseNode):
+    JSON_OUTPUT_PROMPT = (
+        'You must output only valid JSON. Prefer a JSON array as the top-level value. '
+        'Do not include markdown, explanations, or any text outside the JSON.'
+    )
+    STRUCTURED_OUTPUT_FORMATS = {'json', 'list'}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -20,6 +27,8 @@ class LLMNode(BaseNode):
 
         # Whether to output the results to the user
         self._output_user = self.node_params.get('output_user', False)
+
+        self._output_format = self.node_params.get('output_format') or self.node_params.get('out_format', 'text')
 
         self._image_prompt = self.node_params.get('image_prompt', [])
 
@@ -34,6 +43,7 @@ class LLMNode(BaseNode):
         self._user_prompt_list = []
         self._batch_variable_list = []
         self._log_reasoning_content = []
+        self._raw_output_list = []
 
         # InisialisasillmObjects
         self._llm = LLMService.get_bisheng_llm_sync(model_id=self.node_params['model_id'],
@@ -48,21 +58,24 @@ class LLMNode(BaseNode):
         self._user_prompt_list = []
         self._batch_variable_list = []
         self._log_reasoning_content = []
+        self._raw_output_list = []
 
         result = {}
         if self._tab == 'single':
-            result['output'], reasoning_content = self._run_once(None, unique_id, 'output')
+            result['output'], reasoning_content, raw_output = self._run_once(None, unique_id, 'output')
             self._log_reasoning_content.append(reasoning_content)
+            self._raw_output_list.append(raw_output)
         else:
             for index, one in enumerate(self.node_params['batch_variable']):
                 self._batch_variable_list.append(self.get_other_node_variable(one))
                 output_key = self.node_params['output'][index]['key']
-                result[output_key], reasoning_content = self._run_once(one, unique_id, output_key)
+                result[output_key], reasoning_content, raw_output = self._run_once(one, unique_id, output_key)
                 self._log_reasoning_content.append(reasoning_content)
+                self._raw_output_list.append(raw_output)
 
         if self._output_user:
-            for k, v in result.items():
-                self.graph_state.save_context(content=v, msg_sender='AI')
+            for raw_output in self._raw_output_list:
+                self.graph_state.save_context(content=raw_output, msg_sender='AI')
         return result
 
     def parse_log(self, unique_id: str, result: dict) -> Any:
@@ -96,6 +109,7 @@ class LLMNode(BaseNode):
                 continue
             variable_map[one] = self.get_other_node_variable(one)
         system = self._system_prompt.format(variable_map)
+        system = self._append_json_output_prompt(system)
         self._system_prompt_list.append(system)
 
         variable_map = {}
@@ -131,4 +145,46 @@ class LLMNode(BaseNode):
 
         result = self._llm.invoke(inputs, config=config)
 
-        return result.content, llm_callback.reasoning_content
+        raw_output = self._message_content_to_text(result.content)
+        return self._parse_output(raw_output), llm_callback.reasoning_content, raw_output
+
+    def _append_json_output_prompt(self, system: str) -> str:
+        if self._output_format not in self.STRUCTURED_OUTPUT_FORMATS:
+            return system
+        if system:
+            return f'{system}\n\n{self.JSON_OUTPUT_PROMPT}'
+        return self.JSON_OUTPUT_PROMPT
+
+    def _parse_output(self, content: str) -> Any:
+        if self._output_format not in self.STRUCTURED_OUTPUT_FORMATS:
+            return content
+        return self.parse_json_output(content)
+
+    @classmethod
+    def parse_json_output(cls, content: str) -> list:
+        json_text = cls._extract_json_text(content)
+        if not json_text:
+            return []
+        try:
+            parsed = json.loads(json_text)
+        except json.JSONDecodeError as exc:
+            logger.warning(f'LLM structured output is not valid JSON, fallback to raw text list: {exc.msg}')
+            return [json_text]
+        if isinstance(parsed, list):
+            return parsed
+        return [parsed]
+
+    @staticmethod
+    def _extract_json_text(content: str) -> str:
+        content = content.strip()
+        fenced_match = re.fullmatch(r'```(?:json)?[ \t]*\r?\n?(.*?)\r?\n?```', content,
+                                    flags=re.IGNORECASE | re.DOTALL)
+        if fenced_match:
+            return fenced_match.group(1).strip()
+        return content
+
+    @staticmethod
+    def _message_content_to_text(content: Any) -> str:
+        if isinstance(content, list):
+            return ''.join([one.get('text', '') for one in content if isinstance(one, dict)])
+        return content or ''

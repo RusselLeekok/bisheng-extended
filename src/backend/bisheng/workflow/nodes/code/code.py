@@ -4,6 +4,29 @@ from bisheng.workflow.nodes.base import BaseNode
 from bisheng.workflow.nodes.code.code_parse import CodeParser
 
 
+class WorkflowDict(dict):
+    """Allow workflow dict inputs to be used with attribute access in code nodes."""
+
+    def __getattr__(self, key: str) -> Any:
+        try:
+            return self[key]
+        except KeyError as exc:
+            raise AttributeError(key) from exc
+
+    def __getitem__(self, key: Any) -> Any:
+        if key == 0 and key not in self:
+            return self
+        return super().__getitem__(key)
+
+
+def wrap_workflow_value(value: Any) -> Any:
+    if isinstance(value, dict) and not isinstance(value, WorkflowDict):
+        return WorkflowDict({key: wrap_workflow_value(val) for key, val in value.items()})
+    if isinstance(value, list):
+        return [wrap_workflow_value(one) for one in value]
+    return value
+
+
 class CodeNode(BaseNode):
 
     def __init__(self, *args, **kwargs):
@@ -46,9 +69,9 @@ class CodeNode(BaseNode):
         ret = {}
         for one in self._code_input:
             if one["type"] == "ref":
-                ret[one['key']] = self.get_other_node_variable(one['value'])
+                ret[one['key']] = wrap_workflow_value(self.get_other_node_variable(one['value']))
             else:
-                ret[one['key']] = one['value']
+                ret[one['key']] = wrap_workflow_value(one['value'])
         return ret
 
     def _parse_code_output(self, result: dict) -> dict:

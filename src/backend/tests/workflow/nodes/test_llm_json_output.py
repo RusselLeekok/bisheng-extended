@@ -1,0 +1,35 @@
+import pytest
+
+from bisheng.workflow.nodes.llm.llm import LLMNode
+
+
+def test_parse_json_output_object():
+    assert LLMNode.parse_json_output('{"name": "bisheng", "score": 1}') == [{
+        "name": "bisheng",
+        "score": 1,
+    }]
+
+
+def test_parse_json_output_array():
+    assert LLMNode.parse_json_output('[{"name": "bisheng"}]') == [{"name": "bisheng"}]
+
+
+def test_parse_json_output_json_fenced_block():
+    assert LLMNode.parse_json_output('```json\n{"name": "bisheng"}\n```') == [{
+        "name": "bisheng",
+    }]
+
+
+def test_parse_json_output_plain_fenced_block():
+    assert LLMNode.parse_json_output('```\n[{"name": "bisheng"}]\n```') == [{"name": "bisheng"}]
+
+
+@pytest.mark.parametrize("content, expected", [
+    ("", []),
+    ("not json", ["not json"]),
+    ('"text"', ["text"]),
+    ("1", [1]),
+    ("null", [None]),
+])
+def test_parse_json_output_always_returns_list(content, expected):
+    assert LLMNode.parse_json_output(content) == expected

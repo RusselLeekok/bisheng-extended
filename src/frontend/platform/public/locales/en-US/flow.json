@@ -401,6 +401,15 @@
         "label": "Show Output in Chat",
         "help": "Enable in Q&A scenarios; disable for report generation or document processing."
       },
+      "output_format": {
+        "label": "Output Format",
+        "help": "When List is selected, model output is always converted into a Python list for direct use in code nodes.",
+        "options": {
+          "text": "Text",
+          "json": "List",
+          "list": "List"
+        }
+      },
       "output": {
         "label": "Output Variable",
         "help": "Stores model output."

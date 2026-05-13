@@ -427,7 +427,7 @@ const workflowTemplate = [
         "name": "true",
         "description": "true",
         "type": "llm",
-        "v": "2",
+        "v": "3",
         "tab": {
             "value": "single",
             "options": [
@@ -519,6 +519,23 @@ const workflowTemplate = [
                         "type": "switch",
                         "help": "true",
                         "value": true
+                    },
+                    {
+                        "key": "output_format",
+                        "label": "true",
+                        "type": "select",
+                        "value": "text",
+                        "options": [
+                            {
+                                "label": "true",
+                                "key": "text"
+                            },
+                            {
+                                "label": "true",
+                                "key": "list"
+                            }
+                        ],
+                        "help": "true"
                     },
                     {
                         "key": "output",

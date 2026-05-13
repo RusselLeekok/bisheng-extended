@@ -454,4 +454,32 @@ const comptibleLLM = (node) => {
 
         node.v = 2
     }
+    if (node.v == 2) {
+        const outputGroup = node.group_params.find(group =>
+            group.params.some(param => param.key === 'output_user' || param.key === 'output')
+        );
+        const hasOutputFormat = outputGroup?.params.some(param => param.key === 'output_format');
+        if (outputGroup && !hasOutputFormat) {
+            const outputUserIndex = outputGroup.params.findIndex(param => param.key === 'output_user');
+            outputGroup.params.splice(outputUserIndex + 1, 0, {
+                key: "output_format",
+                label: "true",
+                type: "select",
+                value: "text",
+                options: [
+                    {
+                        label: "true",
+                        key: "text"
+                    },
+                    {
+                        label: "true",
+                        key: "list"
+                    }
+                ],
+                help: "true"
+            })
+        }
+
+        node.v = 3
+    }
 }

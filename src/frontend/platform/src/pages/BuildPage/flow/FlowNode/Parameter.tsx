@@ -18,6 +18,7 @@ import OutputItem from "./component/OutputItem";
 import QARerankSwitch from "./component/QARerankSwitch";
 import ReportItem from "./component/ReportItem";
 import RetrievalWeightSlider from "./component/RetrievalWeightSlider";
+import SelectItem from "./component/SelectItem";
 import SliderItem, { SwitchSliderItem } from "./component/SliderItem";
 import SqlConfigItem from "./component/SqlConfigItem";
 import SwitchItem from "./component/SwitchItem";
@@ -138,6 +139,9 @@ export default function Parameter({
             />
         case 'switch':
             return <SwitchItem data={item} onChange={handleOnNewValue} i18nPrefix={i18nPrefix}
+            />;
+        case 'select':
+            return <SelectItem data={item} onChange={handleOnNewValue} i18nPrefix={i18nPrefix}
             />;
         case 'var_select':
             return <VarSelectSingleItem
