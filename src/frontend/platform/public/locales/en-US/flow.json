@@ -486,6 +486,14 @@
         "label": "Similarity Threshold",
         "help": "Results below this threshold will be filtered out."
       },
+      "top_k": {
+        "label": "Result Count",
+        "help": "Maximum number of QA answers to return."
+      },
+      "advanced_retrieval_switch": {
+        "label": "Retrieval result re-ranking",
+        "help": "Enabling this will apply a rerank model to reorder QA retrieval results."
+      },
       "retrieved_result": {
         "label": "Retrieved Result"
       }

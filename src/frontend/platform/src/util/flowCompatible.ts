@@ -10,12 +10,58 @@ export const flowVersionCompatible = (flow) => {
             case 'agent': comptibleAgent(node.data); break;
             case 'output': comptibleOutput(node.data); break;
             case 'llm': comptibleLLM(node.data); break;
+            case 'qa_retriever': comptibleQARetriever(node.data); break;
             case 'rag': comptibleRag(node.data); break;
             case 'knowledge_retriever': comptibleKnowledgeRetriever(node.data); break;
         }
     })
     return flow
 }
+
+const comptibleQARetriever = (node) => {
+    if (!node.v) {
+        node.v = 1;
+    }
+    const retrievalGroup = node.group_params[0];
+    const topKParamExists = retrievalGroup.params.find(p => p.key === 'top_k');
+    if (!topKParamExists) {
+        const scoreIndex = retrievalGroup.params.findIndex(p => p.key === 'score');
+        const topKParam = {
+            key: "top_k",
+            label: "true",
+            type: "number",
+            value: 1,
+            min: 1,
+            max: 16384,
+            help: "true"
+        };
+        retrievalGroup.params.splice(scoreIndex + 1, 0, topKParam);
+    } else {
+        topKParamExists.max = 16384;
+    }
+    if (node.v == 1) {
+        node.v = 2;
+    }
+    const advancedRetrievalExists = retrievalGroup.params.some(p => p.key === 'advanced_retrieval_switch');
+    if (!advancedRetrievalExists) {
+        const topKIndex = retrievalGroup.params.findIndex(p => p.key === 'top_k');
+        const advancedRetrievalParam = {
+            key: "advanced_retrieval_switch",
+            label: "true",
+            type: "qa_rerank_switch",
+            value: {
+                rerank_flag: false,
+                rerank_model: ""
+            },
+            help: "true"
+        };
+        retrievalGroup.params.splice(topKIndex + 1, 0, advancedRetrievalParam);
+    }
+    if (node.v == 2) {
+        node.v = 3;
+    }
+}
+
 const comptibleRag = (node) => {
     if (!node.v) {
         node.v = 1

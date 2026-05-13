@@ -15,6 +15,7 @@ import KnowledgeSelectItem from "./component/KnowledgeSelectItem";
 import MetadataFilter from "./component/MetadataFilter";
 import ModelItem from "./component/ModelItem";
 import OutputItem from "./component/OutputItem";
+import QARerankSwitch from "./component/QARerankSwitch";
 import ReportItem from "./component/ReportItem";
 import RetrievalWeightSlider from "./component/RetrievalWeightSlider";
 import SliderItem, { SwitchSliderItem } from "./component/SliderItem";
@@ -232,6 +233,9 @@ export default function Parameter({
             />;
         case 'search_switch':
             return <RetrievalWeightSlider data={item} onChange={handleOnNewValue} onValidate={bindValidate} i18nPrefix={i18nPrefix}
+            />;
+        case 'qa_rerank_switch':
+            return <QARerankSwitch data={item} onChange={handleOnNewValue} onValidate={bindValidate} i18nPrefix={i18nPrefix}
             />;
         case "metadata_filter": return (
             <MetadataFilter

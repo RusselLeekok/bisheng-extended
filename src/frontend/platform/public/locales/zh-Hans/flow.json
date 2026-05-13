@@ -487,6 +487,14 @@
         "label": "相似度阈值",
         "help": "低于阈值的结果将会被过滤"
       },
+      "top_k": {
+        "label": "返回结果数",
+        "help": "最多返回的 QA 答案数量"
+      },
+      "advanced_retrieval_switch": {
+        "label": "检索结果重排",
+        "help": "开启后，将使用重排模型对 QA 检索结果进行二次排序"
+      },
       "retrieved_result": {
         "label": "检索结果"
       }

@@ -707,7 +707,7 @@ const workflowTemplate = [
         "name": "true",
         "description": "true",
         "type": "qa_retriever",
-        "v": "1",
+        "v": "3",
         "group_params": [
             {
                 "name": "检索设置",
@@ -739,6 +739,25 @@ const workflowTemplate = [
                             0.99
                         ],
                         "step": 0.01,
+                        "help": "true"
+                    },
+                    {
+                        "key": "top_k",
+                        "label": "true",
+                        "type": "number",
+                        "value": 1,
+                        "min": 1,
+                        "max": 16384,
+                        "help": "true"
+                    },
+                    {
+                        "key": "advanced_retrieval_switch",
+                        "label": "true",
+                        "type": "qa_rerank_switch",
+                        "value": {
+                            "rerank_flag": false,
+                            "rerank_model": ""
+                        },
                         "help": "true"
                     }
                 ]

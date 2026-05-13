@@ -487,6 +487,14 @@
         "label": "類似度閾値",
         "help": "閾値未満の結果はフィルタリングされます"
       },
+      "top_k": {
+        "label": "返す結果数",
+        "help": "返す QA 回答の最大数"
+      },
+      "advanced_retrieval_switch": {
+        "label": "検索結果の再ランキング",
+        "help": "オンにすると、QA 検索結果を再ランキングモデルで二次的に並べ替えます"
+      },
       "retrieved_result": {
         "label": "検索結果"
       }
