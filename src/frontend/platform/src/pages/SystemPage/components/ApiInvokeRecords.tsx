@@ -66,15 +66,33 @@ type FilterState = {
   end_time?: Date;
 };
 
-const initFilters: FilterState = {
-  flow_name: "",
-  api_key_name: "",
-};
+function createTodayFilters(): FilterState {
+  const startTime = new Date();
+  startTime.setHours(0, 0, 0, 0);
 
-function formatFilterTime(value?: Date, endOfDay = false) {
+  const endTime = new Date();
+  endTime.setHours(23, 59, 59, 999);
+
+  return {
+    flow_name: "",
+    api_key_name: "",
+    start_time: startTime,
+    end_time: endTime,
+  };
+}
+
+function formatFilterTime(value?: Date) {
   if (!value) return undefined;
-  const time = formatDate(value, "yyyy-MM-dd HH:mm:ss");
-  return endOfDay ? time.replace("00:00:00", "23:59:59") : time;
+  return formatDate(value, "yyyy-MM-dd HH:mm:ss");
+}
+
+function formatFiltersForRequest(filters: FilterState) {
+  return {
+    flow_name: filters.flow_name.trim(),
+    api_key_name: filters.api_key_name.trim(),
+    start_time: formatFilterTime(filters.start_time),
+    end_time: formatFilterTime(filters.end_time),
+  };
 }
 
 function getCategoryLabel(category?: string) {
@@ -166,8 +184,9 @@ function ApiInvokeDetail({ record }: { record: ApiInvokeRecord }) {
 }
 
 export default function ApiInvokeRecords() {
+  const defaultFilters = useMemo(() => createTodayFilters(), []);
   const { page, pageSize, data, total, setPage, filterData } = useTable(
-    { pageSize: 20 },
+    { pageSize: 20, ...formatFiltersForRequest(defaultFilters) },
     (param) =>
       getApiInvokeRecordsApi({
         page: param.page,
@@ -178,29 +197,20 @@ export default function ApiInvokeRecords() {
         end_time: param.end_time,
       })
   );
-  const [filters, setFilters] = useState<FilterState>({ ...initFilters });
+  const [filters, setFilters] = useState<FilterState>(defaultFilters);
   const [current, setCurrent] = useState<ApiInvokeRecord | null>(null);
 
   const tableData = useMemo(() => (data || []) as ApiInvokeRecord[], [data]);
   const tableTotal = total || tableData.length;
 
   const handleFilter = () => {
-    filterData({
-      flow_name: filters.flow_name.trim(),
-      api_key_name: filters.api_key_name.trim(),
-      start_time: formatFilterTime(filters.start_time),
-      end_time: formatFilterTime(filters.end_time, true),
-    });
+    filterData(formatFiltersForRequest(filters));
   };
 
   const handleReset = () => {
-    setFilters({ ...initFilters });
-    filterData({
-      flow_name: "",
-      api_key_name: "",
-      start_time: undefined,
-      end_time: undefined,
-    });
+    const todayFilters = createTodayFilters();
+    setFilters(todayFilters);
+    filterData(formatFiltersForRequest(todayFilters));
   };
 
   return (
@@ -226,6 +236,9 @@ export default function ApiInvokeRecords() {
           <div className="w-[180px]">
             <DatePicker
               value={filters.start_time}
+              showTime
+              panelMode="datetime-wheel"
+              dateFormat="yyyy-MM-dd HH:mm:ss"
               placeholder="开始时间"
               onChange={(value) => setFilters({ ...filters, start_time: value })}
             />
@@ -233,6 +246,9 @@ export default function ApiInvokeRecords() {
           <div className="w-[180px]">
             <DatePicker
               value={filters.end_time}
+              showTime
+              panelMode="datetime-wheel"
+              dateFormat="yyyy-MM-dd HH:mm:ss"
               placeholder="结束时间"
               onChange={(value) => setFilters({ ...filters, end_time: value })}
             />

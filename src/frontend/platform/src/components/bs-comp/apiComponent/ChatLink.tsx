@@ -36,12 +36,12 @@ const BrowserSkeleton = ({ size = '', theme = defaultShareTheme }: { size?: stri
               className="w-[220px] space-y-3 rounded-lg border p-4 shadow-sm"
               style={{ color: previewStyle['--share-text'], fontSize: previewStyle['--share-font-size'] }}
             >
-              <p className="font-medium leading-5">文章撰写助手。</p>
+              <p className="font-medium leading-5">助手主题演示</p>
               <div
                 className="rounded-xl p-3 leading-6"
                 style={{ background: previewStyle['--share-bot-bubble'] || '#F5F6F8' }}
               >
-                根据主题生成一段示例回复，字体颜色和大小会跟随左侧配置。
+                助手回复会使用这里的气泡颜色，并展示设置的字体颜色和字号。
               </div>
               <div className="flex items-center">
                 <div
@@ -61,12 +61,12 @@ const BrowserSkeleton = ({ size = '', theme = defaultShareTheme }: { size?: stri
               className="space-y-4 rounded-lg border border-border bg-white/20 p-4 shadow-sm"
               style={{ color: previewStyle['--share-text'], fontSize: previewStyle['--share-font-size'] }}
             >
-              <p className="font-medium leading-6">文章助手主题演示</p>
+              <p className="font-medium leading-6">主题演示</p>
               <div
                 className="rounded-2xl p-4 leading-7"
                 style={{ background: previewStyle['--share-bot-bubble'] || '#F5F6F8' }}
               >
-                助手/工作流回复会使用这里的气泡颜色，并展示你设置的字体颜色和字号。
+                助手/工作流回复会使用这里的气泡颜色，并展示设置的字体颜色和字号。
               </div>
               <div className="flex items-center">
                 <div
@@ -91,7 +91,7 @@ const enum API_TYPE {
   FLOW = 'flow',
 }
 
-const NoLoginLink = ({ type, noLogin = false }) => {
+const ChatLink = ({ type, noLogin = false }) => {
   const [isCopied, setIsCopied] = useState<boolean>(false);
   const [embed, setEmbed] = useState(false);
   const [shareTheme, setShareTheme] = useState<ShareTheme>({ ...defaultShareTheme });
@@ -114,8 +114,8 @@ const NoLoginLink = ({ type, noLogin = false }) => {
   }, [id, noLogin, type]);
 
   const themedUrl = useMemo(() => {
-    return noLogin ? appendShareThemeToUrl(url, shareTheme) : url;
-  }, [noLogin, shareTheme, url]);
+    return appendShareThemeToUrl(url, shareTheme);
+  }, [shareTheme, url]);
 
   const embedCode = useMemo(() => {
     if (embed) return `<script
@@ -147,20 +147,16 @@ const NoLoginLink = ({ type, noLogin = false }) => {
         </AlertDescription>
       </Alert>
 
-      {noLogin && (
-        <>
-          <h3 className="mb-2 mt-8 text-lg font-bold">分享页主题</h3>
-          <Card className="mb-4">
-            <CardContent className="grid gap-6 pt-6 lg:grid-cols-[minmax(320px,1fr)_minmax(360px,1fr)]">
-              <ShareThemeConfig value={shareTheme} onChange={setShareTheme} />
-              <div className="rounded-lg bg-muted/30 p-3">
-                <p className="mb-2 text-sm font-medium text-foreground">主题演示</p>
-                <BrowserSkeleton theme={shareTheme} />
-              </div>
-            </CardContent>
-          </Card>
-        </>
-      )}
+      <h3 className="mb-2 mt-8 text-lg font-bold">分享页主题</h3>
+      <Card className="mb-4">
+        <CardContent className="grid gap-6 pt-6 lg:grid-cols-[minmax(320px,1fr)_minmax(360px,1fr)]">
+          <ShareThemeConfig value={shareTheme} onChange={setShareTheme} />
+          <div className="rounded-lg bg-muted/30 p-3">
+            <p className="mb-2 text-sm font-medium text-foreground">主题演示</p>
+            <BrowserSkeleton theme={shareTheme} />
+          </div>
+        </CardContent>
+      </Card>
 
       <h3 className="mb-2 mt-8 text-lg font-bold">{t('api.publishAsStandalonePage')}</h3>
       <Card className="mb-4">
@@ -230,4 +226,4 @@ const NoLoginLink = ({ type, noLogin = false }) => {
   );
 };
 
-export default NoLoginLink;
+export default ChatLink;

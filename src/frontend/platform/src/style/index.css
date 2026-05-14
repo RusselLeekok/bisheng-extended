@@ -263,7 +263,28 @@
 }
 
 .bs-share-theme [data-share-role="message-text"],
-.bs-share-theme [data-share-role="message-text"] * {
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown {
   color: inherit !important;
   font-size: var(--share-font-size, 14px) !important;
+}
+
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown p,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown li,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown table,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown blockquote,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown strong,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown em,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h1,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h2,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h3,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h4,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h5,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h6 {
+  color: inherit !important;
+  font-size: inherit !important;
+}
+
+.bs-share-theme [data-share-role="message-text"] .codeblock,
+.bs-share-theme [data-share-role="message-text"] .codeblock * {
+  font-size: 16px;
 }

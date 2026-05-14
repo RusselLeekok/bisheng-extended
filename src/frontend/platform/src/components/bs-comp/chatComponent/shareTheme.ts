@@ -85,6 +85,7 @@ export const resolveShareAssetUrl = (url?: string) => {
     if (!url) return "";
     if (/^(https?:)?\/\//.test(url) || url.startsWith("data:")) return url;
     const baseUrl = __APP_ENV__.BASE_URL === "/" ? "" : __APP_ENV__.BASE_URL.replace(/\/$/, "");
+    if (url.startsWith("icon/")) return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(url)}`;
     if (baseUrl && url.startsWith(baseUrl)) return url;
     if (url.startsWith("/")) return `${baseUrl}${url}`;
     return `${baseUrl}/${url}`;

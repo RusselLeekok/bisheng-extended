@@ -6,6 +6,7 @@ from uuid import UUID
 
 import yaml
 from fastapi import APIRouter, Body, Depends, HTTPException, Path, Request, UploadFile
+from fastapi.responses import Response
 from loguru import logger
 
 from bisheng.api.v1.schemas import (ProcessResponse, UploadFileResponse,
@@ -24,6 +25,7 @@ from bisheng.common.services.config_service import settings as bisheng_settings
 from bisheng.core.cache.redis_manager import get_redis_client_sync
 from bisheng.core.cache.utils import save_uploaded_file, upload_file_to_minio
 from bisheng.core.logger import trace_id_var
+from bisheng.core.storage.minio.minio_manager import get_minio_storage
 from bisheng.database.models.flow import FlowDao, FlowType
 from bisheng.database.models.message import ChatMessage, ChatMessageDao
 from bisheng.database.models.session import MessageSession, MessageSessionDao
@@ -358,7 +360,7 @@ async def _upload_file(file: UploadFile, object_name_prefix: str, file_supports:
     file_ext = file.filename.split('.')[-1].lower()
     if file_supports and file_ext not in file_supports:
         raise UploadFileExtError()
-    object_name = f'{object_name_prefix}/{generate_uuid()}.png'
+    object_name = f'{object_name_prefix}/{generate_uuid()}.{file_ext}'
     file_path = await upload_file_to_minio(file, object_name=object_name, bucket_name=bucket_name)
     if not isinstance(file_path, str):
         file_path = str(file_path)
@@ -377,13 +379,45 @@ async def upload_icon(request: Request,
         bucket = bisheng_settings.object_storage.minio.public_bucket
         resp = await _upload_file(file,
                                   object_name_prefix='icon',
-                                  file_supports=['jpeg', 'jpg', 'png'],
+                                  file_supports=['jpeg', 'jpg', 'png', 'webp'],
                                   bucket_name=bucket)
         return resp_200(data=resp)
     except Exception as e:
         raise e
     finally:
         await file.close()
+
+
+@router.get('/upload/icon/preview')
+async def preview_icon(path: str):
+    path_parts = path.split('/') if path else []
+    file_ext = path.rsplit('.', 1)[-1].lower() if '.' in path else ''
+    media_type_map = {
+        'jpg': 'image/jpeg',
+        'jpeg': 'image/jpeg',
+        'png': 'image/png',
+        'webp': 'image/webp',
+    }
+
+    if (
+            not path
+            or not path.startswith('icon/')
+            or path.startswith('/')
+            or '\\' in path
+            or '..' in path_parts
+            or file_ext not in media_type_map
+    ):
+        raise HTTPException(status_code=400, detail='invalid icon path')
+
+    try:
+        minio_client = await get_minio_storage()
+        bucket = bisheng_settings.object_storage.minio.public_bucket
+        file_data = await minio_client.get_object(bucket_name=bucket, object_name=path)
+    except Exception as e:
+        logger.warning(f'preview icon failed path={path}, error={e}')
+        raise HTTPException(status_code=404, detail='icon not found') from e
+
+    return Response(content=file_data, media_type=media_type_map[file_ext])
 
 
 @router.post('/upload/workflow/{workflow_id}')
