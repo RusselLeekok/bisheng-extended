@@ -16,11 +16,12 @@ export default function ChatComponent({
     onClickClear,
     chat,
     loadMore = () => { },
-    version
+    version,
+    shareTheme
 }) {
 
     return <div className="relative h-full">
-        <MessagePanne logo={logo} debug={debug} version={version} useName={useName} guideWord={guideWord} loadMore={loadMore} chat={chat}></MessagePanne>
+        <MessagePanne logo={logo} debug={debug} version={version} useName={useName} guideWord={guideWord} loadMore={loadMore} chat={chat} shareTheme={shareTheme}></MessagePanne>
         <ChatInput clear={clear} questions={questions} version={version} form={form} wsUrl={wsUrl} inputForm={inputForm} onBeforSend={onBeforSend} onClickClear={onClickClear}></ChatInput>
     </div>
 };

@@ -1,3 +1,4 @@
+import { appendShareThemeToUrl, defaultShareTheme, getShareThemeStyle, ShareTheme } from '@/components/bs-comp/chatComponent/shareTheme';
 import { Alert, AlertDescription } from '@/components/bs-ui/alert';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/bs-ui/card';
 import Skeleton from '@/components/bs-ui/skeleton';
@@ -6,62 +7,96 @@ import { Check, CircleX, Clipboard, Info } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router-dom';
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneDark } from "react-syntax-highlighter/dist/cjs/styles/prism";
+import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
+import { oneDark } from 'react-syntax-highlighter/dist/cjs/styles/prism';
+import ShareThemeConfig from './ShareThemeConfig';
 
-const BorwserSkeleton = ({ size = '' }) => {
-  return <div className="p-4 rounded-lg max-w-lg mx-auto">
-    {/* 浏览器窗口的骨架 */}
-    <div className="border border-border rounded-lg overflow-hidden">
-      {/* 浏览器顶部导航栏骨架 */}
-      <div className="p-2 bg-accent flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <Skeleton className="h-4 w-4 rounded-full" /> {/* 浏览器左上角圆形图标 */}
-          <Skeleton className="h-4 w-4 rounded-full" />
-          <Skeleton className="h-4 w-4 rounded-full" />
-        </div>
-        <Skeleton className="h-4 w-1/2 rounded" /> {/* 浏览器地址栏骨架 */}
-        <Skeleton className="h-4 w-4 rounded" /> {/* 浏览器右上角按钮 */}
-      </div>
+const BrowserSkeleton = ({ size = '', theme = defaultShareTheme }: { size?: string; theme?: ShareTheme }) => {
+  const previewStyle = getShareThemeStyle(theme);
 
-      {/* 聊天窗口的骨架 */}
-      {
-        size ? <div className="p-4 bg-white flex justify-end items-end">
-          <div className="border w-[200px] rounded-lg p-4 space-y-4">
-            <Skeleton className="h-4 w-3/4 rounded" /> {/* 聊天标题 */}
-            <Skeleton className="h-44 w-full rounded" /> {/* 聊天内容区域 */}
-            <div className="flex items-center">
-              <Skeleton className="h-6 w-full rounded" /> {/* 输入框骨架 */}
-              <Skeleton className="h-6 w-16 ml-2 rounded" /> {/* 发送按钮骨架 */}
-            </div>
+  return (
+    <div className="mx-auto max-w-lg rounded-lg p-4">
+      <div
+        className="overflow-hidden rounded-lg border border-border shadow-sm"
+        style={{ background: previewStyle['--share-bg'] || '#fff' }}
+      >
+        <div className="flex items-center justify-between bg-accent p-2">
+          <div className="flex items-center space-x-2">
+            <Skeleton className="h-4 w-4 rounded-full" />
+            <Skeleton className="h-4 w-4 rounded-full" />
+            <Skeleton className="h-4 w-4 rounded-full" />
           </div>
-          <CircleX className='h-6 w-6 text-foreground' />
+          <Skeleton className="h-4 w-1/2 rounded" />
+          <Skeleton className="h-4 w-4 rounded" />
         </div>
-          : <div className="p-4 bg-white">
-            <div className="border border-border rounded-lg p-4 space-y-4">
-              <Skeleton className="h-6 w-3/4 rounded" /> {/* 聊天标题 */}
-              <Skeleton className="h-40 w-full rounded" /> {/* 聊天内容区域 */}
+
+        {size ? (
+          <div className="flex min-h-[270px] items-end justify-end p-4">
+            <div
+              className="w-[220px] space-y-3 rounded-lg border p-4 shadow-sm"
+              style={{ color: previewStyle['--share-text'], fontSize: previewStyle['--share-font-size'] }}
+            >
+              <p className="font-medium leading-5">文章撰写助手。</p>
+              <div
+                className="rounded-xl p-3 leading-6"
+                style={{ background: previewStyle['--share-bot-bubble'] || '#F5F6F8' }}
+              >
+                根据主题生成一段示例回复，字体颜色和大小会跟随左侧配置。
+              </div>
               <div className="flex items-center">
-                <Skeleton className="h-8 w-full rounded" /> {/* 输入框骨架 */}
-                <Skeleton className="h-8 w-16 ml-2 rounded" /> {/* 发送按钮骨架 */}
+                <div
+                  className="rounded-xl px-3 py-2 leading-5"
+                  style={{ background: previewStyle['--share-user-bubble'] || '#EEF2FF' }}
+                >
+                  用户消息
+                </div>
+                <Skeleton className="ml-2 h-6 w-16 rounded" />
+              </div>
+            </div>
+            <CircleX className="h-6 w-6 text-foreground" />
+          </div>
+        ) : (
+          <div className="min-h-[300px] p-4">
+            <div
+              className="space-y-4 rounded-lg border border-border bg-white/20 p-4 shadow-sm"
+              style={{ color: previewStyle['--share-text'], fontSize: previewStyle['--share-font-size'] }}
+            >
+              <p className="font-medium leading-6">文章助手主题演示</p>
+              <div
+                className="rounded-2xl p-4 leading-7"
+                style={{ background: previewStyle['--share-bot-bubble'] || '#F5F6F8' }}
+              >
+                助手/工作流回复会使用这里的气泡颜色，并展示你设置的字体颜色和字号。
+              </div>
+              <div className="flex items-center">
+                <div
+                  className="rounded-2xl px-4 py-3 leading-6"
+                  style={{ background: previewStyle['--share-user-bubble'] || '#EEF2FF' }}
+                >
+                  用户消息也会同步预览
+                </div>
+                <Skeleton className="ml-2 h-8 w-16 rounded" />
               </div>
             </div>
           </div>
-      }
+        )}
+      </div>
     </div>
-  </div>
-}
+  );
+};
 
 const enum API_TYPE {
   ASSISTANT = 'assistant',
   SKILL = 'skill',
-  FLOW = 'flow'
+  FLOW = 'flow',
 }
 
 const NoLoginLink = ({ type, noLogin = false }) => {
-  const [isCopied, setIsCopied] = useState<Boolean>(false);
-  const { t } = useTranslation()
-  const { id } = useParams()
+  const [isCopied, setIsCopied] = useState<boolean>(false);
+  const [embed, setEmbed] = useState(false);
+  const [shareTheme, setShareTheme] = useState<ShareTheme>({ ...defaultShareTheme });
+  const { t } = useTranslation();
+  const { id } = useParams();
 
   const copyToClipboard = (code: string) => {
     setIsCopied(true);
@@ -69,114 +104,124 @@ const NoLoginLink = ({ type, noLogin = false }) => {
       setTimeout(() => {
         setIsCopied(false);
       }, 2000);
-    })
-  }
+    });
+  };
 
-  const [embed, setEmbed] = useState(false)
   const url = useMemo(() => {
-    const loginUrl = `${location.origin}${__APP_ENV__.BASE_URL}/chat/${type}/auth/${id}`
-    const noLoginUrl = `${location.origin}${__APP_ENV__.BASE_URL}/chat/${type === API_TYPE.SKILL ? '' : type+'/'}${id}`
+    const loginUrl = `${location.origin}${__APP_ENV__.BASE_URL}/chat/${type}/auth/${id}`;
+    const noLoginUrl = `${location.origin}${__APP_ENV__.BASE_URL}/chat/${type === API_TYPE.SKILL ? '' : type + '/'}${id}`;
     return noLogin ? noLoginUrl : loginUrl;
-  }, [type, noLogin])
+  }, [id, noLogin, type]);
+
+  const themedUrl = useMemo(() => {
+    return noLogin ? appendShareThemeToUrl(url, shareTheme) : url;
+  }, [noLogin, shareTheme, url]);
 
   const embedCode = useMemo(() => {
     if (embed) return `<script
   src="${location.origin}/iframe.js"
   id="chatbot-iframe-script"
-  data-bot-src="${url}"
+  data-bot-src="${themedUrl}"
   data-drag="true"
   data-open-icon="${location.origin}/assets/user.png"
   data-close-icon="${location.origin}/logo-small-dark.png"
   defer
 ></script>
 <script>console.log("chat ready")</script>
-`
+`;
 
     return `<iframe
-  src="${url}"
+  src="${themedUrl}"
   style="width: 100%; height: 100%; min-height: 700px"
   frameborder="0"
   allow="fullscreen;clipboard-write">
-</iframe>`
-  }, [embed, url])
+</iframe>`;
+  }, [embed, themedUrl]);
 
   return (
-    <section className='pb-20 max-w-[1600px]'>
-      <Alert className='mb-4'>
+    <section className="max-w-[1600px] pb-20">
+      <Alert className="mb-4">
         <Info className="h-4 w-4" />
-        <AlertDescription className='mt-0.5'>
-          {noLogin
-            ? t('api.noLoginLinkDescription')
-            : t('api.loginLinkDescription')}
+        <AlertDescription className="mt-0.5">
+          {noLogin ? t('api.noLoginLinkDescription') : t('api.loginLinkDescription')}
         </AlertDescription>
       </Alert>
 
-      <h3 className="text-lg font-bold mt-8 mb-2">{t('api.publishAsStandalonePage')}</h3>
-      <Card className='mb-4'>
-        <CardHeader className='pt-2 pb-0'>
-          <CardTitle className='flex justify-between items-center'>
+      {noLogin && (
+        <>
+          <h3 className="mb-2 mt-8 text-lg font-bold">分享页主题</h3>
+          <Card className="mb-4">
+            <CardContent className="grid gap-6 pt-6 lg:grid-cols-[minmax(320px,1fr)_minmax(360px,1fr)]">
+              <ShareThemeConfig value={shareTheme} onChange={setShareTheme} />
+              <div className="rounded-lg bg-muted/30 p-3">
+                <p className="mb-2 text-sm font-medium text-foreground">主题演示</p>
+                <BrowserSkeleton theme={shareTheme} />
+              </div>
+            </CardContent>
+          </Card>
+        </>
+      )}
+
+      <h3 className="mb-2 mt-8 text-lg font-bold">{t('api.publishAsStandalonePage')}</h3>
+      <Card className="mb-4">
+        <CardHeader className="pb-0 pt-2">
+          <CardTitle className="flex items-center justify-between">
             <p>{t('api.copyLinkToBrowser')}</p>
-            <div>
-              <button
-                className="flex items-center gap-1.5 rounded bg-none p-1 text-xs text-gray-500 dark:text-gray-300"
-                onClick={() => copyToClipboard(url)}
-              >
-                {isCopied ? <Check size={18} /> : <Clipboard size={15} />}
-              </button>
-            </div>
+            <button
+              className="flex items-center gap-1.5 rounded bg-none p-1 text-xs text-gray-500 dark:text-gray-300"
+              onClick={() => copyToClipboard(themedUrl)}
+            >
+              {isCopied ? <Check size={18} /> : <Clipboard size={15} />}
+            </button>
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <SyntaxHighlighter
-            className="w-full overflow-auto custom-scroll"
-            language={'javascript'}
-            style={oneDark}
-          >
-            {url}
+          <SyntaxHighlighter className="custom-scroll w-full overflow-auto" language="javascript" style={oneDark}>
+            {themedUrl}
           </SyntaxHighlighter>
         </CardContent>
       </Card>
 
-      <h3 className="text-lg font-bold mt-8 mb-2">{t('api.embedIntoWebsite')}</h3>
-      <div className='flex gap-2 mb-4'>
-        <Card className={`w-1/2 dark:bg-[#111] cursor-pointer border-2 ${embed ? '' : 'border-primary hover:border-primary dark:hover:border-primary'}`} onClick={() => setEmbed(false)}>
-          <CardHeader className='pt-2 pb-0'>
+      <h3 className="mb-2 mt-8 text-lg font-bold">{t('api.embedIntoWebsite')}</h3>
+      <div className="mb-4 flex gap-2">
+        <Card
+          className={`w-1/2 cursor-pointer border-2 dark:bg-[#111] ${embed ? '' : 'border-primary hover:border-primary dark:hover:border-primary'}`}
+          onClick={() => setEmbed(false)}
+        >
+          <CardHeader className="pb-0 pt-2">
             <CardTitle>{t('api.styleOne')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <BorwserSkeleton />
+            <BrowserSkeleton theme={shareTheme} />
           </CardContent>
         </Card>
-        <Card className={`w-1/2 dark:bg-[#111] cursor-pointer border-2 ${embed ? 'border-primary hover:border-primary dark:hover:border-primary' : ''}`} onClick={() => setEmbed(true)}>
-          <CardHeader className='pt-2 pb-0'>
+        <Card
+          className={`w-1/2 cursor-pointer border-2 dark:bg-[#111] ${embed ? 'border-primary hover:border-primary dark:hover:border-primary' : ''}`}
+          onClick={() => setEmbed(true)}
+        >
+          <CardHeader className="pb-0 pt-2">
             <CardTitle>{t('api.styleTwo')}</CardTitle>
           </CardHeader>
           <CardContent>
-            <BorwserSkeleton size='small' />
+            <BrowserSkeleton size="small" theme={shareTheme} />
           </CardContent>
         </Card>
       </div>
 
       <Card>
-        <CardHeader className='pt-2 pb-0'>
-          <CardTitle className='flex justify-between items-center'>
+        <CardHeader className="pb-0 pt-2">
+          <CardTitle className="flex items-center justify-between">
             <p>{t('api.embedCodeDescription')}</p>
-            <div>
-              <button
-                className="flex items-center gap-1.5 rounded bg-none p-1 text-xs text-gray-500 dark:text-gray-300"
-                onClick={() => copyToClipboard(embedCode)}
-              >
-                {isCopied ? <Check size={18} /> : <Clipboard size={15} />}
-              </button>
-            </div>
+            <button
+              className="flex items-center gap-1.5 rounded bg-none p-1 text-xs text-gray-500 dark:text-gray-300"
+              onClick={() => copyToClipboard(embedCode)}
+            >
+              {isCopied ? <Check size={18} /> : <Clipboard size={15} />}
+            </button>
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <SyntaxHighlighter
-            className="w-full overflow-auto custom-scroll"
-            language={'javascript'}
-            style={oneDark}
-          >
+          <SyntaxHighlighter className="custom-scroll w-full overflow-auto" language="javascript" style={oneDark}>
             {embedCode}
           </SyntaxHighlighter>
         </CardContent>

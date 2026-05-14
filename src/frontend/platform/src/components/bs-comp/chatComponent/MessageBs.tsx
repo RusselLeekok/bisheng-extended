@@ -88,11 +88,11 @@ export default function MessageBs({ debug,start,version, mark = false, logo, dat
                         <span className="text-slate-400 text-sm">{formatStrTime(data.create_time,  t('short'))}</span>
                     </div>
                 </div>
-                <div className="min-h-8 px-6 py-4 rounded-2xl bg-[#F5F6F8] dark:bg-[#313336]">
+                <div className="min-h-8 px-6 py-4 rounded-2xl bg-[#F5F6F8] dark:bg-[#313336]" data-share-role="bot-bubble">
                     <div className="flex gap-2">
                         {logo}
                         {data.message.toString() ?
-                            <div ref={messageRef} className="text-sm max-w-[calc(100%-24px)]">
+                            <div ref={messageRef} className="text-sm max-w-[calc(100%-24px)]" data-share-role="message-text">
                                 {<MessageMarkDown message={message} version={version}/>}
                                 {/* @user */}
                                 {data.receiver && <p className="text-blue-500 text-sm">@ {data.receiver.user_name}</p>}

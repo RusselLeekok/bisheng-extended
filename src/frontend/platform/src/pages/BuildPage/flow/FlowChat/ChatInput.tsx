@@ -528,7 +528,7 @@ export default function ChatInput({ autoRun, version, clear, form, wsUrl, onBefo
     const remainingInputLength = chatInputMaxLength - inputLength
     const isInputLimitReached = remainingInputLength <= 0
 
-    return <div className="absolute bottom-0 w-full pt-1 bg-[#fff] dark:bg-[#1B1B1B] z-10">
+    return <div className="absolute bottom-0 w-full pt-1 bg-[#fff] dark:bg-[#1B1B1B] z-10" data-share-role="chat-input-wrapper">
         {isDragging && <DragDropOverlay />}
         <div className={`relative pr-4 ${clear && 'pl-9'}`}>
 
@@ -599,6 +599,7 @@ export default function ChatInput({ autoRun, version, clear, form, wsUrl, onBefo
                 onInput={handleTextAreaHeight}
                 onPaste={handlePaste}
                 placeholder={placholder}
+                data-share-role="chat-input"
                 className={"resize-none py-4 pr-10 text-md min-h-6 max-h-[200px] scrollbar-hide dark:bg-[#131415] text-gray-800" + (form && ' pl-10')}
                 onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
@@ -608,11 +609,11 @@ export default function ChatInput({ autoRun, version, clear, form, wsUrl, onBefo
                 }}
             ></Textarea>
         </div>
-        <div className={`flex justify-end gap-2 pt-1 pr-6 text-xs ${isInputLimitReached ? 'text-red-500' : 'text-gray-400'}`}>
+        <div className={`flex justify-end gap-2 pt-1 pr-6 text-xs ${isInputLimitReached ? 'text-red-500' : 'text-gray-400'}`} data-share-role="chat-tip">
             <span>{isInputLimitReached ? `已达到 ${chatInputMaxLength} 字符上限` : `还可输入 ${remainingInputLength} 字符`}</span>
             <span>{inputLength}/{chatInputMaxLength}</span>
         </div>
-        <p className="text-center text-sm pt-1 pb-4 text-gray-400">{appConfig.dialogTips}</p>
+        <p className="text-center text-sm pt-1 pb-4 text-gray-400" data-share-role="chat-tip">{appConfig.dialogTips}</p>
     </div>
 };
 

@@ -1,6 +1,7 @@
 
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
 import ChatComponent from "@/components/bs-comp/chatComponent";
+import { getShareThemeStyle, resolveShareAssetUrl } from "@/components/bs-comp/chatComponent/shareTheme";
 import { useMessageStore } from "@/components/bs-comp/chatComponent/messageStore";
 import { useToast } from "@/components/bs-ui/toast/use-toast";
 import { locationContext } from "@/contexts/locationContext";
@@ -18,7 +19,7 @@ import { validateNode } from "../../../utils";
 import ChatReportForm from "../components/ChatReportForm";
 import ForcePrompt from "./ForcePrompt";
 
-export default function ChatPanne({ customWsHost = '', chatList, chat, appendHistory = false, data, version = 'v1' }) {
+export default function ChatPanne({ customWsHost = '', chatList, chat, appendHistory = false, data, version = 'v1', shareTheme = {} }) {
     const { id, chatId, type } = data
     const { t } = useTranslation()
 
@@ -37,6 +38,14 @@ export default function ChatPanne({ customWsHost = '', chatList, chat, appendHis
     }, [])
 
     const [autoRun, setAutoRun] = useState(false)
+    const isExternalShare = version === 'v2' && !!customWsHost
+    const shareStyle = isExternalShare ? getShareThemeStyle(shareTheme) : undefined
+    const renderLogo = (name, logo, flowType) => {
+        if (isExternalShare && shareTheme?.botIcon) {
+            return <img className="h-6 w-6 rounded-full object-cover" src={resolveShareAssetUrl(shareTheme.botIcon)} alt="" />
+        }
+        return <AppAvator id={name} url={logo} flowType={flowType} ></AppAvator>
+    }
     // console.log('autoRun :>> ', autoRun);
     const init = async () => {
         const isV1 = version === 'v1';
@@ -224,23 +233,24 @@ export default function ChatPanne({ customWsHost = '', chatList, chat, appendHis
 
     if (!(flow || assistant || workflow)) {
         return <div
-            className="flex-1 chat-box h-full overflow-hidden bs-chat-bg relative"
-            style={{ backgroundImage: `url(${__APP_ENV__.BASE_URL}/assets/points.png)` }}
+            className={`flex-1 chat-box h-full overflow-hidden bs-chat-bg relative ${isExternalShare ? 'bs-share-theme' : ''}`}
+            style={isExternalShare ? shareStyle : { backgroundImage: `url(${__APP_ENV__.BASE_URL}/assets/points.png)` }}
         > </div>
     }
 
-    return <div className="flex-1 min-w-0 min-h-0 bs-chat-bg" >
+    return <div className={`flex-1 min-w-0 min-h-0 bs-chat-bg ${isExternalShare ? 'bs-share-theme' : ''}`} style={shareStyle} >
         {/* 技能会话 */}
         {
             flow && <div className={`w-full chat-box h-full relative px-6 ${type === AppNumType.SKILL ? 'block' : 'hidden'}`}>
                 {/* {flow && <ChatPanne chatId={chatId} flow={flow} />} */}
-                <div className="absolute flex top-2 gap-2 items-center z-10 bg-[rgba(255,255,255,0.8)] px-2 py-1 dark:bg-[#1B1B1B]">
-                    <AppAvator id={flow.name} url={flow.logo} flowType={1} ></AppAvator>
+                <div className="absolute flex top-3 left-4 gap-2 items-center z-10 bg-[rgba(255,255,255,0.9)] px-3 py-2 dark:bg-[#1B1B1B] rounded-full border border-white/70 shadow-sm backdrop-blur" data-share-role="share-title">
+                    {renderLogo(flow.name, flow.logo, 1)}
                     <span className="text-sm">{flow.name}</span>
                 </div>
                 <ChatComponent
                     form={flowSate.isForm}
-                    logo={<AppAvator id={flow.name} url={flow.logo} flowType={1} ></AppAvator>}
+                    logo={renderLogo(flow.name, flow.logo, 1)}
+                    shareTheme={isExternalShare ? shareTheme : undefined}
                     stop
                     version={version}
                     // stop={flowSate.isReport || flowSate.isRoom}
@@ -259,13 +269,14 @@ export default function ChatPanne({ customWsHost = '', chatList, chat, appendHis
         {
             assistant && <div className={`w-full chat-box h-full relative px-6 ${type === AppNumType.ASSISTANT ? 'block' : 'hidden'}`}>
                 {/* {flow && <ChatPanne chatId={chatId} flow={flow} />} */}
-                <div className="absolute flex top-2 gap-2 items-center z-10 bg-[rgba(255,255,255,0.8)] px-2 py-1 dark:bg-[#1B1B1B]">
-                    <AppAvator id={assistant.name} url={assistant.logo} flowType={5} ></AppAvator>
+                <div className="absolute flex top-3 left-4 gap-2 items-center z-10 bg-[rgba(255,255,255,0.9)] px-3 py-2 dark:bg-[#1B1B1B] rounded-full border border-white/70 shadow-sm backdrop-blur" data-share-role="share-title">
+                    {renderLogo(assistant.name, assistant.logo, 5)}
                     <span className="text-sm">{assistant.name}</span>
                 </div>
                 <ChatComponent
                     stop
-                    logo={<AppAvator id={assistant.name} url={assistant.logo} flowType={5} ></AppAvator>}
+                    logo={renderLogo(assistant.name, assistant.logo, 5)}
+                    shareTheme={isExternalShare ? shareTheme : undefined}
                     chat={chat}
                     useName={sendUserName}
                     questions={assistantState.guide_question.filter((item) => item)}
@@ -283,11 +294,11 @@ export default function ChatPanne({ customWsHost = '', chatList, chat, appendHis
         {/* 工作流会话 */}
         {
             workflow && <div className={`w-full chat-box h-full relative ${type === AppNumType.FLOW ? 'block' : 'hidden'}`}>
-                <div className="absolute flex top-2 gap-2 items-center z-10 bg-[rgba(255,255,255,0.8)] px-6 py-1 dark:bg-[#1B1B1B]">
-                    <AppAvator id={workflow.name} url={workflow.logo} flowType={10} ></AppAvator>
+                <div className="absolute flex top-3 left-4 gap-2 items-center z-10 bg-[rgba(255,255,255,0.9)] px-3 py-2 dark:bg-[#1B1B1B] rounded-full border border-white/70 shadow-sm backdrop-blur" data-share-role="share-title">
+                    {renderLogo(workflow.name, workflow.logo, 10)}
                     <span className="text-sm">{workflow.name}</span>
                 </div>
-                <ChatPane  autoRun={autoRun} chatId={flowChatId} flow={workflow} wsUrl={wsUrl} version={version} />
+                <ChatPane autoRun={autoRun} chatId={flowChatId} flow={workflow} wsUrl={wsUrl} version={version} shareTheme={isExternalShare ? shareTheme : undefined} />
             </div>
         }
     </div>
