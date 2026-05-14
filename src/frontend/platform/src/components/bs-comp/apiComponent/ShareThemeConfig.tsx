@@ -131,7 +131,7 @@ function IconField({ label, value, onChange }: { label: string; value?: string; 
             <ImagePlus className="size-5 text-muted-foreground" />
           )}
         </button>
-        <input ref={inputRef} accept="image/*" className="hidden" type="file" onChange={handleSelect} />
+        <input ref={inputRef} accept="image/png,image/jpeg,image/webp" className="hidden" type="file" onChange={handleSelect} />
         <div className="min-w-0 flex-1 text-sm text-muted-foreground">
           {value ? <span className="block truncate">{value}</span> : <span>可选，点击上传图标</span>}
         </div>

@@ -1,7 +1,7 @@
 
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
 import ChatComponent from "@/components/bs-comp/chatComponent";
-import { getShareThemeStyle, resolveShareAssetUrl } from "@/components/bs-comp/chatComponent/shareTheme";
+import { compactShareTheme, getShareThemeStyle, resolveShareAssetUrl } from "@/components/bs-comp/chatComponent/shareTheme";
 import { useMessageStore } from "@/components/bs-comp/chatComponent/messageStore";
 import { useToast } from "@/components/bs-ui/toast/use-toast";
 import { locationContext } from "@/contexts/locationContext";
@@ -38,7 +38,8 @@ export default function ChatPanne({ customWsHost = '', chatList, chat, appendHis
     }, [])
 
     const [autoRun, setAutoRun] = useState(false)
-    const isExternalShare = version === 'v2' && !!customWsHost
+    const hasShareTheme = Object.keys(compactShareTheme(shareTheme)).length > 0
+    const isExternalShare = version === 'v2' && (!!customWsHost || hasShareTheme)
     const shareStyle = isExternalShare ? getShareThemeStyle(shareTheme) : undefined
     const renderLogo = (name, logo, flowType) => {
         if (isExternalShare && shareTheme?.botIcon) {

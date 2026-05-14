@@ -280,12 +280,71 @@ const TimePicker = ({
   )
 }
 
+type DatePickerPanelMode = "default" | "datetime-wheel"
+
+const padTime = (value: number) => value.toString().padStart(2, '0')
+
+const DateTimeWheelColumn = ({
+  value,
+  onChange,
+  max,
+  label
+}: {
+  value: number
+  onChange: (val: number) => void
+  max: number
+  label: string
+}) => {
+  const columnRef = useRef<HTMLDivElement>(null)
+  const itemHeight = 40
+
+  useEffect(() => {
+    if (!columnRef.current) return
+    columnRef.current.scrollTo({
+      top: Math.max(0, value * itemHeight - itemHeight * 2),
+      behavior: 'auto'
+    })
+  }, [])
+
+  useEffect(() => {
+    if (!columnRef.current) return
+    columnRef.current.scrollTo({
+      top: Math.max(0, value * itemHeight - itemHeight * 2),
+      behavior: 'smooth'
+    })
+  }, [value])
+
+  return (
+    <div className="flex w-14 flex-col">
+      <div className="mb-2 text-center text-xs text-muted-foreground">{label}</div>
+      <div ref={columnRef} className="h-56 overflow-y-auto rounded-md border bg-background p-1">
+        {Array.from({ length: max + 1 }, (_, i) => (
+          <button
+            key={i}
+            type="button"
+            className={cname(
+              "mb-1 flex h-10 w-full items-center justify-center rounded text-sm transition-colors last:mb-0",
+              value === i
+                ? "bg-primary font-semibold text-primary-foreground"
+                : "text-foreground hover:bg-muted"
+            )}
+            onClick={() => onChange(i)}
+          >
+            {padTime(i)}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 interface DatePickerProps {
   value?: string | Date
   placeholder?: string
-  onChange?: (date: Date) => void
+  onChange?: (date?: Date) => void
   showTime?: boolean
   dateFormat?: string
+  panelMode?: DatePickerPanelMode
   disabled?: boolean
 }
 
@@ -295,6 +354,7 @@ export function DatePicker({
   onChange,
   showTime = false,
   dateFormat = showTime ? 'yyyy-MM-dd HH:mm:ss' : 'yyyy-MM-dd',
+  panelMode = "default",
   disabled = false
 }: DatePickerProps) {
   const { t } = useTranslation('knowledge');
@@ -376,6 +436,24 @@ export function DatePicker({
     }
   }, [showTime])
 
+  const handleClear = useCallback(() => {
+    setDate(null)
+    isInternalChangeRef.current = true
+    onChange?.(undefined)
+    setOpen(false)
+  }, [onChange])
+
+  const selectedDateTimeText = useMemo(() => {
+    if (!date) return placeholder || '请选择时间'
+    const mergedDate = new Date(date)
+    if (showTime) {
+      mergedDate.setHours(time.hour, time.minute, time.second, 0)
+    }
+    return formatDate(mergedDate, showTime ? 'yyyy年MM月dd日 HH:mm:ss' : 'yyyy年MM月dd日')
+  }, [date, placeholder, showTime, time])
+
+  const useDateTimeWheelPanel = showTime && panelMode === "datetime-wheel"
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -394,6 +472,65 @@ export function DatePicker({
           {dateStr || <span>{placeholder}</span>}
         </Button>
       </PopoverTrigger>
+      {useDateTimeWheelPanel ? (
+        <PopoverContent
+          className="w-auto p-0"
+          align="start"
+        >
+          <div className="w-[460px] overflow-hidden rounded-md bg-background">
+            <div className="flex items-center justify-between border-b px-4 py-3">
+              <div className="text-sm font-medium">{selectedDateTimeText}</div>
+              <CalendarDays className="h-4 w-4 text-muted-foreground" />
+            </div>
+
+            <div className="flex">
+              <div className="border-r">
+                <Calendar
+                  mode="single"
+                  selected={date}
+                  onSelect={(d) => setDate(d || null)}
+                  initialFocus
+                />
+              </div>
+
+              <div className="flex gap-3 px-4 py-3">
+                <DateTimeWheelColumn
+                  value={time.hour}
+                  onChange={(hour) => setTime(prev => ({ ...prev, hour }))}
+                  max={23}
+                  label="时"
+                />
+                <DateTimeWheelColumn
+                  value={time.minute}
+                  onChange={(minute) => setTime(prev => ({ ...prev, minute }))}
+                  max={59}
+                  label="分"
+                />
+                <DateTimeWheelColumn
+                  value={time.second}
+                  onChange={(second) => setTime(prev => ({ ...prev, second }))}
+                  max={59}
+                  label="秒"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between border-t px-4 py-3">
+              <Button variant="ghost" size="sm" onClick={handleClear}>
+                清除
+              </Button>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" onClick={handleNow}>
+                  今天
+                </Button>
+                <Button size="sm" onClick={handleConfirm} disabled={!date}>
+                  确定
+                </Button>
+              </div>
+            </div>
+          </div>
+        </PopoverContent>
+      ) : (
       <PopoverContent
         className="w-auto p-0"
         align="start"
@@ -437,6 +574,7 @@ export function DatePicker({
           )}
         </div>
       </PopoverContent>
+      )}
     </Popover>
   )
 }
