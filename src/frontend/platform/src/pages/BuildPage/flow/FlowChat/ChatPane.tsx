@@ -3,8 +3,9 @@ import { useEffect, useMemo } from "react";
 import Chat from "./Chat";
 import { useMessageStore } from "./messageStore";
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
+import { resolveShareAssetUrl } from "@/components/bs-comp/chatComponent/shareTheme";
 
-export default function ChatPane({ debug = false, autoRun = false, chatId, flow, wsUrl = '',version }: { debug?: boolean, autoRun?: boolean, chatId: string, flow: any, wsUrl?: string }) {
+export default function ChatPane({ debug = false, autoRun = false, chatId, flow, wsUrl = '', version, shareTheme }: { debug?: boolean, autoRun?: boolean, chatId: string, flow: any, wsUrl?: string, version?: string, shareTheme?: any }) {
     const { changeChatId } = useMessageStore()
 
     useEffect(() => {
@@ -90,8 +91,11 @@ export default function ChatPane({ debug = false, autoRun = false, chatId, flow,
     }
 
     const logo = useMemo(() => {
+        if (shareTheme?.botIcon) {
+            return <img className="h-6 w-6 rounded-full object-cover" src={resolveShareAssetUrl(shareTheme.botIcon)} alt="" />
+        }
         return <AppAvator id={flow.name} url={flow.logo} flowType={flow.flow_type} className=""></AppAvator>
-    }, [flow])
+    }, [flow, shareTheme?.botIcon])
 
     return <Chat
         debug={debug}
@@ -102,7 +106,8 @@ export default function ChatPane({ debug = false, autoRun = false, chatId, flow,
         clear
         wsUrl={wsUrl}
         onBeforSend={getMessage}
-        version = {version}
+        version={version}
+        shareTheme={shareTheme}
     ></Chat>
 
 };
