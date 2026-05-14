@@ -15,11 +15,69 @@ const enum FormItemType {
     Select = 'select'
 }
 
+const formatDefaultTextValue = (value) => {
+    if (value === undefined || value === null) return '';
+    return typeof value === 'string' ? value : JSON.stringify(value);
+};
+
+const parseTextValue = (item, value) => {
+    const dataType = item.data_type || 'string';
+    if (value === '' || value === undefined || value === null) return { value };
+    const textValue = String(value).trim();
+
+    if (dataType === 'int') {
+        if (!/^-?\d+$/.test(textValue)) return { error: `${item.value} 请输入整数` };
+        return { value: Number.parseInt(textValue, 10) };
+    }
+    if (dataType === 'float') {
+        const numberValue = Number(textValue);
+        if (!Number.isFinite(numberValue)) return { error: `${item.value} 请输入有效数字` };
+        return { value: numberValue };
+    }
+    if (dataType === 'bool') {
+        const boolText = textValue.toLowerCase();
+        if (boolText === 'true' || boolText === '1') return { value: true };
+        if (boolText === 'false' || boolText === '0') return { value: false };
+        return { error: `${item.value} 请输入 true/false/1/0` };
+    }
+    if (dataType === 'object') {
+        try {
+            const objectValue = JSON.parse(value);
+            if (!objectValue || Array.isArray(objectValue) || typeof objectValue !== 'object') {
+                return { error: `${item.value} 请输入 JSON 对象` };
+            }
+            return { value: objectValue };
+        } catch {
+            return { error: `${item.value} 请输入合法 JSON 对象` };
+        }
+    }
+    return { value };
+};
+
+const getTextInputNormalizer = (item) => {
+    const dataType = item.data_type || 'string';
+    if (dataType === 'int') {
+        return (nextValue: string, previousValue: string) => (/^-?\d*$/.test(nextValue) ? nextValue : previousValue);
+    }
+    if (dataType === 'float') {
+        return (nextValue: string, previousValue: string) => (/^-?\d*(\.\d*)?$/.test(nextValue) ? nextValue : previousValue);
+    }
+    if (dataType === 'bool') {
+        return (nextValue: string, previousValue: string) => {
+            const lowerValue = nextValue.toLowerCase();
+            const validValues = ['true', 'false', '1', '0'];
+            return validValues.some((value) => value.startsWith(lowerValue)) ? lowerValue : previousValue;
+        };
+    }
+    return undefined;
+};
+
 const InputForm = ({ data }: { data: WorkflowNodeParam }) => {
     const { t } = useTranslation()
 
     const formDataRef = useRef(data.value.reduce((map, item) => {
-        map[item.key] = { key: item.key, type: item.type, label: item.value, fileName: '', value: '' }
+        const value = item.type === FormItemType.Text ? formatDefaultTextValue(item.default_value) : ''
+        map[item.key] = { key: item.key, type: item.type, label: item.value, fileName: '', value }
         return map
     }, {}))
 
@@ -43,11 +101,14 @@ const InputForm = ({ data }: { data: WorkflowNodeParam }) => {
 
         Object.keys(formDataRef.current).forEach((key: string) => {
             const fieldData = formDataRef.current[key]
-            const required = data.value.find(item => item.key === key).required
+            const schemaItem = data.value.find(item => item.key === key)
+            const required = schemaItem.required
             if (required && !fieldData.value) {
                 errors.push(t('report.requiredField', { label: fieldData.label }));
             }
-            valuesObject[key] = fieldData.value
+            const parsed = schemaItem.type === FormItemType.Text ? parseTextValue(schemaItem, fieldData.value) : { value: fieldData.value }
+            if (parsed.error) errors.push(parsed.error)
+            valuesObject[key] = parsed.value
             stringObject += `${fieldData.label}:${fieldData.type === FormItemType.File ? fieldData.fileName : fieldData.value}\n`
         })
 
@@ -85,7 +146,8 @@ const InputForm = ({ data }: { data: WorkflowNodeParam }) => {
                                                     type="textarea"
                                                     password={false}
                                                     maxLength={10000}
-                                                    // value={item.value}
+                                                    value={formatDefaultTextValue(item.default_value)}
+                                                    normalizeValue={getTextInputNormalizer(item)}
                                                     onChange={(val) => handleChange(item, val)}
                                                 />
                                             )

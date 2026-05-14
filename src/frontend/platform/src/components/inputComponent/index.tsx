@@ -6,6 +6,7 @@ import { classNames } from "../../utils";
 export default function InputComponent({
   value,
   onChange,
+  normalizeValue,
   disabled,
   password,
   type = 'input',
@@ -44,8 +45,9 @@ export default function InputComponent({
         )}
         placeholder={password && editNode ? "Key" : "input..."}
         onChange={(e) => {
-          setMyValue(e.target.value);
-          onChange(e.target.value);
+          const nextValue = normalizeValue ? normalizeValue(e.target.value, myValue) : e.target.value;
+          setMyValue(nextValue);
+          onChange(nextValue);
         }}
       />
         : <input value={myValue}
@@ -62,8 +64,9 @@ export default function InputComponent({
             )}
           placeholder={password && editNode ? "Key" : "input..."}
           onChange={(e) => {
-            setMyValue(e.target.value);
-            onChange(e.target.value);
+            const nextValue = normalizeValue ? normalizeValue(e.target.value, myValue) : e.target.value;
+            setMyValue(nextValue);
+            onChange(nextValue);
           }}
         />}
       {password && (

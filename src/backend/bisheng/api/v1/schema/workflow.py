@@ -42,6 +42,8 @@ class WorkflowInputItem(BaseModel):
     required: bool = Field(default=False, description='The input is required')
     options: Optional[Any] = Field(default=None, description='The select type options')
     file_type: Optional[str] = Field(default=None, description='The allow upload file type')
+    data_type: Optional[str] = Field(default=None, description='The text input data type')
+    default_value: Optional[Any] = Field(default=None, description='The text input default value')
 
 
 class WorkflowInputSchema(BaseModel):

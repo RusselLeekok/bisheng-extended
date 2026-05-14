@@ -38,6 +38,7 @@ class CodeNode(BaseNode):
         self._code_parser = CodeParser(self._code)
         self._last_code_input = {}
 
+        self._register_code_output_types()
         self._parse_code()
 
     def handle_input(self, user_input: dict) -> Any:
@@ -45,6 +46,12 @@ class CodeNode(BaseNode):
         self._code_input = self.node_params['code_input']
         self._code_output = self.node_params['code_output']
         self._code = self.node_params['code']
+        self._register_code_output_types()
+
+    def _register_code_output_types(self):
+        for one in self._code_output or []:
+            if one.get('type') in ['int', 'float', 'bool']:
+                self.graph_state.set_variable_type_by_str(f"{self.id}.{one['key']}", one['type'])
 
     def _parse_code(self):
         try:
@@ -96,5 +103,8 @@ class CodeNode(BaseNode):
         for one in self._code_output:
             if one["key"] not in result:
                 raise Exception(f"CodeNode {self.name} main function output must have key {one['key']}")
-            ret[one['key']] = result.get(one['key'])
+            value = result.get(one['key'])
+            if one.get('type') in ['int', 'float', 'bool']:
+                value = self.graph_state.coerce_variable_value(f"{self.id}.{one['key']}", value)
+            ret[one['key']] = value
         return ret

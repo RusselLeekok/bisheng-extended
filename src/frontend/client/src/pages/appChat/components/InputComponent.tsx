@@ -7,6 +7,7 @@ type InputComponentType = {
     value: string;
     disabled?: boolean;
     onChange: (value: string) => void;
+    normalizeValue?: (nextValue: string, previousValue: string) => string;
     password: boolean;
     required?: boolean;
     isForm?: boolean;
@@ -23,6 +24,7 @@ type InputComponentType = {
 export default function InputComponent({
     value,
     onChange,
+    normalizeValue,
     disabled,
     password,
     type = 'input',
@@ -56,8 +58,9 @@ export default function InputComponent({
                 )}
                 placeholder={password && editNode ? "Key" : ""}
                 onChange={(e) => {
-                    setMyValue(e.target.value);
-                    onChange(e.target.value);
+                    const nextValue = normalizeValue ? normalizeValue(e.target.value, myValue) : e.target.value;
+                    setMyValue(nextValue);
+                    onChange(nextValue);
                 }}
             />
                 : <input value={myValue}
@@ -74,8 +77,9 @@ export default function InputComponent({
                         )}
                     placeholder={password && editNode ? "Key" : ""}
                     onChange={(e) => {
-                        setMyValue(e.target.value);
-                        onChange(e.target.value);
+                        const nextValue = normalizeValue ? normalizeValue(e.target.value, myValue) : e.target.value;
+                        setMyValue(nextValue);
+                        onChange(nextValue);
                     }}
                 />}
             {password && (

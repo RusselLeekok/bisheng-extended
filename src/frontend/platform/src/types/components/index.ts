@@ -11,6 +11,7 @@ export type InputComponentType = {
   value: string;
   disabled?: boolean;
   onChange: (value: string) => void;
+  normalizeValue?: (nextValue: string, previousValue: string) => string;
   password: boolean;
   required?: boolean;
   isForm?: boolean;

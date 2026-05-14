@@ -62,8 +62,12 @@ class InputNode(BaseNode):
                 if value_info["type"] == "file":
                     value_key = f"file_{generate_uuid()[:8]}"
                     self._file_key_map[value_info['key']] = value_info
-                new_node_params[value_key] = value_info['value']
+                new_node_params[value_key] = value_info.get(
+                    'default_value', '') if value_info.get('type') == 'text' else value_info['value']
                 self._node_params_map[value_key] = value_info
+                if value_info.get('type') == 'text':
+                    self.graph_state.set_variable_type_by_str(
+                        f'{self.id}.{value_key}', value_info.get('data_type') or 'string')
 
         self.node_params = new_node_params
         self._image_ext = ['png', 'jpg', 'jpeg', 'bmp']
@@ -115,6 +119,9 @@ class InputNode(BaseNode):
         for one_key, one in form_variables.items():
             one['key'] = one_key
             one['value'], _ = self.parse_msg_with_variables(one['value'])
+            if one.get('type') == 'text':
+                one['data_type'] = one.get('data_type') or 'string'
+                one['default_value'] = one.get('default_value') if one.get('default_value') is not None else ''
             res.append(one)
         form_input_info.value = res
         return form_input_info
@@ -227,6 +234,8 @@ class InputNode(BaseNode):
                         content += f"{one.get('document_name', '')},"
                     human_input += f"{label}: {content.rstrip(',')}\n"
             else:
+                if key_info.get('type') == 'text':
+                    value = self.graph_state.coerce_variable_value(f'{self.id}.{key}', value)
                 ret[key] = value
                 human_input += f"{label}: {value}\n"
         self.graph_state.save_context(content=f'{human_input}', msg_sender='human')

@@ -1,3 +1,4 @@
+import json
 from typing import Any, Dict, Optional, List
 
 from langchain.memory import ConversationBufferWindowMemory
@@ -94,6 +95,8 @@ class GraphState(BaseModel):
         value_type = self.variable_type_pool.get(contact_key)
         if not value_type:
             return value
+        if value in [None, '']:
+            return value
         if value_type == 'int':
             return int(value)
         if value_type == 'float':
@@ -109,6 +112,13 @@ class GraphState(BaseModel):
             if value in ['false', '0']:
                 return False
             raise ValueError(f'variable {contact_key} value {value} cannot convert to bool')
+        if value_type == 'object':
+            if isinstance(value, dict):
+                return value
+            value = json.loads(value)
+            if not isinstance(value, dict):
+                raise ValueError(f'variable {contact_key} value must be a json object')
+            return value
         return str(value) if value is not None else ''
 
     def get_variable(self, node_id: str, key: str, count: Optional[int] = None) -> Any:

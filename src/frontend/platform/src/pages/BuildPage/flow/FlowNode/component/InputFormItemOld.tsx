@@ -2,6 +2,7 @@ import { Button } from "@/components/bs-ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/bs-ui/dialog";
 import { Input } from "@/components/bs-ui/input";
 import { Label } from "@/components/bs-ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/bs-ui/select";
 import { Switch } from "@/components/bs-ui/switch";
 import { QuestionTooltip } from "@/components/bs-ui/tooltip";
 import { isVarInFlow } from "@/util/flowUtils";
@@ -19,6 +20,14 @@ const enum FormType {
     Text = "text",
     Select = "select",
     File = "file",
+}
+
+const enum TextDataType {
+    String = "string",
+    Int = "int",
+    Float = "float",
+    Bool = "bool",
+    Object = "object",
 }
 
 const names = {
@@ -48,6 +57,8 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
         isRequired: true,
         allowMultiple: false,  // Allow multiple file uploads
         options: [],  // Options for Select input
+        dataType: TextDataType.String,
+        defaultValue: "",
     });
     const [errors, setErrors] = useState<any>({});
     const editRef = useRef(false); // 编辑状态
@@ -77,6 +88,8 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
                 file_path: filepath,
                 file_content_size: fileContentSize,
                 image_file: imageFile,
+                data_type: dataType = TextDataType.String,
+                default_value: defaultValue = "",
                 options = [] } = initialData;
             setFormData({
                 formType,
@@ -90,7 +103,9 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
                 filepath,
                 fileContentSize,
                 imageFile,
-                isMultiple: allowMultiple
+                isMultiple: allowMultiple,
+                dataType,
+                defaultValue
             });
 
             editRef.current = true
@@ -331,6 +346,33 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
                 onChange={(e) => setFormData({ ...formData, variableName: e.target.value })}
             />
             {errors.variableName && <p className="text-red-500 text-sm">{errors.variableName}</p>}
+        </div>
+        <div>
+            <Label className="bisheng-label">数据类型</Label>
+            <Select
+                value={formData.dataType}
+                onValueChange={(dataType) => setFormData({ ...formData, dataType: dataType as TextDataType })}
+            >
+                <SelectTrigger className="mt-2">
+                    <SelectValue placeholder="数据类型" />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value={TextDataType.String}>String</SelectItem>
+                    <SelectItem value={TextDataType.Int}>Int</SelectItem>
+                    <SelectItem value={TextDataType.Float}>Float</SelectItem>
+                    <SelectItem value={TextDataType.Bool}>Bool</SelectItem>
+                    <SelectItem value={TextDataType.Object}>Object</SelectItem>
+                </SelectContent>
+            </Select>
+        </div>
+        <div>
+            <Label className="bisheng-label">默认值</Label>
+            <Input
+                className="mt-2"
+                placeholder="可选"
+                value={formData.defaultValue}
+                onChange={(e) => setFormData({ ...formData, defaultValue: e.target.value })}
+            />
         </div>
         <div className="flex items-center space-x-2">
             <Label className="bisheng-label">{t('isRequired')}</Label>
@@ -583,7 +625,9 @@ export default function InputFormItem({ data, nodeId, onChange, onValidate, onVa
             filepath: file_path,
             fileType: file_type,
             fileContentSize: file_content_size,
-            imageFile: image_file
+            imageFile: image_file,
+            dataType: data_type,
+            defaultValue: default_value
         } = _data;
 
         const multiple = type === FormType.File ? isMultiple : allowMultiple;
@@ -602,7 +646,8 @@ export default function InputFormItem({ data, nodeId, onChange, onValidate, onVa
                         file_path,
                         file_type,
                         file_content_size,
-                        image_file
+                        image_file,
+                        ...(type === FormType.Text ? { data_type, default_value } : {})
                     }
                     : opt
             );
@@ -619,7 +664,8 @@ export default function InputFormItem({ data, nodeId, onChange, onValidate, onVa
                 file_type,
                 options,
                 file_content_size,
-                image_file
+                image_file,
+                ...(type === FormType.Text ? { data_type, default_value } : {})
             }];
             setTimeout(() => {
                 scrollRef.current?.scrollTo(0, scrollRef.current?.scrollHeight); // 滚动到底部

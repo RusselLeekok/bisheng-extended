@@ -188,6 +188,10 @@ export interface WorkflowNodeParam {
   multi?: boolean;
   /** Array of options */
   options?: any[];
+  /** Text input data type */
+  data_type?: string;
+  /** Text input default value */
+  default_value?: any;
   test?: string,
   hidden?: boolean;
 }

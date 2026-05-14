@@ -38,6 +38,9 @@ const Item = ({ item, index, validate, onUpdateItem, onDeleteItem }) => {
                 <SelectContent>
                     <SelectGroup>
                         <SelectItem value="str">String</SelectItem>
+                        <SelectItem value="int">Int</SelectItem>
+                        <SelectItem value="float">Float</SelectItem>
+                        <SelectItem value="bool">Bool</SelectItem>
                         <SelectItem value="list">List</SelectItem>
                     </SelectGroup>
                 </SelectContent>
@@ -126,4 +129,3 @@ export default function CodeOutputItem({ nodeId, data, onValidate, onChange, i18
         </div>
     );
 }
-

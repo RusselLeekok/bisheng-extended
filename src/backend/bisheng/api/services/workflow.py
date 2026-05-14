@@ -272,7 +272,7 @@ class WorkFlowService(BaseService):
             input_schema.value = [WorkflowInputItem(**one) for one in event_input_schema.get('value', [])]
             for one in input_schema.value:
                 one.label = one.value
-                one.value = ''
+                one.value = one.default_value if one.type == 'text' and one.default_value is not None else ''
         else:
             # Description is input box input
             input_schema.value = [
