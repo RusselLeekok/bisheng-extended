@@ -36,6 +36,7 @@ class CodeNode(BaseNode):
         self._code_output = self.node_params['code_output']
 
         self._code_parser = CodeParser(self._code)
+        self._last_code_input = {}
 
         self._parse_code()
 
@@ -52,29 +53,43 @@ class CodeNode(BaseNode):
             raise Exception(f"CodeNode {self.name} exec code error: " + str(e))
 
     def _run(self, unique_id: str):
-        main_params = self._parse_code_input()
+        main_params, writable_variables = self._parse_code_input()
+        self._last_code_input = main_params
 
-        main_ret = self._code_parser.exec_method('main', **main_params)
+        main_ret, local_vars = self._code_parser.exec_method(
+            'main', capture_locals=True, **main_params)
         main_ret = self._parse_code_output(main_ret)
+        self._write_back_custom_variables(writable_variables, local_vars)
 
         return main_ret
 
     def parse_log(self, unique_id: str, result: dict):
         return [[
-            {"key": "code_input", "value": self._parse_code_input(), "type": "params"},
+            {"key": "code_input", "value": self._last_code_input, "type": "params"},
             {"key": "code_output", "value": result, "type": "params"}
         ]]
 
-    def _parse_code_input(self) -> dict:
+    def _parse_code_input(self) -> tuple[dict, dict]:
         ret = {}
+        writable_variables = {}
         for one in self._code_input:
             if one["type"] == "ref":
                 ret[one['key']] = wrap_workflow_value(self.get_other_node_variable(one['value']))
+                if '.custom_variables#' in one['value']:
+                    writable_variables[one['key']] = one['value']
             else:
                 ret[one['key']] = wrap_workflow_value(one['value'])
-        return ret
+        return ret, writable_variables
+
+    def _write_back_custom_variables(self, writable_variables: dict, local_vars: dict):
+        for param_key, variable_key in writable_variables.items():
+            if param_key not in local_vars:
+                continue
+            self.graph_state.set_variable_by_str(variable_key, local_vars[param_key])
 
     def _parse_code_output(self, result: dict) -> dict:
+        if not self._code_output:
+            return {}
         if not isinstance(result, dict):
             raise Exception(f"CodeNode {self.name} main function output must be dict")
         ret = {}

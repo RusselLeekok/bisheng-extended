@@ -787,8 +787,16 @@ def post_import_file(*,
         )
 
         # async task add qa into milvus and es
+        use_celery = KnowledgeService.is_knowledge_celery_worker_alive()
         for one in result:
-            insert_qa_celery.delay(one.id)
+            if use_celery:
+                insert_qa_celery.delay(one.id)
+            else:
+                logger.warning(
+                    'knowledge_celery_worker_not_alive fallback=fastapi_background_task qa_id={}',
+                    one.id,
+                )
+                background_tasks.add_task(insert_qa_celery, one.id)
 
         error_result.append(have_data)
 

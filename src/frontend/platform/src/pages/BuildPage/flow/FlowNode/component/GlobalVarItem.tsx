@@ -5,16 +5,20 @@ import { Button } from "@/components/bs-ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/bs-ui/dialog"
 import { Input, Textarea } from "@/components/bs-ui/input"
 import { Label } from "@/components/bs-ui/label"
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/bs-ui/select"
 import { QuestionTooltip, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/bs-ui/tooltip"
 import { generateUUID } from "@/components/bs-ui/utils"
 import { MinusCircle, PencilLine, Plus } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+type VariableType = "string" | "int" | "float" | "bool"
+
 interface Variable {
     key: string // UUID generated
     label: string // User input variable name
     value: string // Variable value
+    type?: VariableType
 }
 
 interface ValidationError {
@@ -27,7 +31,7 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
     const [isDialogOpen, setIsDialogOpen] = useState(false)
     const [editingVariable, setEditingVariable] = useState<Variable | null>(null)
     const [hoveredRow, setHoveredRow] = useState<string | null>(null)
-    const [formData, setFormData] = useState({ label: "", value: "" })
+    const [formData, setFormData] = useState<{ label: string; value: string; type: VariableType }>({ label: "", value: "", type: "string" })
     const [errors, setErrors] = useState<ValidationError>({})
     const { t } = useTranslation('flow')
 
@@ -50,12 +54,21 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
         return null
     }
 
-    const validateVariableValue = (value: string): string | null => {
+    const validateVariableValue = (value: string, type: VariableType): string | null => {
         if (!value) {
             return t('variableValueEmpty')
         }
         if (value.length > 1000) {
             return t('variableValueTooLong')
+        }
+        if (type === 'int' && !/^-?\d+$/.test(value.trim())) {
+            return t('enterValidNumber')
+        }
+        if (type === 'float' && Number.isNaN(Number(value))) {
+            return t('enterValidNumber')
+        }
+        if (type === 'bool' && !['true', 'false', '1', '0'].includes(value.trim().toLowerCase())) {
+            return '请输入 true/false/1/0'
         }
         return null
     }
@@ -63,10 +76,10 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
     const handleOpenDialog = (variable?: Variable) => {
         if (variable) {
             setEditingVariable(variable)
-            setFormData({ label: variable.label, value: variable.value })
+            setFormData({ label: variable.label, value: variable.value, type: variable.type || "string" })
         } else {
             setEditingVariable(null)
-            setFormData({ label: "", value: "" })
+            setFormData({ label: "", value: "", type: "string" })
         }
         setErrors({})
         setIsDialogOpen(true)
@@ -75,13 +88,13 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
     const handleCloseDialog = () => {
         setIsDialogOpen(false)
         setEditingVariable(null)
-        setFormData({ label: "", value: "" })
+        setFormData({ label: "", value: "", type: "string" })
         setErrors({})
     }
 
     const handleSave = () => {
         const labelError = validateVariableLabel(formData.label, editingVariable?.key)
-        const valueError = validateVariableValue(formData.value)
+        const valueError = validateVariableValue(formData.value, formData.type)
 
         if (labelError || valueError) {
             setErrors({
@@ -93,7 +106,7 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
 
         if (editingVariable) {
             setVariables((prev) =>
-                prev.map((v) => (v.key === editingVariable.key ? { ...v, label: formData.label, value: formData.value } : v)),
+                prev.map((v) => (v.key === editingVariable.key ? { ...v, label: formData.label, value: formData.value, type: formData.type } : v)),
             )
         } else {
             setVariables((prev) => [
@@ -102,6 +115,7 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
                     key: generateUUID(6),
                     label: formData.label,
                     value: formData.value,
+                    type: formData.type,
                 },
             ])
         }
@@ -137,6 +151,7 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
                         {/* Table Header */}
                         <div className="grid grid-cols-6 gap-4 text-xs text-muted-foreground">
                             <div className="col-span-2">{t('flow.variableName', { ns: 'bs' })}</div>
+                            <div className="col-span-1">{t('dataType')}</div>
                             <div className="col-span-3">{t('variableValue')}</div>
                         </div>
 
@@ -164,7 +179,20 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
                                 <TooltipProvider>
                                     <Tooltip>
                                         <TooltipTrigger asChild>
-                                            <div className={`text-sm text-foreground cursor-default truncate overflow-hidden ${hoveredRow === variable.key ? 'col-span-3' : 'col-span-4'}`}>
+                                            <div className="col-span-1 text-sm text-muted-foreground cursor-default truncate overflow-hidden">
+                                                {variable.type || 'string'}
+                                            </div>
+                                        </TooltipTrigger>
+                                        <TooltipContent align="start" className="max-w-xs">
+                                            <p className="break-all">{variable.type || 'string'}</p>
+                                        </TooltipContent>
+                                    </Tooltip>
+                                </TooltipProvider>
+
+                                <TooltipProvider>
+                                    <Tooltip>
+                                        <TooltipTrigger asChild>
+                                            <div className={`text-sm text-foreground cursor-default truncate overflow-hidden ${hoveredRow === variable.key ? 'col-span-2' : 'col-span-3'}`}>
                                                 {variable.value}
                                             </div>
                                         </TooltipTrigger>
@@ -225,6 +253,30 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
                                 className={errors.label ? "border-destructive" : ""}
                             />
                             {errors.label && <p className="text-xs text-destructive">{errors.label}</p>}
+                        </div>
+
+                        <div className="space-y-2">
+                            <Label className="flex items-center bisheng-label">
+                                {t('dataType')}
+                            </Label>
+                            <Select value={formData.type} onValueChange={(type) => {
+                                setFormData({ ...formData, type: type as VariableType })
+                                if (errors.value) {
+                                    setErrors({ ...errors, value: undefined })
+                                }
+                            }}>
+                                <SelectTrigger id="variable-type">
+                                    <SelectValue placeholder={t('dataType')} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectGroup>
+                                        <SelectItem value="string">String</SelectItem>
+                                        <SelectItem value="int">Int</SelectItem>
+                                        <SelectItem value="float">Float</SelectItem>
+                                        <SelectItem value="bool">Bool</SelectItem>
+                                    </SelectGroup>
+                                </SelectContent>
+                            </Select>
                         </div>
 
                         {/* Variable Value */}

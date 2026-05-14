@@ -26,6 +26,11 @@ class StartNode(BaseNode):
             k=self.node_params.get('chat_history', 10))
         self._user_info = None
 
+    def _parse_custom_variable_value(self, variable: Dict[str, Any]) -> Any:
+        value = variable.get('value')
+        return self.graph_state.coerce_variable_value(
+            f'{self.id}.custom_variables#{variable["key"]}', value)
+
     def _run(self, unique_id: str) -> Dict[str, Any]:
         if self._user_info is None and self.user_id:
             user_db = UserDao.get_user(int(self.user_id))
@@ -65,7 +70,9 @@ class StartNode(BaseNode):
         # convert custom vars to dict
         custom_vars = {}
         for one in self.node_params.get('custom_variables', []):
-            custom_vars[one['key']] = one['value']
+            self.graph_state.set_variable_type_by_str(
+                f'{self.id}.custom_variables#{one["key"]}', one.get('type') or 'string')
+            custom_vars[one['key']] = self._parse_custom_variable_value(one)
         return {
             'current_time': self.node_params['current_time'],
             'chat_history': '',
@@ -89,6 +96,11 @@ class StartNode(BaseNode):
             {
                 "key": "user_info",
                 "value": result['user_info'],
+                "type": "params"
+            },
+            {
+                "key": "custom_variables",
+                "value": result['custom_variables'],
                 "type": "params"
             }
         ]]

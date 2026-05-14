@@ -23,15 +23,28 @@ def insert_qa_celery(qa_id: int):
     Insert a QA pair into the milvus and es.
     """
     trace_id_var.set(f'insert_qa_{qa_id}')
-    qa_info = QAKnoweldgeDao.get_qa_knowledge_by_primary_id(qa_id)
-    if not qa_info:
-        logger.error(f"QA with id {qa_id} not found.")
-        return
-    knowledge_info = KnowledgeDao.query_by_id(qa_info.knowledge_id)
-    if not knowledge_info:
-        logger.error(f"Knowledge with id {qa_info.knowledge_id} not found.")
-        return
-    QA_save_knowledge(knowledge_info, qa_info)
+    try:
+        qa_info = QAKnoweldgeDao.get_qa_knowledge_by_primary_id(qa_id)
+        if not qa_info:
+            logger.error(f"QA with id {qa_id} not found.")
+            return
+        knowledge_info = KnowledgeDao.query_by_id(qa_info.knowledge_id)
+        if not knowledge_info:
+            logger.error(f"Knowledge with id {qa_info.knowledge_id} not found.")
+            QAKnoweldgeDao.batch_update_status_by_ids(
+                qa_ids=[qa_id],
+                status=QAStatus.FAILED,
+                remark=f"Knowledge with id {qa_info.knowledge_id} not found."
+            )
+            return
+        QA_save_knowledge(knowledge_info, qa_info)
+    except Exception as e:
+        logger.exception(f"insert_qa_celery error qa_id={qa_id}: {e}")
+        QAKnoweldgeDao.batch_update_status_by_ids(
+            qa_ids=[qa_id],
+            status=QAStatus.FAILED,
+            remark=KnowledgeFileFailedError(exception=e).to_json_str()
+        )
 
 
 @bisheng_celery.task

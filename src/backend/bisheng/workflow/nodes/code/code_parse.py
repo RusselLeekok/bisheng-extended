@@ -1,6 +1,7 @@
 import ast
 import importlib
 import inspect
+import sys
 from typing import Union, Type, Dict, Any
 
 
@@ -108,14 +109,31 @@ class CodeParser:
             for one in global_var["targets"]:
                 self.exec_globals[one] = global_var["value"]
 
-    def exec_method(self, method_name: str, *args, **kwargs):
+    def exec_method(self, method_name: str, *args, capture_locals: bool = False, **kwargs):
         """
         Executes the method with the provided arguments and keyword arguments.
         """
         method = self.exec_locals.get(method_name)
         if not method:
             raise AttributeError(f"Method {method_name} not found.")
-        return method(*args, **kwargs)
+        if not capture_locals:
+            return method(*args, **kwargs)
+
+        local_vars = {}
+        target_code = method.__code__
+
+        def tracer(frame, event, arg):
+            if frame.f_code == target_code and event == 'return':
+                local_vars.update(frame.f_locals.copy())
+            return tracer
+
+        old_trace = sys.gettrace()
+        sys.settrace(tracer)
+        try:
+            result = method(*args, **kwargs)
+        finally:
+            sys.settrace(old_trace)
+        return result, local_vars
 
     def init_class(self, class_name: str, *args, **kwargs):
         """

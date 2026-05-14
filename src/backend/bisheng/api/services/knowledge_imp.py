@@ -2054,15 +2054,14 @@ def delete_es(index_name: str):
 
 def QA_save_knowledge(db_knowledge: Knowledge, QA: QAKnowledge):
     """Usetext Importknowledge"""
-
-    questions = QA.questions
-    answer = json.loads(QA.answers)[0]
-    extra = {}
-    if QA.extra_meta:
-        extra = json.loads(QA.extra_meta) or {}
-    extra.update({"answer": answer, "main_question": questions[0]})
-    docs = [Document(page_content=question, metadata=extra) for question in questions]
     try:
+        questions = QA.questions or []
+        answer = json.loads(QA.answers)[0]
+        extra = {}
+        if QA.extra_meta:
+            extra = json.loads(QA.extra_meta) or {}
+        extra.update({"answer": answer, "main_question": questions[0]})
+        docs = [Document(page_content=question, metadata=extra) for question in questions]
         embeddings = LLMService.get_bisheng_knowledge_embedding_sync(invoke_user_id=QA.user_id,
                                                                      model_id=int(db_knowledge.model))
         vector_client = decide_vectorstores(
@@ -2096,12 +2095,12 @@ def QA_save_knowledge(db_knowledge: Knowledge, QA: QAKnowledge):
         logger.info(f"qa_save_knowledge add es over")
 
         QA.status = QAStatus.ENABLED.value
-        KnowledgeFileDao.update(QA)
+        QAKnoweldgeDao.update(QA)
     except Exception as e:
         logger.error(e)
         setattr(QA, "status", QAStatus.FAILED.value)
         setattr(QA, "remark", KnowledgeFileFailedError(exception=e).to_json_str())
-        KnowledgeFileDao.update(QA)
+        QAKnoweldgeDao.update(QA)
 
     return QA
 

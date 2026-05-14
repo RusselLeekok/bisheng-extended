@@ -21,6 +21,9 @@ class GraphState(BaseModel):
     # Global Variable Pool
     variables_pool: Dict[str, Dict[str, Any]] = Field(default_factory=dict, description='Global Variable Pool: {node_id: {key: value}}')
 
+    # Global Variable Type Pool
+    variable_type_pool: Dict[str, str] = Field(default_factory=dict, description='Global Variable Type Pool: {node_id.key#index: type}')
+
     def dump_runtime_state(self) -> Dict[str, Any]:
         """Dump picklable graph state for workflow resume."""
         history_state = None
@@ -33,12 +36,14 @@ class GraphState(BaseModel):
             }
         return {
             'variables_pool': self.variables_pool,
+            'variable_type_pool': self.variable_type_pool,
             'history_memory': history_state,
         }
 
     def restore_runtime_state(self, state: Dict[str, Any]):
         """Restore graph state dumped by dump_runtime_state."""
         self.variables_pool = state.get('variables_pool') or {}
+        self.variable_type_pool = state.get('variable_type_pool') or {}
         history_state = state.get('history_memory')
         if not history_state:
             return
@@ -82,6 +87,30 @@ class GraphState(BaseModel):
             self.variables_pool[node_id] = {}
         self.variables_pool[node_id][key] = value
 
+    def set_variable_type_by_str(self, contact_key: str, value_type: str):
+        self.variable_type_pool[contact_key] = value_type or 'string'
+
+    def coerce_variable_value(self, contact_key: str, value: Any) -> Any:
+        value_type = self.variable_type_pool.get(contact_key)
+        if not value_type:
+            return value
+        if value_type == 'int':
+            return int(value)
+        if value_type == 'float':
+            return float(value)
+        if value_type == 'bool':
+            if isinstance(value, bool):
+                return value
+            if isinstance(value, (int, float)):
+                return bool(value)
+            value = str(value).strip().lower()
+            if value in ['true', '1']:
+                return True
+            if value in ['false', '0']:
+                return False
+            raise ValueError(f'variable {contact_key} value {value} cannot convert to bool')
+        return str(value) if value is not None else ''
+
     def get_variable(self, node_id: str, key: str, count: Optional[int] = None) -> Any:
         """ Get data from global variables """
         if node_id not in self.variables_pool:
@@ -122,6 +151,7 @@ class GraphState(BaseModel):
         tmp_list = contact_key.split('.', 1)
         node_id = tmp_list[0]
         var_key = tmp_list[1]
+        value = self.coerce_variable_value(contact_key, value)
         if var_key.find('#') != -1:
             var_key, variable_val_index = var_key.split('#')
             old_value = self.get_variable(node_id, var_key)
