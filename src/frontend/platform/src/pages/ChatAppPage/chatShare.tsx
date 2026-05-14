@@ -4,6 +4,7 @@ import { useLocation, useParams } from "react-router-dom";
 import { generateUUID } from "../../utils";
 import ChatPanne from "./components/ChatPanne";
 import { AppNumType } from "@/types/app";
+import { parseShareTheme } from "@/components/bs-comp/chatComponent/shareTheme";
 
 export default function chatShare({ type = AppNumType.SKILL }) {
     const { id: flowId } = useParams()
@@ -11,6 +12,7 @@ export default function chatShare({ type = AppNumType.SKILL }) {
     const searchParams = new URLSearchParams(location.search);
     const libId = searchParams.get('lib')
     const tweak = searchParams.get('tweak')
+    const shareTheme = useMemo(() => parseShareTheme(searchParams.get('theme')), [location.search])
 
     const wsUrl = useMemo(() => {
         if (type === AppNumType.FLOW) return `/api/v2/workflow/chat/${flowId}?`
@@ -29,5 +31,5 @@ export default function chatShare({ type = AppNumType.SKILL }) {
 
     if (!flowId) return <div>请选择会话</div>
 
-    return <ChatPanne customWsHost={wsUrl} version="v2" data={data} />
+    return <ChatPanne customWsHost={wsUrl} version="v2" data={data} shareTheme={shareTheme} />
 };

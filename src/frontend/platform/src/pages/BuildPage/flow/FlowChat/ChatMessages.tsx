@@ -25,6 +25,7 @@ export default function ChatMessages({
     loadMore,
     onMarkClick = undefined,
     version,
+    shareTheme,
 }) {
     const { t } = useTranslation()
     const { chatId, messages, inputForm } = useMessageStore()
@@ -128,6 +129,7 @@ export default function ChatMessages({
                             key={msg.message_id}
                             useName={useName}
                             data={msg}
+                            shareTheme={shareTheme}
                             onMarkClick={() => { onMarkClick?.('question', msg.id, findQa(messagesList, index)) }}
                         />;
                     case 'guide_word':

@@ -302,7 +302,7 @@ export default function ChatInput({ clear, form, questions, inputForm, wsUrl, on
         inputRef.current.dispatchEvent(event);
     };
 
-    return <div className="absolute bottom-0 w-full pt-1 bg-[#fff] dark:bg-[#1B1B1B] z-10">
+    return <div className="absolute bottom-0 w-full pt-1 bg-[#fff] dark:bg-[#1B1B1B] z-10" data-share-role="chat-input-wrapper">
         <div className={`relative ${clear && 'pl-9'}`}>
             {/* 语音转文字 */}
             {linsightConfig?.asr_model?.id && <SpeechToTextComponent disabled={inputLock.locked} onChange={handleSpeechRecognition} />}
@@ -379,6 +379,7 @@ export default function ChatInput({ clear, form, questions, inputForm, wsUrl, on
                 disabled={inputLock.locked}
                 onInput={handleTextAreaHeight}
                 placeholder={inputLock.locked ? inputLock.reason : t('chat.inputPlaceholder')}
+                data-share-role="chat-input"
                 className={"resize-none py-4 pr-10 text-md min-h-6 max-h-[200px] scrollbar-hide dark:bg-[#2A2B2E] text-gray-800" + (form && ' pl-10')}
                 onKeyDown={(event) => {
                     if (event.key === "Enter" && !event.shiftKey) {
@@ -388,6 +389,6 @@ export default function ChatInput({ clear, form, questions, inputForm, wsUrl, on
                 }}
             ></Textarea>
         </div>
-        <p className="text-center text-sm pt-2 pb-4 text-gray-400">{appConfig.dialogTips}</p>
+        <p className="text-center text-sm pt-2 pb-4 text-gray-400" data-share-role="chat-tip">{appConfig.dialogTips}</p>
     </div>
 };

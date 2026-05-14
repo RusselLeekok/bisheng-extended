@@ -10,7 +10,7 @@ import RunLog from "./RunLog";
 import Separator from "./Separator";
 import { useMessageStore } from "./messageStore";
 
-export default function MessagePanne({ debug = false, mark = false, logo, useName, guideWord, loadMore,chat, version,onMarkClick = (...a: any) => { } }) {
+export default function MessagePanne({ debug = false, mark = false, logo, useName, guideWord, loadMore, chat, version, shareTheme, onMarkClick = (...a: any) => { } }) {
     const { t } = useTranslation()
     const { chatId, messages, hisMessages } = useMessageStore()
 
@@ -104,6 +104,7 @@ export default function MessagePanne({ debug = false, mark = false, logo, useNam
             key={9999}
             version={version}
             start
+            logo={logo}
             data={{ message: guideWord, isSend: false, chatKey: '', end: true, user_name: '' }} />}
         {
             messagesList.map((msg, index) => {
@@ -127,7 +128,7 @@ export default function MessagePanne({ debug = false, mark = false, logo, useNam
 
                 switch (type) {
                     case 'user':
-                        return <MessageUser debug={debug} mark={mark} key={msg.id} useName={useName} data={msg} onMarkClick={() => onMarkClick('question', msg.id, findQa(messagesList, index))} />;
+                        return <MessageUser debug={debug} mark={mark} key={msg.id} useName={useName} data={msg} shareTheme={shareTheme} onMarkClick={() => onMarkClick('question', msg.id, findQa(messagesList, index))} />;
                     case 'llm':
                         return <MessageBs
                             debug={debug}

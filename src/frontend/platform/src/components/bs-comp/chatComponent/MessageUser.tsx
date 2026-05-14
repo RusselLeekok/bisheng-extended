@@ -7,8 +7,9 @@ import { RefreshCw, Search, SquarePen } from "lucide-react";
 import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 import { useMessageStore } from "./messageStore";
+import { resolveShareAssetUrl } from "./shareTheme";
 
-export default function MessageUser({ debug, mark = false, useName = '', data, onMarkClick }: { data: ChatMessageType }) {
+export default function MessageUser({ debug, mark = false, useName = '', data, shareTheme, onMarkClick }: { data: ChatMessageType }) {
     const { t } = useTranslation()
     const msg = data.message[data.chatKey]
 
@@ -37,10 +38,12 @@ export default function MessageUser({ debug, mark = false, useName = '', data, o
                 </div>
                 {useName && <p className="text-gray-600 text-sm">{useName}</p>}
             </div>
-            <div className="rounded-2xl px-6 py-4 bg-[#EEF2FF] dark:bg-[#333A48]">
+            <div className="rounded-2xl px-6 py-4 bg-[#EEF2FF] dark:bg-[#333A48]" data-share-role="user-bubble">
                 <div className="flex gap-2 ">
-                    <div className="text-[#0D1638] dark:text-[#CFD5E8] text-sm break-all whitespace-break-spaces">{msg}</div>
-                    <div className="w-6 h-6 min-w-6"><img src={__APP_ENV__.BASE_URL + '/assets/user.png'} alt="" /></div>
+                    <div className="text-[#0D1638] dark:text-[#CFD5E8] text-sm break-all whitespace-break-spaces" data-share-role="message-text">{msg}</div>
+                    <div className="w-6 h-6 min-w-6">
+                        <img className="h-6 w-6 rounded-full object-cover" src={shareTheme?.userIcon ? resolveShareAssetUrl(shareTheme.userIcon) : __APP_ENV__.BASE_URL + '/assets/user.png'} alt="" />
+                    </div>
                 </div>
             </div>
             {/* 附加信息 */}

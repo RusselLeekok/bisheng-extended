@@ -218,3 +218,73 @@
 
   }
 }
+
+.bs-share-theme {
+  background: var(--share-bg, #ffffff) !important;
+  color: var(--share-text, #0d1638);
+  font-size: var(--share-font-size, 14px);
+}
+
+.bs-share-theme .bs-chat-bg,
+.bs-share-theme #message-panne {
+  background: var(--share-bg, #ffffff) !important;
+}
+
+.bs-share-theme [data-share-role="chat-input-wrapper"] {
+  background: var(--share-bg, #ffffff) !important;
+}
+
+.bs-share-theme [data-share-role="chat-input"] {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-color: rgba(15, 23, 42, 0.08) !important;
+  color: var(--share-text, #0d1638) !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+}
+
+.bs-share-theme [data-share-role="chat-tip"] {
+  color: color-mix(in srgb, var(--share-text, #0d1638) 54%, transparent) !important;
+}
+
+.bs-share-theme [data-share-role="share-title"] {
+  background: rgba(255, 255, 255, 0.82) !important;
+  border-color: rgba(255, 255, 255, 0.7) !important;
+  color: var(--share-text, #0d1638) !important;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.08);
+}
+
+.bs-share-theme [data-share-role="user-bubble"] {
+  background: var(--share-user-bubble, #eef2ff) !important;
+  color: var(--share-user-text, var(--share-text, #0d1638)) !important;
+}
+
+.bs-share-theme [data-share-role="bot-bubble"] {
+  background: var(--share-bot-bubble, #f5f6f8) !important;
+  color: var(--share-text, #0d1638) !important;
+}
+
+.bs-share-theme [data-share-role="message-text"],
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown {
+  color: inherit !important;
+  font-size: var(--share-font-size, 14px) !important;
+}
+
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown p,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown li,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown table,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown blockquote,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown strong,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown em,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h1,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h2,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h3,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h4,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h5,
+.bs-share-theme [data-share-role="message-text"] .bs-mkdown h6 {
+  color: inherit !important;
+  font-size: inherit !important;
+}
+
+.bs-share-theme [data-share-role="message-text"] .codeblock,
+.bs-share-theme [data-share-role="message-text"] .codeblock * {
+  font-size: 16px;
+}

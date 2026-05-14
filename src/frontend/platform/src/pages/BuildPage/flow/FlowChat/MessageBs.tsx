@@ -71,11 +71,11 @@ export default function MessageBs({ debug, mark = false, logo, data, onUnlike = 
                         <span className="text-slate-400 text-sm">{formatStrTime(data.create_time, t('short'))}</span>
                     </div>
                 </div>
-                <div className="min-h-8 px-6 py-4 rounded-2xl bg-[#F5F6F8] dark:bg-[#313336]">
+                <div className="min-h-8 px-6 py-4 rounded-2xl bg-[#F5F6F8] dark:bg-[#313336]" data-share-role="bot-bubble">
                     <div className="flex gap-2">
                         {logo}
                         {message || data.files.length ?
-                            <div ref={messageRef} className="text-sm max-w-[calc(100%-24px)] overflow-x-auto">
+                            <div ref={messageRef} className="text-sm max-w-[calc(100%-24px)] overflow-x-auto" data-share-role="message-text">
                                 {message && <MessageMarkDown message={message} />}
                                 {data.files.length > 0 && data.files.map(file => <ChatFile key={file.path} fileName={file.name} filePath={file.path} />)}
                                 {/* @user */}
