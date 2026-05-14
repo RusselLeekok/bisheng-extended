@@ -149,24 +149,24 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
                 {variables.length > 0 && (
                     <div className="space-y-2">
                         {/* Table Header */}
-                        <div className="grid grid-cols-6 gap-4 text-xs text-muted-foreground">
-                            <div className="col-span-2">{t('flow.variableName', { ns: 'bs' })}</div>
-                            <div className="col-span-1">{t('dataType')}</div>
-                            <div className="col-span-3">{t('variableValue')}</div>
+                        <div className="grid grid-cols-[minmax(92px,1fr)_72px_minmax(96px,1.5fr)] gap-3 text-xs text-muted-foreground">
+                            <div className="whitespace-nowrap">{t('flow.variableName', { ns: 'bs' })}</div>
+                            <div className="whitespace-nowrap">{t('dataType')}</div>
+                            <div className="whitespace-nowrap">{t('variableValue')}</div>
                         </div>
 
                         {/* Variable Rows */}
                         {variables.map((variable) => (
                             <div
                                 key={variable.key}
-                                className="grid grid-cols-6 gap-4 pb-1 rounded hover:bg-muted/50 transition-colors group relative"
+                                className="grid grid-cols-[minmax(92px,1fr)_72px_minmax(96px,1.5fr)] gap-3 pb-1 rounded hover:bg-muted/50 transition-colors group relative"
                                 onMouseEnter={() => setHoveredRow(variable.key)}
                                 onMouseLeave={() => setHoveredRow(null)}
                             >
                                 <TooltipProvider>
                                     <Tooltip>
                                         <TooltipTrigger asChild>
-                                            <div className="col-span-2">
+                                            <div className="min-w-0">
                                                 <Badge variant="outline" className="bg-[#E6ECF6] text-[#2B53A0] truncate max-w-full block">{variable.label}</Badge>
                                             </div>
                                         </TooltipTrigger>
@@ -179,7 +179,7 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
                                 <TooltipProvider>
                                     <Tooltip>
                                         <TooltipTrigger asChild>
-                                            <div className="col-span-1 text-sm text-muted-foreground cursor-default truncate overflow-hidden">
+                                            <div className="min-w-0 text-sm text-muted-foreground cursor-default truncate overflow-hidden whitespace-nowrap">
                                                 {variable.type || 'string'}
                                             </div>
                                         </TooltipTrigger>
@@ -192,7 +192,7 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
                                 <TooltipProvider>
                                     <Tooltip>
                                         <TooltipTrigger asChild>
-                                            <div className={`text-sm text-foreground cursor-default truncate overflow-hidden ${hoveredRow === variable.key ? 'col-span-2' : 'col-span-3'}`}>
+                                            <div className="min-w-0 text-sm text-foreground cursor-default truncate overflow-hidden whitespace-nowrap">
                                                 {variable.value}
                                             </div>
                                         </TooltipTrigger>
