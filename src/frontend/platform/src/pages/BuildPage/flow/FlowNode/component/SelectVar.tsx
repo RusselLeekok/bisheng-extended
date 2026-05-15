@@ -36,7 +36,7 @@ const getSpecialVar = ({ obj, group, onlyImg = false }) => {
                 const add = (propKey) => res.push({ label: item[propKey], value: item[propKey] });
                 // 文本use key
                 if (['select', 'text'].includes(item.type)) {
-                    !onlyImg && add('key')
+                    if (item.type === 'text' || !onlyImg) add('key')
                     return res
                 }
                 // 1. 优先处理图片 (这是唯一在 onlyImg=true 时可能被添加的项)
@@ -194,6 +194,19 @@ const SelectVar = forwardRef(({
         return flow.nodes.reduce((processedNodes, node) => {
             let nodeData = node.data;
 
+            if (findInputFile && node.data.id === nodeId && node.data.tab?.value === 'batch') {
+                const currentBatchNode = cloneDeep(node.data);
+                currentBatchNode.group_params = [{
+                    params: [{
+                        key: 'batch_variable',
+                        global: 'self',
+                    }]
+                }];
+                const newNode = getNodeDataByTemp(currentBatchNode);
+                newNode.data && processedNodes.push(newNode);
+                return processedNodes;
+            }
+
             // 特殊处理输入节点
             if (node.data.type === 'input') {
                 // 输入节点，跳过自己
@@ -273,8 +286,8 @@ const SelectVar = forwardRef(({
 
                 // --- GLOBAL FILTER: Only applies if findInputFileOnly is requested ---
                 if (findInputFileOnly) {
-                    // Only return dialog_image_files as the valid file variable
-                    return key === 'dialog_image_files';
+                    // Vision input supports uploaded image files and text variables containing image URLs.
+                    return key === 'dialog_image_files' || key === 'user_input';
                 }
 
                 return true;

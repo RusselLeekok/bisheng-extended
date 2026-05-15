@@ -91,6 +91,40 @@ class GraphState(BaseModel):
     def set_variable_type_by_str(self, contact_key: str, value_type: str):
         self.variable_type_pool[contact_key] = value_type or 'string'
 
+    @staticmethod
+    def normalize_json_text(value: Any) -> str:
+        value = str(value)
+        unicode_spaces = {
+            '\u00a0', '\u1680', '\u2000', '\u2001', '\u2002', '\u2003', '\u2004',
+            '\u2005', '\u2006', '\u2007', '\u2008', '\u2009', '\u200a', '\u202f',
+            '\u205f', '\u3000', '\ufeff',
+        }
+        zero_width_chars = {'\u200b', '\u200c', '\u200d'}
+        return ''.join(
+            '' if char in zero_width_chars else ' ' if char in unicode_spaces else char
+            for char in value
+        )
+
+    @classmethod
+    def parse_json_object(cls, value: Any) -> dict:
+        try:
+            parsed_value = json.loads(value)
+        except (TypeError, json.JSONDecodeError):
+            parsed_value = json.loads(cls.normalize_json_text(value))
+        if not isinstance(parsed_value, dict):
+            raise ValueError('value must be a json object')
+        return parsed_value
+
+    @classmethod
+    def parse_json_list(cls, value: Any) -> list:
+        try:
+            parsed_value = json.loads(value)
+        except (TypeError, json.JSONDecodeError):
+            parsed_value = json.loads(cls.normalize_json_text(value))
+        if not isinstance(parsed_value, list):
+            raise ValueError('value must be a json list')
+        return parsed_value
+
     def coerce_variable_value(self, contact_key: str, value: Any) -> Any:
         value_type = self.variable_type_pool.get(contact_key)
         if not value_type:
@@ -115,9 +149,18 @@ class GraphState(BaseModel):
         if value_type == 'object':
             if isinstance(value, dict):
                 return value
-            value = json.loads(value)
-            if not isinstance(value, dict):
+            try:
+                value = self.parse_json_object(value)
+            except ValueError:
                 raise ValueError(f'variable {contact_key} value must be a json object')
+            return value
+        if value_type == 'list':
+            if isinstance(value, list):
+                return value
+            try:
+                value = self.parse_json_list(value)
+            except ValueError:
+                raise ValueError(f'variable {contact_key} value must be a json list')
             return value
         return str(value) if value is not None else ''
 

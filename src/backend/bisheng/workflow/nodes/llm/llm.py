@@ -44,6 +44,8 @@ class LLMNode(BaseNode):
         self._batch_variable_list = []
         self._log_reasoning_content = []
         self._raw_output_list = []
+        self._output_key_list = []
+        self._parsed_output_list = []
 
         # InisialisasillmObjects
         self._llm = LLMService.get_bisheng_llm_sync(model_id=self.node_params['model_id'],
@@ -59,19 +61,30 @@ class LLMNode(BaseNode):
         self._batch_variable_list = []
         self._log_reasoning_content = []
         self._raw_output_list = []
+        self._output_key_list = []
+        self._parsed_output_list = []
 
         result = {}
         if self._tab == 'single':
             result['output'], reasoning_content, raw_output = self._run_once(None, unique_id, 'output')
+            self._output_key_list.append('output')
+            self._parsed_output_list.append(result['output'])
             self._log_reasoning_content.append(reasoning_content)
             self._raw_output_list.append(raw_output)
         else:
             for index, one in enumerate(self.node_params['batch_variable']):
-                self._batch_variable_list.append(self.get_other_node_variable(one))
                 output_key = self.node_params['output'][index]['key']
-                result[output_key], reasoning_content, raw_output = self._run_once(one, unique_id, output_key)
-                self._log_reasoning_content.append(reasoning_content)
-                self._raw_output_list.append(raw_output)
+                batch_outputs = []
+                batch_items = self._parse_batch_variable_items(self.get_other_node_variable(one))
+                for batch_item in batch_items:
+                    self._batch_variable_list.append(batch_item)
+                    output, reasoning_content, raw_output = self._run_once(one, unique_id, output_key, batch_item)
+                    batch_outputs.append(output)
+                    self._output_key_list.append(output_key)
+                    self._parsed_output_list.append(output)
+                    self._log_reasoning_content.append(reasoning_content)
+                    self._raw_output_list.append(raw_output)
+                result[output_key] = batch_outputs[0] if len(batch_outputs) == 1 else batch_outputs
 
         if self._output_user:
             for raw_output in self._raw_output_list:
@@ -80,32 +93,31 @@ class LLMNode(BaseNode):
 
     def parse_log(self, unique_id: str, result: dict) -> Any:
         ret = []
-        index = 0
-        for k, v in result.items():
+        for index, output_key in enumerate(self._output_key_list):
             one_ret = [
                 {"key": "system_prompt", "value": self._system_prompt_list[index], "type": "params"},
                 {"key": "user_prompt", "value": self._user_prompt_list[index], "type": "params"},
             ]
             if self._log_reasoning_content[index]:
                 one_ret.append({"key": "Thinking about content", "value": self._log_reasoning_content[index], "type": "params"})
-            one_ret.append({"key": f'{self.id}.{k}', "value": v, "type": "variable"})
+            one_ret.append({"key": f'{self.id}.{output_key}', "value": self._parsed_output_list[index], "type": "variable"})
             if self._batch_variable_list:
                 one_ret.insert(0, {"key": f"{self.id}.batch_variable", "value": self._batch_variable_list[index],
                                    "type": "variable"})
-            index += 1
             ret.append(one_ret)
         return ret
 
     def _run_once(self,
                   input_variable: str = None,
                   unique_id: str = None,
-                  output_key: str = None) -> (str, str):
+                  output_key: str = None,
+                  batch_variable: Any = None) -> (str, str):
         # Description is a variable that references a batch, The value of the variable needs to be replaced with the variable selected by the user
         special_variable = f'{self.id}.batch_variable'
         variable_map = {}
         for one in self._system_variables:
             if input_variable and one == special_variable:
-                variable_map[one] = self.get_other_node_variable(input_variable)
+                variable_map[one] = self._format_batch_variable(batch_variable)
                 continue
             variable_map[one] = self.get_other_node_variable(one)
         system = self._system_prompt.format(variable_map)
@@ -115,7 +127,7 @@ class LLMNode(BaseNode):
         variable_map = {}
         for one in self._user_variables:
             if input_variable and one == special_variable:
-                variable_map[one] = self.get_other_node_variable(input_variable)
+                variable_map[one] = self._format_batch_variable(batch_variable)
                 continue
             variable_map[one] = self.get_other_node_variable(one)
         user = self._user_prompt.format(variable_map)
@@ -138,7 +150,13 @@ class LLMNode(BaseNode):
             'type': 'text',
             'text': user
         }])
-        human_message = self.contact_file_into_prompt(human_message, self._image_prompt)
+        image_variable_value_map = {special_variable: batch_variable} if input_variable else None
+        human_message = self.contact_file_into_prompt(
+            human_message,
+            self._image_prompt,
+            rich_url_inputs=self._tab == 'batch',
+            variable_value_map=image_variable_value_map,
+        )
         inputs.append(human_message)
 
         logger.debug(f'llm invoke chat_history: {inputs} {self._image_prompt}')
@@ -159,6 +177,33 @@ class LLMNode(BaseNode):
         if self._output_format not in self.STRUCTURED_OUTPUT_FORMATS:
             return content
         return self.parse_json_output(content)
+
+    @classmethod
+    def _parse_batch_variable_items(cls, value: Any) -> list:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return value
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                return []
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError:
+                return [value]
+            if isinstance(parsed, list):
+                return parsed
+            if isinstance(parsed, dict):
+                return [parsed]
+            return [parsed]
+        return [value]
+
+    @staticmethod
+    def _format_batch_variable(value: Any) -> Any:
+        if isinstance(value, (dict, list)):
+            return json.dumps(value, ensure_ascii=False)
+        return value
 
     @classmethod
     def parse_json_output(cls, content: str) -> list:

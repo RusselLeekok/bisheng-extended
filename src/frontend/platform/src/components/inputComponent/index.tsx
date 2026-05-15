@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { PopUpContext } from "../../contexts/popUpContext";
 import { InputComponentType } from "../../types/components";
 import { classNames } from "../../utils";
@@ -15,7 +15,17 @@ export default function InputComponent({
 }: InputComponentType) {
   const [myValue, setMyValue] = useState(value ?? "");
   const [pwdVisible, setPwdVisible] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { closePopUp } = useContext(PopUpContext);
+
+  const resizeTextarea = () => {
+    requestAnimationFrame(() => {
+      const textarea = textareaRef.current;
+      if (!textarea) return;
+      textarea.style.height = "auto";
+      textarea.style.height = `${Math.min(240, Math.max(72, textarea.scrollHeight))}px`;
+    });
+  };
 
   useEffect(() => {
     if (disabled) {
@@ -28,13 +38,18 @@ export default function InputComponent({
     setMyValue(value ?? "");
   }, [closePopUp]);
 
+  useEffect(() => {
+    if (type === 'textarea') resizeTextarea();
+  }, [myValue, type]);
+
   return (
     <div className={disabled ? "input-component-div" : "relative"}>
       {type === 'textarea' ? <textarea
+        ref={textareaRef}
         value={myValue}
         // maxLength={maxLength}
         className={classNames(
-          "whitespace-normal",
+          "min-h-[72px] max-h-[240px] resize-none whitespace-pre-wrap break-words overflow-y-auto overflow-x-hidden [overflow-wrap:anywhere]",
           disabled ? " input-disable " : "",
           password && !pwdVisible && myValue !== ""
             ? " text-clip password "
@@ -48,6 +63,7 @@ export default function InputComponent({
           const nextValue = normalizeValue ? normalizeValue(e.target.value, myValue) : e.target.value;
           setMyValue(nextValue);
           onChange(nextValue);
+          resizeTextarea();
         }}
       />
         : <input value={myValue}

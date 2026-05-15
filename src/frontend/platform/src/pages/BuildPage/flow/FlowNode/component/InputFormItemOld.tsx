@@ -28,6 +28,7 @@ const enum TextDataType {
     Float = "float",
     Bool = "bool",
     Object = "object",
+    List = "list",
 }
 
 const stripVariableRefs = (value = "") => value.replace(/{{#.*?#}}/g, "").trim();
@@ -395,6 +396,7 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
                     <SelectItem value={TextDataType.Float}>Float</SelectItem>
                     <SelectItem value={TextDataType.Bool}>Bool</SelectItem>
                     <SelectItem value={TextDataType.Object}>Object</SelectItem>
+                    <SelectItem value={TextDataType.List}>List</SelectItem>
                 </SelectContent>
             </Select>
         </div>
@@ -771,11 +773,11 @@ export default function InputFormItem({ data, nodeId, onChange, onValidate, onVa
     const validateVarAvailble = () => {
         const errors = data.value.reduce((acc, value) => {
             if (value.type === 'text') {
-                value.value.replace(/{{#(.*?)#}}/g, (a, part) => {
+                typeof value.value === 'string' && value.value.replace(/{{#(.*?)#}}/g, (a, part) => {
                     const _error = isVarInFlow(nodeId, flow.nodes, part, data.varZh?.[part])
                     _error && acc.push(_error)
                 })
-                value.default_value?.replace(/{{#(.*?)#}}/g, (a, part) => {
+                typeof value.default_value === 'string' && value.default_value.replace(/{{#(.*?)#}}/g, (a, part) => {
                     const _error = isVarInFlow(nodeId, flow.nodes, part, data.varZh?.[part])
                     _error && acc.push(_error)
                 })
