@@ -12,6 +12,7 @@ from bisheng.workflow.nodes.rag.rag import RagNode
 from bisheng.workflow.nodes.report.report import ReportNode
 from bisheng.workflow.nodes.start.start import StartNode
 from bisheng.workflow.nodes.tool.tool import ToolNode
+from bisheng.workflow.nodes.variable_assign.variable_assign import VariableAssignNode
 
 NODE_CLASS_MAP = {
     NodeType.START.value: StartNode,
@@ -25,6 +26,7 @@ NODE_CLASS_MAP = {
     NodeType.CONDITION.value: ConditionNode,
     NodeType.AGENT.value: AgentNode,
     NodeType.CODE.value: CodeNode,
+    NodeType.VARIABLE_ASSIGN.value: VariableAssignNode,
     NodeType.LLM.value: LLMNode,
     NodeType.KNOWLEDGE_RETRIEVER.value: KnowledgeRetriever,
 }

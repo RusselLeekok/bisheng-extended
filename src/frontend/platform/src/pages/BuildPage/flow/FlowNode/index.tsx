@@ -128,7 +128,7 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
 
     // 动态计算节点宽度类名
     const nodeWidthClass = useMemo(() => {
-        const baseClasses = ['condition'];
+        const baseClasses = ['condition', 'variable_assign'];
 
         if (hasKnowledgeSearchEnabled) {
             baseClasses.push('rag');

@@ -64,6 +64,8 @@
   "parallelInputOutputNodes": "Multiple input or output nodes (dialogue inputs) cannot execute in parallel",
   "parallelOutputNodes": "Multiple output nodes (input interactions) cannot execute in parallel",
   "unconnectedConditionNode": "[{{nodeName}}] Node error: There are unconnected touchpoints",
+  "assignmentCannotBeEmpty": "Variable assignment cannot be empty",
+  "addAssignment": "Add assignment",
   "basicNodes": "Basic",
   "toolNodes": "Tool",
   "workflowPreview": "Workflow Preview",
@@ -598,6 +600,14 @@
       },
       "code_output": {
         "label": "Output Parameters"
+      }
+    },
+    "variable_assign": {
+      "name": "Variable Assignment",
+      "description": "Assign a variable or input value on the right to a variable on the left. At runtime, the right-side value is automatically converted to the left-side variable type.",
+      "变量赋值": "Variable Assignment",
+      "assignments": {
+        "label": "Assignment"
       }
     },
     "condition": {

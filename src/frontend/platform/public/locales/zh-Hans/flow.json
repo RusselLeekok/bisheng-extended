@@ -64,6 +64,8 @@
   "parallelInputOutputNodes": "不支持多个 input 或 output 节点（对话框输入）并行执行",
   "parallelOutputNodes": "不支持多个 output 节点(输入型交互)并行执行",
   "unconnectedConditionNode": "[{{nodeName}}]节点错误：存在未连接其他节点的触点",
+  "assignmentCannotBeEmpty": "变量赋值不可为空",
+  "addAssignment": "添加赋值",
   "basicNodes": "基础节点",
   "toolNodes": "工具节点",
   "workflowPreview": "工作流预览",
@@ -610,6 +612,14 @@
       },
       "code_output": {
         "label": "出参"
+      }
+    },
+    "variable_assign": {
+      "name": "变量赋值",
+      "description": "将右侧变量或输入值赋给左侧变量，执行时会自动将右侧值转换为左侧变量的数据类型。",
+      "变量赋值": "变量赋值",
+      "assignments": {
+        "label": "赋值"
       }
     },
     "condition": {

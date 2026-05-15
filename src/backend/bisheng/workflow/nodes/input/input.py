@@ -121,7 +121,8 @@ class InputNode(BaseNode):
             one['value'], _ = self.parse_msg_with_variables(one['value'])
             if one.get('type') == 'text':
                 one['data_type'] = one.get('data_type') or 'string'
-                one['default_value'] = one.get('default_value') if one.get('default_value') is not None else ''
+                default_value = one.get('default_value') if one.get('default_value') is not None else ''
+                one['default_value'], _ = self.parse_msg_with_variables(default_value)
             res.append(one)
         form_input_info.value = res
         return form_input_info
@@ -234,6 +235,8 @@ class InputNode(BaseNode):
                         content += f"{one.get('document_name', '')},"
                     human_input += f"{label}: {content.rstrip(',')}\n"
             else:
+                if key_info.get('type') == 'text':
+                    value, _ = self.parse_msg_with_variables(value)
                 if key_info.get('type') == 'text':
                     value = self.graph_state.coerce_variable_value(f'{self.id}.{key}', value)
                 ret[key] = value

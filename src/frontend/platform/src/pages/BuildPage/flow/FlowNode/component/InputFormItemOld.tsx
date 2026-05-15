@@ -30,6 +30,26 @@ const enum TextDataType {
     Object = "object",
 }
 
+const stripVariableRefs = (value = "") => value.replace(/{{#.*?#}}/g, "").trim();
+
+const getTextDefaultValueNormalizer = (dataType: TextDataType) => {
+    if (dataType === TextDataType.Int) {
+        return (nextValue: string, previousValue: string) => (/^-?\d*$/.test(stripVariableRefs(nextValue)) ? nextValue : previousValue);
+    }
+    if (dataType === TextDataType.Float) {
+        return (nextValue: string, previousValue: string) => (/^-?\d*(\.\d*)?$/.test(stripVariableRefs(nextValue)) ? nextValue : previousValue);
+    }
+    if (dataType === TextDataType.Bool) {
+        return (nextValue: string, previousValue: string) => {
+            const literalValue = stripVariableRefs(nextValue).toLowerCase();
+            const validValues = ['true', 'false', '1', '0'];
+            if (!validValues.some((value) => value.startsWith(literalValue))) return previousValue;
+            return /{{#.*?#}}/.test(nextValue) ? nextValue : literalValue;
+        };
+    }
+    return undefined;
+};
+
 const names = {
     [FormType.Text]: "text_input",
     [FormType.Select]: "category",
@@ -91,6 +111,7 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
                 data_type: dataType = TextDataType.String,
                 default_value: defaultValue = "",
                 options = [] } = initialData;
+            const normalizedDefaultValue = isRequired ? "" : defaultValue;
             setFormData({
                 formType,
                 displayName,
@@ -105,7 +126,7 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
                 imageFile,
                 isMultiple: allowMultiple,
                 dataType,
-                defaultValue
+                defaultValue: normalizedDefaultValue
             });
 
             editRef.current = true
@@ -275,6 +296,14 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
         }));
     };
 
+    const handleRequiredChange = (checked) => {
+        setFormData((prevData) => ({
+            ...prevData,
+            isRequired: checked,
+            defaultValue: checked ? "" : prevData.defaultValue,
+        }));
+    };
+
     // if the form type hasn't changed, it keeps the variable name as it was. Otherwise, it generates a new unique variable name.
     const handleChangeFormType = (formType) => {
         displayNameRef.current[formData.formType] = formData.displayName;
@@ -298,9 +327,13 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
 
     // var check
     const checkVarFuncRef = useRef(null);
+    const defaultValueCheckVarFuncRef = useRef(null);
     useEffect(() => {
         if (initialData && checkVarFuncRef.current && formData.formType === FormType.Text) {
             checkVarFuncRef.current();
+        }
+        if (initialData && defaultValueCheckVarFuncRef.current && formData.formType === FormType.Text) {
+            defaultValueCheckVarFuncRef.current();
         }
     }, [formData.formType, initialData])
 
@@ -367,18 +400,27 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
         </div>
         <div>
             <Label className="bisheng-label">默认值</Label>
-            <Input
-                className="mt-2"
-                placeholder="可选"
+            <VarInput
+                mini
+                key={`${formData.variableName}-default`}
+                label={''}
+                itemKey={''}
+                nodeId={nodeId}
+                paramItem={nodeData}
                 value={formData.defaultValue}
-                onChange={(e) => setFormData({ ...formData, defaultValue: e.target.value })}
-            />
+                placeholder="可选"
+                normalizeValue={getTextDefaultValueNormalizer(formData.dataType)}
+                disabled={formData.isRequired}
+                onChange={(val) => setFormData({ ...formData, defaultValue: val })}
+                onVarEvent={(func) => defaultValueCheckVarFuncRef.current = func}
+            >
+            </VarInput>
         </div>
         <div className="flex items-center space-x-2">
             <Label className="bisheng-label">{t('isRequired')}</Label>
             <Switch
                 checked={formData.isRequired}
-                onCheckedChange={(checked) => setFormData({ ...formData, isRequired: checked })}
+                onCheckedChange={handleRequiredChange}
             />
         </div>
     </div>
@@ -631,6 +673,7 @@ export default function InputFormItem({ data, nodeId, onChange, onValidate, onVa
         } = _data;
 
         const multiple = type === FormType.File ? isMultiple : allowMultiple;
+        const textDefaultValue = type === FormType.Text && required ? "" : default_value;
         if (editKey) {
             // 编辑模式，更新表单项
             data.value = data.value.map((opt) =>
@@ -647,7 +690,7 @@ export default function InputFormItem({ data, nodeId, onChange, onValidate, onVa
                         file_type,
                         file_content_size,
                         image_file,
-                        ...(type === FormType.Text ? { data_type, default_value } : {})
+                        ...(type === FormType.Text ? { data_type, default_value: textDefaultValue } : {})
                     }
                     : opt
             );
@@ -665,7 +708,7 @@ export default function InputFormItem({ data, nodeId, onChange, onValidate, onVa
                 options,
                 file_content_size,
                 image_file,
-                ...(type === FormType.Text ? { data_type, default_value } : {})
+                ...(type === FormType.Text ? { data_type, default_value: textDefaultValue } : {})
             }];
             setTimeout(() => {
                 scrollRef.current?.scrollTo(0, scrollRef.current?.scrollHeight); // 滚动到底部
@@ -729,6 +772,10 @@ export default function InputFormItem({ data, nodeId, onChange, onValidate, onVa
         const errors = data.value.reduce((acc, value) => {
             if (value.type === 'text') {
                 value.value.replace(/{{#(.*?)#}}/g, (a, part) => {
+                    const _error = isVarInFlow(nodeId, flow.nodes, part, data.varZh?.[part])
+                    _error && acc.push(_error)
+                })
+                value.default_value?.replace(/{{#(.*?)#}}/g, (a, part) => {
                     const _error = isVarInFlow(nodeId, flow.nodes, part, data.varZh?.[part])
                     _error && acc.push(_error)
                 })

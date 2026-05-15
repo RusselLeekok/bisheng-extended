@@ -25,6 +25,7 @@ import SwitchItem from "./component/SwitchItem";
 import TextAreaItem from "./component/TextAreaItem";
 import ToolItem from "./component/ToolItem";
 import VarItem from "./component/VarItem";
+import VariableAssignItem from "./component/VariableAssignItem";
 import VarSelectItem, { VarSelectSingleItem } from "./component/VarSelectItem";
 import VarTextareaItem from "./component/VarTextareaItem";
 import VarTextareaUploadItem from "./component/VarTextareaUploadItem";
@@ -195,6 +196,9 @@ export default function Parameter({
             />;
         case 'code_output':
             return <CodeOutputItem nodeId={nodeId} data={item} onChange={handleOnNewValue} onValidate={bindValidate} i18nPrefix={i18nPrefix}
+            />;
+        case 'variable_assign':
+            return <VariableAssignItem nodeId={nodeId} data={item} onChange={handleOnNewValue} onValidate={bindValidate} onVarEvent={bindVarValidate}
             />;
         case 'add_tool':
             return <ToolItem data={item} onChange={handleOnNewValue} i18nPrefix={i18nPrefix}

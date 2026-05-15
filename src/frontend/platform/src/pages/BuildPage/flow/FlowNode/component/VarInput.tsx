@@ -67,6 +67,8 @@ export default function VarInput({
     onUpload = undefined,
     onChange,
     onVarEvent = undefined,
+    normalizeValue = undefined,
+    disabled = false,
 }) {
     const { textareaRef, handleFocus, handleBlur, placeholderInit, removePlaceholder } = usePlaceholder(placeholder);
     const valueRef = useRef(value || '');
@@ -92,8 +94,13 @@ export default function VarInput({
 
     const printPyRef = useRef(false); // 正在输入pyin
     const handleInput = () => {
+        if (disabled) return;
         if (printPyRef.current) return;
-        const value = parseToValue(textareaRef.current.innerHTML, paramItem);
+        const rawValue = parseToValue(textareaRef.current.innerHTML, paramItem);
+        const value = normalizeValue ? normalizeValue(rawValue, valueRef.current) : rawValue;
+        if (value !== rawValue) {
+            textareaRef.current.innerHTML = parseToHTML(value || '')[0];
+        }
         // console.log('textarea value :>> ', value);
         valueRef.current = value;
         setFullVarInputValue(value)
@@ -152,6 +159,7 @@ export default function VarInput({
 
     // 在光标位置插入内容
     function handleInsertVariable(item, _var, inputOpen) {
+        if (disabled) return;
         handleFocus();
 
         const selection = window.getSelection();
@@ -237,6 +245,7 @@ export default function VarInput({
     }
 
     const handlePaste = (e) => {
+        if (disabled) return;
         e.preventDefault();
 
         // 1. Get the HTML content
@@ -317,14 +326,14 @@ export default function VarInput({
 
     return (
         <div
-            className={`nodrag mt-2 flex flex-col w-full relative rounded-md border bg-search-input text-sm shadow-sm ${error ? 'border-red-500' : 'border-input'
+            className={`nodrag mt-2 flex flex-col w-full relative rounded-md border bg-search-input text-sm shadow-sm ${disabled ? 'opacity-50' : ''} ${error ? 'border-red-500' : 'border-input'
                 }`}
         >
             {mini ?
                 <div className="absolute top-2 right-2 flex gap-1">
-                    <SelectVar ref={selectVarRef} nodeId={nodeId} itemKey={itemKey} onSelect={handleInsertVariable}>
+                    {!disabled && <SelectVar ref={selectVarRef} nodeId={nodeId} itemKey={itemKey} onSelect={handleInsertVariable}>
                         <span className="text-muted-foreground hover:text-gray-800 text-xs"  >{"{x}"}</span>
-                    </SelectVar>
+                    </SelectVar>}
                 </div>
                 : <div className="flex justify-between gap-1 border-b dark:border-gray-600 px-2 py-1" onClick={() => textareaRef.current.focus()}>
                     <Label className="bisheng-label text-xs" onClick={validateVarAvailble}>
@@ -380,6 +389,7 @@ export default function VarInput({
                                             handleBlur();
                                             handleInput();
                                         }}
+                                        disabled={disabled}
                                     >
                                     </VarInput>
                                 </div>
@@ -389,7 +399,7 @@ export default function VarInput({
                 </div>}
             <div
                 ref={textareaRef}
-                contentEditable
+                contentEditable={!disabled}
                 style={{ height }}
                 onInput={handleInput}
                 onPaste={handlePaste}
