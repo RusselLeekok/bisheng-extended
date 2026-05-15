@@ -9,6 +9,7 @@ import { copyText } from "@/utils";
 import { ChevronDown } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import ChatFile from "./ChatFileFile";
+import { formatWorkflowJsonPreview } from "./formatWorkflowJson";
 import MessageMarkDown from "./MessageMarkDown";
 import { useMessageStore } from "./messageStore";
 import { useTranslation } from "react-i18next";
@@ -54,6 +55,9 @@ export default function MessageBs({ debug, mark = false, logo, data, onUnlike = 
     const message = useMemo(() => {
         return typeof data.message === 'string' ? data.message : data.message.msg
     }, [data.message])
+    const displayMessage = useMemo(() => {
+        return data.end ? formatWorkflowJsonPreview(message) : message
+    }, [data.end, message])
 
     const messageRef = useRef<HTMLDivElement>(null)
     const handleCopyMessage = () => {
@@ -76,7 +80,7 @@ export default function MessageBs({ debug, mark = false, logo, data, onUnlike = 
                         {logo}
                         {message || data.files.length ?
                             <div ref={messageRef} className="text-sm max-w-[calc(100%-24px)] overflow-x-auto" data-share-role="message-text">
-                                {message && <MessageMarkDown message={message} />}
+                                {message && <MessageMarkDown message={displayMessage} />}
                                 {data.files.length > 0 && data.files.map(file => <ChatFile key={file.path} fileName={file.name} filePath={file.path} />)}
                                 {/* @user */}
                                 {data.receiver && <p className="text-blue-500 text-sm">@ {data.receiver.user_name}</p>}
@@ -101,7 +105,7 @@ export default function MessageBs({ debug, mark = false, logo, data, onUnlike = 
                         onSource={() => onSource?.({
                             chatId,
                             messageId: data.id || data.message_id,
-                            message,
+                            message: displayMessage,
                         })}
                     />
                     {!debug && <MessageButtons
@@ -112,7 +116,7 @@ export default function MessageBs({ debug, mark = false, logo, data, onUnlike = 
                         onUnlike={onUnlike}
                         onCopy={handleCopyMessage}
                         onMarkClick={onMarkClick}
-                        text={data.message.msg || data.message}
+                        text={displayMessage}
                     ></MessageButtons>}
                 </div>
             }
