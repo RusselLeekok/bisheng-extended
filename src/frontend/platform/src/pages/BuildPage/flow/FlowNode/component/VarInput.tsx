@@ -126,10 +126,11 @@ export default function VarInput({
 
     useEffect(() => {
         console.log('!!!value :>> ', value);
-        if (valueRef.current && valueRef.current !== value) {
-            valueRef.current = value;
+        const nextValue = value || '';
+        if (valueRef.current !== nextValue) {
+            valueRef.current = nextValue;
         }
-        if (!full) {
+        if (!full && textareaRef.current !== document.activeElement) {
             textareaRef.current.innerHTML = parseToHTML(value || '')[0];
         }
         setFullVarInputValue(value)
@@ -461,7 +462,10 @@ const useResize = (textareaRef, initialHeight = 80, minHeight = 40, maxHeight = 
         requestAnimationFrame(() => {
             const textarea = textareaRef.current;
             if (!textarea) return;
+            const previousHeight = textarea.style.height;
+            textarea.style.height = 'auto';
             const nextHeight = Math.min(maxHeight, Math.max(minHeight, textarea.scrollHeight + 2));
+            textarea.style.height = previousHeight;
             setHeight(nextHeight);
         });
     };

@@ -51,6 +51,53 @@ const getTextDefaultValueNormalizer = (dataType: TextDataType) => {
     return undefined;
 };
 
+const normalizeJsonText = (value: string) => value
+    .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]/g, ' ')
+    .replace(/[\u200b-\u200d]/g, '');
+
+const parseJsonValue = (value: string) => {
+    try {
+        return JSON.parse(value);
+    } catch (error) {
+        return JSON.parse(normalizeJsonText(value));
+    }
+};
+
+const validateTextDefaultValue = (dataType: TextDataType, defaultValue: any) => {
+    if (defaultValue === undefined || defaultValue === null || defaultValue === '') return '';
+    if (typeof defaultValue === 'string' && /{{#.*?#}}/.test(defaultValue)) return '';
+
+    if (dataType === TextDataType.String) return '';
+
+    if (dataType === TextDataType.List && Array.isArray(defaultValue)) return '';
+    if (dataType === TextDataType.Object && typeof defaultValue === 'object' && !Array.isArray(defaultValue)) return '';
+
+    const value = typeof defaultValue === 'string' ? defaultValue.trim() : String(defaultValue).trim();
+
+    if (dataType === TextDataType.Int) {
+        return /^-?\d+$/.test(value) ? '' : '默认值必须是整数';
+    }
+    if (dataType === TextDataType.Float) {
+        return value !== '' && Number.isFinite(Number(value)) ? '' : '默认值必须是有效数字';
+    }
+    if (dataType === TextDataType.Bool) {
+        return ['true', 'false', '1', '0'].includes(value.toLowerCase()) ? '' : '默认值必须是 true/false/1/0';
+    }
+    if (dataType === TextDataType.Object || dataType === TextDataType.List) {
+        try {
+            const parsedValue = parseJsonValue(value);
+            if (dataType === TextDataType.Object) {
+                return parsedValue && typeof parsedValue === 'object' && !Array.isArray(parsedValue) ? '' : '默认值必须是合法 JSON 对象';
+            }
+            return Array.isArray(parsedValue) ? '' : '默认值必须是合法 JSON 数组';
+        } catch (error) {
+            return dataType === TextDataType.Object ? '默认值必须是合法 JSON 对象' : '默认值必须是合法 JSON 数组';
+        }
+    }
+
+    return '';
+};
+
 const names = {
     [FormType.Text]: "text_input",
     [FormType.Select]: "category",
@@ -203,6 +250,13 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
 
         if (formData.formType === FormType.Select && !formData.options.length) {
             newErrors.options = t("optionsRequired");
+        }
+
+        if (formData.formType === FormType.Text && !formData.isRequired) {
+            const defaultValueError = validateTextDefaultValue(formData.dataType, formData.defaultValue);
+            if (defaultValueError) {
+                newErrors.defaultValue = defaultValueError;
+            }
         }
 
         // Validation for file upload variables (if multiple files are allowed)
@@ -411,12 +465,14 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
                 paramItem={nodeData}
                 value={formData.defaultValue}
                 placeholder="可选"
+                error={!!errors.defaultValue}
                 normalizeValue={getTextDefaultValueNormalizer(formData.dataType)}
                 disabled={formData.isRequired}
                 onChange={(val) => setFormData({ ...formData, defaultValue: val })}
                 onVarEvent={(func) => defaultValueCheckVarFuncRef.current = func}
             >
             </VarInput>
+            {errors.defaultValue && <p className="text-red-500 text-sm">{errors.defaultValue}</p>}
         </div>
         <div className="flex items-center space-x-2">
             <Label className="bisheng-label">{t('isRequired')}</Label>
