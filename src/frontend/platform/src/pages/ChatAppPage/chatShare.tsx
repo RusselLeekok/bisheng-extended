@@ -1,10 +1,11 @@
 // 嵌iframe、适配移动端
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { generateUUID } from "../../utils";
 import ChatPanne from "./components/ChatPanne";
 import { AppNumType } from "@/types/app";
-import { parseShareTheme } from "@/components/bs-comp/chatComponent/shareTheme";
+import { compactShareTheme, parseShareTheme, ShareTheme } from "@/components/bs-comp/chatComponent/shareTheme";
+import { getShareThemeApi, ShareThemeResourceType } from "@/controllers/API/shareTheme";
 
 export default function chatShare({ type = AppNumType.SKILL }) {
     const { id: flowId } = useParams()
@@ -12,7 +13,28 @@ export default function chatShare({ type = AppNumType.SKILL }) {
     const searchParams = new URLSearchParams(location.search);
     const libId = searchParams.get('lib')
     const tweak = searchParams.get('tweak')
-    const shareTheme = useMemo(() => parseShareTheme(searchParams.get('theme')), [location.search])
+    const legacyTheme = useMemo(() => parseShareTheme(searchParams.get('theme')), [location.search])
+    const resourceType: ShareThemeResourceType = type === AppNumType.FLOW ? 'flow' : 'skill'
+    const [shareTheme, setShareTheme] = useState<ShareTheme>({})
+
+    useEffect(() => {
+        if (!flowId) return;
+
+        let active = true;
+        getShareThemeApi(resourceType, flowId)
+            .then((res) => {
+                if (!active) return;
+                const dbTheme = res?.theme || {};
+                setShareTheme(Object.keys(compactShareTheme(dbTheme)).length ? dbTheme : legacyTheme);
+            })
+            .catch(() => {
+                if (active) setShareTheme(legacyTheme);
+            });
+
+        return () => {
+            active = false;
+        };
+    }, [flowId, legacyTheme, resourceType])
 
     const wsUrl = useMemo(() => {
         if (type === AppNumType.FLOW) return `/api/v2/workflow/chat/${flowId}?`

@@ -1,10 +1,11 @@
 import { cname } from "@/components/bs-ui/utils";
-import { BookOpenCheck, BookOpenTextIcon, Bot, Brain, Code2, FileDown, FileSearch, FlagTriangleRight, Hammer, Home, Keyboard, MessagesSquareIcon, Split } from "lucide-react";
+import { BookOpenCheck, BookOpenTextIcon, Bot, Brain, Code2, FileDown, FileSearch, FlagTriangleRight, Hammer, Home, Keyboard, MessagesSquareIcon, Replace, Split } from "lucide-react";
 export const Icons = {
     'start': Home,
     'input': Keyboard,
     'output': MessagesSquareIcon,
     'code': Code2,
+    'variable_assign': Replace,
     'llm': Brain,
     'rag': BookOpenTextIcon,
     'qa_retriever': FileSearch,
@@ -19,6 +20,7 @@ export const Colors = {
     'input': 'bg-primary',
     'output': 'bg-primary',
     'code': 'bg-[#FFCABA]',
+    'variable_assign': 'bg-[#BDECC8]',
     'llm': 'bg-[#D9D7FF]',
     'rag': 'bg-[#BBDBFF]',
     'qa_retriever': 'bg-[#B8EEDF]',

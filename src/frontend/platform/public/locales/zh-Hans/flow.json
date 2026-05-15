@@ -64,6 +64,8 @@
   "parallelInputOutputNodes": "不支持多个 input 或 output 节点（对话框输入）并行执行",
   "parallelOutputNodes": "不支持多个 output 节点(输入型交互)并行执行",
   "unconnectedConditionNode": "[{{nodeName}}]节点错误：存在未连接其他节点的触点",
+  "assignmentCannotBeEmpty": "变量赋值不可为空",
+  "addAssignment": "添加赋值",
   "basicNodes": "基础节点",
   "toolNodes": "工具节点",
   "workflowPreview": "工作流预览",
@@ -376,7 +378,7 @@
       "batch_variable": {
         "label": "批处理变量",
         "placeholder": "请选择批处理变量",
-        "help": "选择需要批处理的变量，将会多次运行本节点，每次运行时从选择的变量中取一项赋值给batch_variable进行处理。"
+        "help": "选择需要批处理的变量，将会多次运行本节点。变量值支持列表、JSON列表和JSON对象；列表会逐项处理，JSON对象会作为单项赋值给batch_variable。"
       },
       "模型设置": "模型设置",
       "提示词": "提示词",
@@ -439,7 +441,7 @@
       "batch_variable": {
         "label": "批处理变量",
         "placeholder": "请选择批处理变量",
-        "help": "选择需要批处理的变量，将会多次运行本节点，每次运行时从选择的变量中取一项赋值给batch_variable进行处理。"
+        "help": "选择需要批处理的变量，将会多次运行本节点。变量值支持列表、JSON列表和JSON对象；列表会逐项处理，JSON对象会作为单项赋值给batch_variable。"
       },
       "模型设置": "模型设置",
       "提示词": "提示词",
@@ -610,6 +612,14 @@
       },
       "code_output": {
         "label": "出参"
+      }
+    },
+    "variable_assign": {
+      "name": "变量赋值",
+      "description": "将右侧变量或输入值赋给左侧变量，执行时会自动将右侧值转换为左侧变量的数据类型。",
+      "变量赋值": "变量赋值",
+      "assignments": {
+        "label": "赋值"
       }
     },
     "condition": {

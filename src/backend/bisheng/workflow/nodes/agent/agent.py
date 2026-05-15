@@ -1,3 +1,4 @@
+import json
 import typing
 from typing import Any, Dict
 
@@ -68,6 +69,8 @@ class AgentNode(BaseNode):
         self._user_prompt_list = []
         self._tool_invoke_list = []
         self._log_reasoning_content = []
+        self._output_key_list = []
+        self._parsed_output_list = []
 
         # Chat Message
         self._chat_history_flag = self.node_params['chat_history_flag']['value'] > 0
@@ -249,6 +252,8 @@ class AgentNode(BaseNode):
         self._user_prompt_list = []
         self._tool_invoke_list = []
         self._log_reasoning_content = []
+        self._output_key_list = []
+        self._parsed_output_list = []
 
         for one in self._system_variables:
             variable_map[one] = self.get_other_node_variable(one)
@@ -259,6 +264,8 @@ class AgentNode(BaseNode):
         if self._tab == 'single':
             self._tool_invoke_list.append([])
             ret['output'], reasoning_content = self._run_once(None, unique_id, 'output', self._tool_invoke_list[0])
+            self._output_key_list.append('output')
+            self._parsed_output_list.append(ret['output'])
             self._log_reasoning_content.append(reasoning_content)
             if self._output_user:
                 self.callback_manager.on_stream_over(StreamMsgOverData(node_id=self.id,
@@ -269,19 +276,27 @@ class AgentNode(BaseNode):
                                                                        output_key='output'))
         else:
             for index, one in enumerate(self.node_params['batch_variable']):
-                self._batch_variable_list.append(self.get_other_node_variable(one))
                 output_key = self.node_params['output'][index]['key']
-                self._tool_invoke_list.append([])
-                ret[output_key], reasoning_content = self._run_once(one, unique_id, output_key,
-                                                                    self._tool_invoke_list[index])
-                self._log_reasoning_content.append(reasoning_content)
-                if self._output_user:
-                    self.callback_manager.on_stream_over(StreamMsgOverData(node_id=self.id,
-                                                                           name=self.name,
-                                                                           msg=ret[output_key],
-                                                                           reasoning_content=reasoning_content,
-                                                                           unique_id=unique_id,
-                                                                           output_key=output_key))
+                batch_outputs = []
+                batch_items = self._parse_batch_variable_items(self.get_other_node_variable(one))
+                for batch_item in batch_items:
+                    tool_invoke_list = []
+                    self._tool_invoke_list.append(tool_invoke_list)
+                    self._batch_variable_list.append(batch_item)
+                    output, reasoning_content = self._run_once(one, unique_id, output_key, tool_invoke_list,
+                                                               batch_item)
+                    batch_outputs.append(output)
+                    self._output_key_list.append(output_key)
+                    self._parsed_output_list.append(output)
+                    self._log_reasoning_content.append(reasoning_content)
+                    if self._output_user:
+                        self.callback_manager.on_stream_over(StreamMsgOverData(node_id=self.id,
+                                                                               name=self.name,
+                                                                               msg=output,
+                                                                               reasoning_content=reasoning_content,
+                                                                               unique_id=unique_id,
+                                                                               output_key=output_key))
+                ret[output_key] = batch_outputs[0] if len(batch_outputs) == 1 else batch_outputs
 
         logger.debug('agent_over result={}', ret)
         if self._output_user:
@@ -294,8 +309,7 @@ class AgentNode(BaseNode):
 
     def parse_log(self, unique_id: str, result: dict) -> Any:
         ret = []
-        index = 0
-        for k, v in result.items():
+        for index, output_key in enumerate(self._output_key_list):
             one_ret = [
                 {"key": "system_prompt", "value": self._system_prompt_list[0], "type": "params"},
                 {"key": "user_prompt", "value": self._user_prompt_list[index], "type": "params"},
@@ -309,9 +323,9 @@ class AgentNode(BaseNode):
             if self._log_reasoning_content[index]:
                 one_ret.append(
                     {"key": "Thinking about content", "value": self._log_reasoning_content[index], "type": "params"})
-            one_ret.append({"key": f'{self.id}.{k}', "value": v, "type": "variable"})
+            one_ret.append({"key": f'{self.id}.{output_key}', "value": self._parsed_output_list[index],
+                            "type": "variable"})
             ret.append(one_ret)
-            index += 1
         return ret
 
     def parse_tool_log(self, tool_invoke_list: list) -> list:
@@ -346,7 +360,7 @@ class AgentNode(BaseNode):
         return ret
 
     def _run_once(self, input_variable: str = None, unique_id: str = None, output_key: str = None,
-                  tool_invoke_list: list = None) -> (str, str):
+                  tool_invoke_list: list = None, batch_variable: Any = None) -> (str, str):
         """
         params:
             input_variable: Input variables, if yesbatchthen you need to pass in a variablekey, otherwiseNone
@@ -362,7 +376,7 @@ class AgentNode(BaseNode):
         variable_map = {}
         for one in self._user_variables:
             if input_variable and one == special_variable:
-                variable_map[one] = self.get_other_node_variable(input_variable)
+                variable_map[one] = self._format_batch_variable(batch_variable)
                 continue
             variable_map[one] = self.get_other_node_variable(one)
         user = self._user_prompt.format(variable_map)
@@ -385,7 +399,13 @@ class AgentNode(BaseNode):
             'type': 'text',
             'text': user
         }])
-        human_message = self.contact_file_into_prompt(human_message, self._image_prompt)
+        image_variable_value_map = {special_variable: batch_variable} if input_variable else None
+        human_message = self.contact_file_into_prompt(
+            human_message,
+            self._image_prompt,
+            rich_url_inputs=self._tab == 'batch',
+            variable_value_map=image_variable_value_map,
+        )
         chat_history.append(human_message)
         logger.debug(f'agent invoke chat_history: {chat_history}')
 
@@ -402,3 +422,30 @@ class AgentNode(BaseNode):
             result = self._agent.invoke({'messages': chat_history}, config=config)
             result = result['messages']
             return result[-1].content, llm_callback.reasoning_content
+
+    @classmethod
+    def _parse_batch_variable_items(cls, value: Any) -> list:
+        if value is None:
+            return []
+        if isinstance(value, list):
+            return value
+        if isinstance(value, str):
+            value = value.strip()
+            if not value:
+                return []
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError:
+                return [value]
+            if isinstance(parsed, list):
+                return parsed
+            if isinstance(parsed, dict):
+                return [parsed]
+            return [parsed]
+        return [value]
+
+    @staticmethod
+    def _format_batch_variable(value: Any) -> Any:
+        if isinstance(value, (dict, list)):
+            return json.dumps(value, ensure_ascii=False)
+        return value

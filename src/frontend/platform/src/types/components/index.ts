@@ -13,6 +13,7 @@ export type InputComponentType = {
   onChange: (value: string) => void;
   normalizeValue?: (nextValue: string, previousValue: string) => string;
   password: boolean;
+  maxLength?: number;
   required?: boolean;
   isForm?: boolean;
   editNode?: boolean;

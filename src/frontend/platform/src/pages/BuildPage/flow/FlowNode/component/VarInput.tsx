@@ -67,12 +67,15 @@ export default function VarInput({
     onUpload = undefined,
     onChange,
     onVarEvent = undefined,
+    normalizeValue = undefined,
+    disabled = false,
 }) {
     const { textareaRef, handleFocus, handleBlur, placeholderInit, removePlaceholder } = usePlaceholder(placeholder);
     const valueRef = useRef(value || '');
     const [fullVarInputValue, setFullVarInputValue] = useState(value || '');
     const selectVarRef = useRef(null);
     const { t } = useTranslation('flow')
+    const maxHeight = full ? 520 : 256;
 
     const { flow } = useFlowStore();
     // 校验变量是否可用
@@ -91,14 +94,21 @@ export default function VarInput({
     }, [paramItem]);
 
     const printPyRef = useRef(false); // 正在输入pyin
+    const scheduleResizeRef = useRef(() => { });
     const handleInput = () => {
+        if (disabled) return;
         if (printPyRef.current) return;
-        const value = parseToValue(textareaRef.current.innerHTML, paramItem);
+        const rawValue = parseToValue(textareaRef.current.innerHTML, paramItem);
+        const value = normalizeValue ? normalizeValue(rawValue, valueRef.current) : rawValue;
+        if (value !== rawValue) {
+            textareaRef.current.innerHTML = parseToHTML(value || '')[0];
+        }
         // console.log('textarea value :>> ', value);
         valueRef.current = value;
         setFullVarInputValue(value)
         onChange(value);
         removePlaceholder()
+        scheduleResizeRef.current();
     };
 
     function parseToHTML(input, validate = false) {
@@ -116,14 +126,16 @@ export default function VarInput({
 
     useEffect(() => {
         console.log('!!!value :>> ', value);
-        if (valueRef.current && valueRef.current !== value) {
-            valueRef.current = value;
+        const nextValue = value || '';
+        if (valueRef.current !== nextValue) {
+            valueRef.current = nextValue;
         }
-        if (!full) {
+        if (!full && textareaRef.current !== document.activeElement) {
             textareaRef.current.innerHTML = parseToHTML(value || '')[0];
         }
         setFullVarInputValue(value)
         textareaRef.current !== document.activeElement && placeholderInit();
+        scheduleResizeRef.current();
     }, [value]);
 
     // firefox hack
@@ -131,6 +143,7 @@ export default function VarInput({
         if (full) {
             textareaRef.current.innerHTML = parseToHTML(value || '')[0];
             placeholderInit();
+            scheduleResizeRef.current();
         }
     }, [])
 
@@ -148,10 +161,12 @@ export default function VarInput({
             updateVariableName(paramItem, updateVariable)
         }
         textareaRef.current.innerHTML = parseToHTML(valueRef.current || '')[0];
+        scheduleResizeRef.current();
     }, [updateVariable])
 
     // 在光标位置插入内容
     function handleInsertVariable(item, _var, inputOpen) {
+        if (disabled) return;
         handleFocus();
 
         const selection = window.getSelection();
@@ -237,6 +252,7 @@ export default function VarInput({
     }
 
     const handlePaste = (e) => {
+        if (disabled) return;
         e.preventDefault();
 
         // 1. Get the HTML content
@@ -246,6 +262,7 @@ export default function VarInput({
         // If the clipboard doesn't contain HTML, directly insert the plain text and return
         if (!copiedHtml) {
             document.execCommand('insertText', false, copiedText);
+            requestAnimationFrame(handleInput);
             return;
         }
 
@@ -309,22 +326,24 @@ export default function VarInput({
         // 5. Insert the content
         // Note: Since the span tags are retained, you still need to use insertHTML
         document.execCommand('insertHTML', false, cleanHtml);
+        requestAnimationFrame(handleInput);
     };
 
     // resize
-    const heightClass = mini ? 'max-h-64' : full ? 'min-h-64' : 'max-h-64 min-h-[80px]';
-    const { height, handleMouseDown } = useResize(textareaRef, mini ? 40 : 80, 40);
+    const heightClass = mini ? 'max-h-64' : full ? 'max-h-[520px] min-h-64' : 'max-h-64 min-h-[80px]';
+    const { height, handleMouseDown, resizeToContent } = useResize(textareaRef, mini ? 40 : 80, mini ? 40 : 80, maxHeight);
+    scheduleResizeRef.current = resizeToContent;
 
     return (
         <div
-            className={`nodrag mt-2 flex flex-col w-full relative rounded-md border bg-search-input text-sm shadow-sm ${error ? 'border-red-500' : 'border-input'
+            className={`nodrag mt-2 flex flex-col w-full relative rounded-md border bg-search-input text-sm shadow-sm ${disabled ? 'opacity-50' : ''} ${error ? 'border-red-500' : 'border-input'
                 }`}
         >
             {mini ?
                 <div className="absolute top-2 right-2 flex gap-1">
-                    <SelectVar ref={selectVarRef} nodeId={nodeId} itemKey={itemKey} onSelect={handleInsertVariable}>
+                    {!disabled && <SelectVar ref={selectVarRef} nodeId={nodeId} itemKey={itemKey} onSelect={handleInsertVariable}>
                         <span className="text-muted-foreground hover:text-gray-800 text-xs"  >{"{x}"}</span>
-                    </SelectVar>
+                    </SelectVar>}
                 </div>
                 : <div className="flex justify-between gap-1 border-b dark:border-gray-600 px-2 py-1" onClick={() => textareaRef.current.focus()}>
                     <Label className="bisheng-label text-xs" onClick={validateVarAvailble}>
@@ -380,6 +399,7 @@ export default function VarInput({
                                             handleBlur();
                                             handleInput();
                                         }}
+                                        disabled={disabled}
                                     >
                                     </VarInput>
                                 </div>
@@ -389,7 +409,7 @@ export default function VarInput({
                 </div>}
             <div
                 ref={textareaRef}
-                contentEditable
+                contentEditable={!disabled}
                 style={{ height }}
                 onInput={handleInput}
                 onPaste={handlePaste}
@@ -423,7 +443,7 @@ export default function VarInput({
                     }
                     e.stopPropagation()
                 }}
-                className={`${heightClass} nowheel bisheng-richtext px-3 py-2 cursor-text whitespace-pre-line overflow-y-auto overflow-x-hidden border-none outline-none bg-search-input rounded-md dark:text-gray-50 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50`}
+                className={`${heightClass} nowheel bisheng-richtext px-3 py-2 cursor-text whitespace-pre-wrap break-words [overflow-wrap:anywhere] overflow-y-auto overflow-x-hidden border-none outline-none bg-search-input rounded-md dark:text-gray-50 placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50`}
             ></div>
             {children}
             {/* drag size */}
@@ -435,8 +455,20 @@ export default function VarInput({
     );
 }
 
-const useResize = (textareaRef, initialHeight = 80, minHeight = 40) => {
+const useResize = (textareaRef, initialHeight = 80, minHeight = 40, maxHeight = 256) => {
     const [height, setHeight] = useState(initialHeight); // 初始高度
+
+    const resizeToContent = () => {
+        requestAnimationFrame(() => {
+            const textarea = textareaRef.current;
+            if (!textarea) return;
+            const previousHeight = textarea.style.height;
+            textarea.style.height = 'auto';
+            const nextHeight = Math.min(maxHeight, Math.max(minHeight, textarea.scrollHeight + 2));
+            textarea.style.height = previousHeight;
+            setHeight(nextHeight);
+        });
+    };
 
     // 处理拖拽调整高度
     const handleDrag = (e) => {
@@ -468,7 +500,8 @@ const useResize = (textareaRef, initialHeight = 80, minHeight = 40) => {
     return {
         height,
         textareaRef,
-        handleMouseDown
+        handleMouseDown,
+        resizeToContent
     };
 };
 

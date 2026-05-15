@@ -50,6 +50,18 @@ const formatDefaultTextValue = (value) => {
     return typeof value === 'string' ? value : JSON.stringify(value);
 };
 
+const normalizeJsonText = (value) => String(value)
+    .replace(/[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\ufeff]/g, ' ')
+    .replace(/[\u200b-\u200d]/g, '');
+
+const parseJsonValue = (value) => {
+    try {
+        return JSON.parse(value);
+    } catch {
+        return JSON.parse(normalizeJsonText(value));
+    }
+};
+
 const parseTextValue = (item, value) => {
     const dataType = item.data_type || 'string';
     if (value === '' || value === undefined || value === null) return { value };
@@ -72,13 +84,24 @@ const parseTextValue = (item, value) => {
     }
     if (dataType === 'object') {
         try {
-            const objectValue = JSON.parse(value);
+            const objectValue = parseJsonValue(value);
             if (!objectValue || Array.isArray(objectValue) || typeof objectValue !== 'object') {
                 return { error: `${item.value} 请输入 JSON 对象` };
             }
             return { value: objectValue };
         } catch {
             return { error: `${item.value} 请输入合法 JSON 对象` };
+        }
+    }
+    if (dataType === 'list') {
+        try {
+            const listValue = parseJsonValue(value);
+            if (!Array.isArray(listValue)) {
+                return { error: `${item.value} 请输入 JSON 数组` };
+            }
+            return { value: listValue };
+        } catch {
+            return { error: `${item.value} 请输入合法 JSON 数组` };
         }
     }
     return { value };

@@ -12,6 +12,7 @@ class NodeType(Enum):
     INPUT = "input"
     AGENT = "agent"
     CODE = "code"
+    VARIABLE_ASSIGN = "variable_assign"
     CONDITION = "condition"
     LLM = "llm"
     OUTPUT = "output"

@@ -1,8 +1,12 @@
 import base64
 import copy
+import json
+import mimetypes
+import re
 import uuid
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List
+from urllib.parse import urlparse
 
 from langchain_core.messages import HumanMessage
 
@@ -18,6 +22,7 @@ from bisheng.workflow.nodes.prompt_template import PromptTemplateParser
 
 
 class BaseNode(ABC):
+    IMAGE_URL_PATTERN = re.compile(r'https?://[^\s,，;；]+', re.IGNORECASE)
 
     def __init__(self, node_data: BaseNodeData, workflow_id: str, user_id: int,
                  graph_state: GraphState, target_edges: List[EdgeBase], max_steps: int,
@@ -175,31 +180,87 @@ class BaseNode(ABC):
             msg = msg_template.format(var_map)
         return msg, variables
 
-    @staticmethod
-    def get_file_base64_data(file_path: str) -> str:
-        if file_path.startswith(('http', "https")):
-            file_path, _ = file_download(file_path)
+    @classmethod
+    def _guess_image_mime_type(cls, file_path: str, file_name: str = '') -> str:
+        guess_source = file_name or urlparse(file_path).path or file_path
+        mime_type, _ = mimetypes.guess_type(guess_source)
+        return mime_type or 'image/jpeg'
 
+    @classmethod
+    def get_file_base64_data(cls, file_path: str) -> tuple[str, str]:
+        file_name = ''
+        if file_path.startswith(('http', "https")):
+            file_path, file_name = file_download(file_path)
         with open(file_path, "rb") as f:
             file_data = f.read()
             base64_data = base64.b64encode(file_data).decode('utf-8')
-        return base64_data
+        return base64_data, cls._guess_image_mime_type(file_path, file_name)
 
-    def contact_file_into_prompt(self, human_message: HumanMessage, variable_list: List[str]) -> HumanMessage:
+    @classmethod
+    def _normalize_image_inputs(cls, image_value: Any, rich_url_inputs: bool = False) -> List[str]:
+        if not image_value:
+            return []
+
+        if isinstance(image_value, (list, tuple, set)):
+            ret = []
+            for one in image_value:
+                ret.extend(cls._normalize_image_inputs(one, rich_url_inputs=rich_url_inputs))
+            return ret
+
+        if isinstance(image_value, dict):
+            if not rich_url_inputs:
+                return []
+            for key in ('url', 'image_url', 'file_path', 'path'):
+                if image_value.get(key):
+                    return cls._normalize_image_inputs(image_value[key], rich_url_inputs=rich_url_inputs)
+            return []
+
+        if not isinstance(image_value, str):
+            return []
+
+        image_value = image_value.strip()
+        if not image_value:
+            return []
+
+        if image_value.startswith(('http://', 'https://')):
+            return [image_value]
+
+        if rich_url_inputs:
+            try:
+                parsed = json.loads(image_value)
+            except json.JSONDecodeError:
+                parsed = None
+            if isinstance(parsed, (list, tuple, dict)):
+                return cls._normalize_image_inputs(parsed, rich_url_inputs=rich_url_inputs)
+
+            image_urls = cls.IMAGE_URL_PATTERN.findall(image_value)
+            if image_urls:
+                return image_urls
+        return [image_value]
+
+    def contact_file_into_prompt(self,
+                                 human_message: HumanMessage,
+                                 variable_list: List[str],
+                                 rich_url_inputs: bool = False,
+                                 variable_value_map: Dict[str, Any] | None = None) -> HumanMessage:
         if not variable_list:
             if isinstance(human_message.content, list):
                 human_message.content = human_message.content[0].get('text')
             return human_message
         for image_variable in variable_list:
-            image_value = self.get_other_node_variable(image_variable)
+            if variable_value_map and image_variable in variable_value_map:
+                image_value = variable_value_map[image_variable]
+                self.other_node_variable[image_variable] = image_value
+            else:
+                image_value = self.get_other_node_variable(image_variable)
             if not image_value:
                 continue
-            for file_path in image_value:
-                base64_image = self.get_file_base64_data(file_path)
+            for file_path in self._normalize_image_inputs(image_value, rich_url_inputs=rich_url_inputs):
+                base64_image, mime_type = self.get_file_base64_data(file_path)
                 human_message.content.append({
                     "type": "image",
                     "source_type": "base64",
-                    "mime_type": "image/jpeg",
+                    "mime_type": mime_type,
                     "data": base64_image,
                 })
         return human_message

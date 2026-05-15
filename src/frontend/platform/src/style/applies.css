@@ -1073,13 +1073,16 @@
     @apply opacity-100 ;
   }
   .textarea-badge{
-    @apply border border-[#E8EDF2] rounded-md px-1 bg-[#EFF3F8] text-primary mr-2 mb-1 inline-block
+    @apply border border-[#E8EDF2] rounded-md px-1 bg-[#EFF3F8] text-primary mr-2 mb-1 inline-block max-w-full break-words;
   }
   .textarea-error {
     @apply border border-red-500 rounded-md px-1 bg-red-100 text-primary
   }
   .bisheng-richtext{
-    @apply text-[#111]
+    @apply text-[#111];
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
   .bisheng-richtext.placeholder{
     @apply text-gray-400

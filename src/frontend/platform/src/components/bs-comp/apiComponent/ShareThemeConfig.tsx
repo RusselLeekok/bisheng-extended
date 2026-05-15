@@ -42,8 +42,8 @@ export default function ShareThemeConfig({ value, onChange }: ShareThemeConfigPr
         <div className="flex items-center gap-2">
           <input
             className="h-9 w-24 rounded-md border border-input bg-background px-3 text-sm outline-none focus:border-primary"
-            min={12}
-            max={24}
+            min={10}
+            max={32}
             type="number"
             value={theme.fontSize || defaultShareTheme.fontSize}
             onChange={(event) => update("fontSize", event.target.value)}
@@ -133,7 +133,7 @@ function IconField({ label, value, onChange }: { label: string; value?: string; 
         </button>
         <input ref={inputRef} accept="image/png,image/jpeg,image/webp" className="hidden" type="file" onChange={handleSelect} />
         <div className="min-w-0 flex-1 text-sm text-muted-foreground">
-          {value ? <span className="block truncate">{value}</span> : <span>可选，点击上传图标</span>}
+          {value ? <span className="block truncate">{value}</span> : <span>点击选择图片，可选</span>}
         </div>
         {value && (
           <Button variant="ghost" size="icon" onClick={() => onChange("")}>

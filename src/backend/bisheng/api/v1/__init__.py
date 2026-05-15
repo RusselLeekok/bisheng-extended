@@ -8,6 +8,7 @@ from bisheng.api.v1.flows import router as flows_router
 from bisheng.api.v1.invite_code import router as invite_code_router
 from bisheng.api.v1.mark_task import router as mark_router
 from bisheng.api.v1.report import router as report_router
+from bisheng.api.v1.share_theme import router as share_theme_router
 from bisheng.api.v1.skillcenter import router as skillcenter_router
 from bisheng.api.v1.tag import router as tag_router
 from bisheng.api.v1.usergroup import router as group_router
@@ -29,6 +30,7 @@ __all__ = [
     'user_router',
     'variable_router',
     'report_router',
+    'share_theme_router',
     'component_router',
     'assistant_router',
     'evaluation_router',

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "~/utils";
 
 type InputComponentType = {
@@ -17,6 +17,7 @@ type InputComponentType = {
     placeholder?: string;
     className?: string;
     id?: string;
+    maxLength?: number;
     blurOnEnter?: boolean;
     type?: 'input' | 'textarea'
 };
@@ -33,6 +34,16 @@ export default function InputComponent({
 }: InputComponentType) {
     const [myValue, setMyValue] = useState(value ?? "");
     const [pwdVisible, setPwdVisible] = useState(false);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    const resizeTextarea = () => {
+        requestAnimationFrame(() => {
+            const textarea = textareaRef.current;
+            if (!textarea) return;
+            textarea.style.height = "auto";
+            textarea.style.height = `${Math.min(240, Math.max(72, textarea.scrollHeight))}px`;
+        });
+    };
 
     useEffect(() => {
         if (disabled) {
@@ -41,13 +52,18 @@ export default function InputComponent({
         }
     }, [disabled, onChange]);
 
+    useEffect(() => {
+        if (type === 'textarea') resizeTextarea();
+    }, [myValue, type]);
+
     return (
         <div className={disabled ? "input-component-div" : "relative"}>
             {type === 'textarea' ? <textarea
+                ref={textareaRef}
                 value={myValue}
                 // maxLength={maxLength}
                 className={cn(
-                    "whitespace-normal border rounded-md w-full bg-search-input px-2 py-1",
+                    "min-h-[72px] max-h-[240px] resize-none whitespace-pre-wrap break-words overflow-y-auto overflow-x-hidden [overflow-wrap:anywhere] border rounded-md w-full bg-search-input px-2 py-1",
                     disabled ? " input-disable " : "",
                     password && !pwdVisible && myValue !== ""
                         ? " text-clip password "
@@ -61,6 +77,7 @@ export default function InputComponent({
                     const nextValue = normalizeValue ? normalizeValue(e.target.value, myValue) : e.target.value;
                     setMyValue(nextValue);
                     onChange(nextValue);
+                    resizeTextarea();
                 }}
             />
                 : <input value={myValue}

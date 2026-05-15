@@ -1074,6 +1074,37 @@ const workflowTemplate = [
         ]
     },
     {
+        "id": "variable_assign_xxx",
+        "name": "true",
+        "description": "true",
+        "type": "variable_assign",
+        "v": "1",
+        "group_params": [
+            {
+                "name": "变量赋值",
+                "params": [
+                    {
+                        "key": "assignments",
+                        "type": "variable_assign",
+                        "required": true,
+                        "value": [
+                            {
+                                "id": "assignment_xxx",
+                                "left_var": "",
+                                "left_label": "",
+                                "left_type": "",
+                                "right_value_type": "ref",
+                                "right_value": "",
+                                "right_label": "",
+                                "right_type": ""
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    {
         "id": "condition_xxx",
         "name": "true",
         "description": "true",
