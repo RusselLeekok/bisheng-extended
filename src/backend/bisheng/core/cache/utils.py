@@ -30,6 +30,8 @@ from bisheng.core.storage.minio.minio_manager import get_minio_storage, get_mini
 CACHE: Dict[str, Any] = {}
 
 CACHE_DIR = user_cache_dir('bisheng', 'bisheng')
+DOWNLOAD_CACHE_MAX_BYTES = 1024 * 1024 * 1024
+DOWNLOAD_CACHE_TARGET_BYTES = int(DOWNLOAD_CACHE_MAX_BYTES * 0.9)
 
 
 def create_cache_folder(func):
@@ -102,6 +104,48 @@ def clear_old_cache_files(max_cache_size: int = 3):
         for cache_file in cache_files_sorted_by_mtime[max_cache_size:]:
             with contextlib.suppress(OSError):
                 os.remove(cache_file)
+
+
+def cleanup_download_cache(cache_dir: Union[str, Path],
+                           max_bytes: int = DOWNLOAD_CACHE_MAX_BYTES,
+                           target_bytes: int = DOWNLOAD_CACHE_TARGET_BYTES,
+                           preserve_paths: set[Union[str, Path]] | None = None) -> int:
+    """Keep downloaded-file cache under max_bytes by deleting oldest files."""
+    cache_path = Path(cache_dir)
+    if not cache_path.exists():
+        return 0
+
+    preserve = {Path(one).resolve() for one in (preserve_paths or set())}
+    files = []
+    total_size = 0
+    for path in cache_path.rglob('*'):
+        if not path.is_file():
+            continue
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        total_size += stat.st_size
+        files.append((path, stat.st_size, stat.st_mtime))
+
+    if total_size <= max_bytes:
+        return 0
+
+    deleted_count = 0
+    target_bytes = min(target_bytes, max_bytes)
+    for path, size, _ in sorted(files, key=lambda item: item[2]):
+        try:
+            if path.resolve() in preserve:
+                continue
+        except OSError:
+            continue
+        with contextlib.suppress(OSError):
+            path.unlink()
+            total_size -= size
+            deleted_count += 1
+        if total_size <= target_bytes:
+            break
+    return deleted_count
 
 
 def compute_dict_hash(graph_data):
@@ -346,9 +390,13 @@ def save_download_file(file_input: Union[bytes, BinaryIO], folder_name: str, fil
         # If the file already exists, decide whether to overwrite or skip it based on your needs. This example demonstrates overwriting.
         if final_file_path.exists():
             os.remove(temp_file_path)
+            with contextlib.suppress(OSError):
+                os.utime(final_file_path, None)
+            cleanup_download_cache(folder_path, preserve_paths={final_file_path})
             return str(final_file_path)
 
         shutil.move(str(temp_file_path), str(final_file_path))
+        cleanup_download_cache(folder_path, preserve_paths={final_file_path})
         return str(final_file_path)
 
     except Exception as e:

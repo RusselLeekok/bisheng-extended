@@ -159,7 +159,6 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
                 data_type: dataType = TextDataType.String,
                 default_value: defaultValue = "",
                 options = [] } = initialData;
-            const normalizedDefaultValue = isRequired ? "" : defaultValue;
             setFormData({
                 formType,
                 displayName,
@@ -174,7 +173,7 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
                 imageFile,
                 isMultiple: allowMultiple,
                 dataType,
-                defaultValue: normalizedDefaultValue
+                defaultValue
             });
 
             editRef.current = true
@@ -252,7 +251,7 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
             newErrors.options = t("optionsRequired");
         }
 
-        if (formData.formType === FormType.Text && !formData.isRequired) {
+        if (formData.formType === FormType.Text) {
             const defaultValueError = validateTextDefaultValue(formData.dataType, formData.defaultValue);
             if (defaultValueError) {
                 newErrors.defaultValue = defaultValueError;
@@ -355,7 +354,6 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
         setFormData((prevData) => ({
             ...prevData,
             isRequired: checked,
-            defaultValue: checked ? "" : prevData.defaultValue,
         }));
     };
 
@@ -467,7 +465,6 @@ function Form({ nodeId, nodeData, initialData, onSubmit, onCancel, existingOptio
                 placeholder="可选"
                 error={!!errors.defaultValue}
                 normalizeValue={getTextDefaultValueNormalizer(formData.dataType)}
-                disabled={formData.isRequired}
                 onChange={(val) => setFormData({ ...formData, defaultValue: val })}
                 onVarEvent={(func) => defaultValueCheckVarFuncRef.current = func}
             >
