@@ -107,6 +107,15 @@ const defaultValue = {
     }
 }
 
+const findModelOption = (options, modelId) => {
+    const id = String(modelId)
+    for (const group of options || []) {
+        const match = (group.children || []).find((item) => String(item.value) === id)
+        if (match) return match
+    }
+    return null
+}
+
 export default function AssisModel({ llmOptions, onBack }) {
     const [form, setForm] = useState({ ...defaultValue });
     const { t } = useTranslation('model')
@@ -182,6 +191,18 @@ export default function AssisModel({ llmOptions, onBack }) {
         const uniqueList = uniqBy(form.llm_list, 'model_id');
         if (uniqueList.length !== form.llm_list.length) {
             return message({ variant: 'error', description: t('model.assistantInferenceModelRepetition') })
+        }
+        const invalidFunctionCallModel = form.llm_list.find((item) => {
+            if (item.agent_executor_type !== 'function call') return false
+            const model = findModelOption(llmOptions, item.model_id)
+            return !model?.config?.enable_tool_calling
+        })
+        if (invalidFunctionCallModel) {
+            const model = findModelOption(llmOptions, invalidFunctionCallModel.model_id)
+            return message({
+                variant: 'error',
+                description: `模型「${model?.label || invalidFunctionCallModel.model_id}」未开启 Tool calling，不能使用 Function call 执行模式`
+            })
         }
 
         captureAndAlertRequestErrorHoc(updateAssistantModelConfig(form).then(res => {

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import List, Tuple, Optional, Any
 
 import matplotlib
+import matplotlib.font_manager as font_manager
 from loguru import logger
 
 from bisheng_langchain.gpts.tools.code_interpreter.base_executor import BaseExecutor
@@ -25,16 +26,24 @@ WORKING_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'extensi
 TIMEOUT_MSG = 'Timeout'
 UNKNOWN = "unknown"
 
-LOCAL_DESCRIPTION = """Evaluates python code in native environment. \
-You must send the whole script every time and print your outputs. \
-Script should be pure python code that can be evaluated. \
-It should be in python format NOT markdown. \
-The code should NOT be wrapped in backticks. \
-If you have any files outputted write them to "output/" relative to the execution \
-path. Output can only be read from the directory, stdout, and stdin. \
-Do not use things like plot.show() as it will \
-not work instead write them out `output/`\
-print() any output and results so you can capture the output."""  # noqa: T201
+LOCAL_DESCRIPTION = """Evaluates Python code in the native environment.
+Use this tool when you need to calculate, analyze data, or generate charts/plots.
+It can create images with libraries such as matplotlib, seaborn, or PIL. To show a
+chart or image to the user, save it under the `output/` directory relative to the
+execution path, for example `plt.savefig("output/chart.png", dpi=300,
+bbox_inches="tight")`. Files saved under `output/` will be returned and displayed
+to the user when possible. Chinese fonts for matplotlib charts are configured
+automatically; do not override them unless necessary. Do not rely on `plt.show()`
+as the only output; always save figures/images to `output/`. Send the whole script every time. The script
+must be pure Python code, not markdown, and must not be wrapped in backticks.
+Print any textual outputs or results so they can be captured.
+The tool result is a JSON object. When files are generated, `file_list` contains
+their accessible URLs. If images are generated, `image_markdown_list` contains
+ready-to-use Markdown image snippets. Copy each `image_markdown_list` item
+exactly into your final answer; do not rewrite or shorten signed URLs. If the
+tool result has `exitcode` 0 and the requested files are present in `file_list`,
+do not call this tool again for the same task; provide the final answer
+immediately."""  # noqa: T201
 
 
 class LocalExecutor(BaseExecutor):
@@ -77,9 +86,55 @@ class LocalExecutor(BaseExecutor):
         if 'matplotlib' in code:
             pattern = re.compile(r'(import matplotlib|from matplotlib)')
             index = max(i for i, line in enumerate(split_code) if pattern.search(line))
-            split_code.insert(index + 1, 'import matplotlib\nmatplotlib.rc("font", family="WenQuanYi Zen Hei")')
+            font_path, font_family = LocalExecutor.get_matplotlib_cjk_font()
+            add_font_code = f'matplotlib.font_manager.fontManager.addfont({font_path!r})\n' if font_path else ''
+            split_code.insert(
+                index + 1,
+                f'import matplotlib\nimport matplotlib.font_manager\n'
+                f'{add_font_code}'
+                f'matplotlib.rc("font", family={font_family!r})\n'
+                f'matplotlib.rcParams["axes.unicode_minus"] = False',
+            )
 
         return '\n'.join(split_code)
+
+    @staticmethod
+    def get_matplotlib_cjk_font() -> tuple[str | None, str]:
+        preferred_fonts = [
+            'Microsoft YaHei',
+            'Noto Sans SC',
+            'SimHei',
+            'SimSun',
+            'DengXian',
+            'WenQuanYi Zen Hei',
+            'Arial Unicode MS',
+        ]
+        available_fonts = {font.name: font.fname for font in font_manager.fontManager.ttflist}
+        for font_name in preferred_fonts:
+            font_path = available_fonts.get(font_name)
+            if font_path:
+                return font_path, font_name
+
+        windows_font_candidates = [
+            ('Microsoft YaHei', r'C:\Windows\Fonts\msyh.ttc'),
+            ('Noto Sans SC', r'C:\Windows\Fonts\NotoSansSC-VF.ttf'),
+            ('SimHei', r'C:\Windows\Fonts\simhei.ttf'),
+            ('SimSun', r'C:\Windows\Fonts\simsun.ttc'),
+        ]
+        linux_font_candidates = [
+            ('Noto Sans CJK SC', '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'),
+            ('Noto Sans SC', '/usr/share/fonts/truetype/noto/NotoSansSC-Regular.ttf'),
+            ('Noto Sans SC', '/usr/share/fonts/opentype/noto/NotoSansSC-Regular.otf'),
+            ('Source Han Sans SC', '/usr/share/fonts/opentype/source-han-sans/SourceHanSansSC-Regular.otf'),
+            ('Source Han Sans CN', '/usr/share/fonts/adobe-source-han-sans/SourceHanSansCN-Regular.otf'),
+            ('WenQuanYi Zen Hei', '/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc'),
+            ('WenQuanYi Micro Hei', '/usr/share/fonts/truetype/wqy/wqy-microhei.ttc'),
+            ('AR PL UMing CN', '/usr/share/fonts/truetype/arphic/uming.ttc'),
+        ]
+        for font_name, font_path in windows_font_candidates + linux_font_candidates:
+            if os.path.exists(font_path):
+                return font_path, font_name
+        return None, 'sans-serif'
 
     @staticmethod
     def extract_code(
@@ -219,6 +274,7 @@ class LocalExecutor(BaseExecutor):
             work_dir=dir_path,
             lang=lang,
         )
+        logs = logs or ''
         logs += '\n' + logs
         file_list = []
         if exitcode != 0:
@@ -229,7 +285,7 @@ class LocalExecutor(BaseExecutor):
             for name in files:
                 file_name = os.path.join(root, name)
                 file_ext = os.path.splitext(name)[-1]
-                file_list.append(self.upload_minio(f"{uuid.uuid4().hex}.{file_ext}", file_name))
+                file_list.append(self.upload_minio(f"{uuid.uuid4().hex}{file_ext}", file_name))
         # 同步执行结果文件到本地同步目录
         if self.local_sync_path and os.path.exists(self.local_sync_path):
             files_info = list(os.scandir(dir_path))
@@ -254,7 +310,12 @@ class LocalExecutor(BaseExecutor):
             logs_all += "\n" + logs
             all_file_list += file_list
 
-        return {'exitcode': 0, 'log': logs_all, 'file_list': all_file_list}
+        return {
+            'exitcode': 0,
+            'log': logs_all,
+            'file_list': all_file_list,
+            'image_markdown_list': self.build_image_markdown_list(all_file_list),
+        }
 
     def sync_files_to_local(self, files_info: List[DirEntry], root_path: str):
         if not files_info:

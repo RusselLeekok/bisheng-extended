@@ -11,7 +11,8 @@ from loguru import logger
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.http_error import NotFoundError, ServerError
-from bisheng.common.errcode.llm import ServerExistError, ModelNameRepeatError, ServerAddError, ServerAddAllError
+from bisheng.common.errcode.llm import ServerExistError, ModelNameRepeatError, ServerAddError, ServerAddAllError, \
+    ToolCallingNotEnabledError
 from bisheng.common.errcode.server import NoAsrModelConfigError, AsrModelConfigDeletedError, NoTtsModelConfigError, \
     TtsModelConfigDeletedError
 from bisheng.common.models.config import ConfigDao, ConfigKeyEnum, Config
@@ -404,8 +405,33 @@ class LLMService:
     async def update_assistant_llm(cls, data: AssistantLLMConfig) \
             -> AssistantLLMConfig:
         """ Update default model configurations related to the assistant """
+        await cls._validate_assistant_function_call_models(data)
         await cls._base_update_llm_config(data=data.model_dump(), key=ConfigKeyEnum.ASSISTANT_LLM)
         return data
+
+    @classmethod
+    async def _validate_assistant_function_call_models(cls, data: AssistantLLMConfig):
+        function_call_items = [
+            one for one in data.llm_list or []
+            if one.agent_executor_type == 'function call' and one.model_id
+        ]
+        if not function_call_items:
+            return
+
+        model_ids = [one.model_id for one in function_call_items]
+        model_list = await LLMDao.aget_model_by_ids(model_ids)
+        model_map = {one.id: one for one in model_list}
+
+        for item in function_call_items:
+            model = model_map.get(item.model_id)
+            if not model:
+                continue
+            model_config = model.config or {}
+            if not model_config.get('enable_tool_calling', False):
+                model_name = model.model_name or model.name or str(model.id)
+                raise ToolCallingNotEnabledError(
+                    msg=f'模型「{model_name}」未开启 Tool calling，不能使用 Function call 执行模式'
+                )
 
     @classmethod
     async def get_evaluation_llm(cls) -> EvaluationLLMConfig:
@@ -558,11 +584,15 @@ class LLMService:
         for one in model_list:
             if one.server_id not in model_dict:
                 model_dict[one.server_id] = []
+            model_info = LLMModelInfo(**one.model_dump(exclude={'config'}))
+            model_info.config = {
+                'enable_tool_calling': (one.config or {}).get('enable_tool_calling', False)
+            }
             if one.id == default_llm.model_id:
                 default_server = one.server_id
-                model_dict[one.server_id].insert(0, LLMModelInfo(**one.model_dump(exclude={'config'})))
+                model_dict[one.server_id].insert(0, model_info)
                 continue
-            model_dict[one.server_id].append(LLMModelInfo(**one.model_dump(exclude={'config'})))
+            model_dict[one.server_id].append(model_info)
         server_list = await LLMDao.aget_server_by_ids(list(model_dict.keys()))
 
         ret = []

@@ -46,7 +46,7 @@
   },
   {
     "id": 4,
-    "name": "Dalle3绘画",
+    "name": "ChatGPT Images 2.0",
     "logo": "",
     "description": "OpenAI 文生图模型",
     "auth_method": null,

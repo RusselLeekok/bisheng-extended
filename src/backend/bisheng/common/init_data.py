@@ -135,6 +135,18 @@ async def init_default_data():
                         update(GptsTools).where(GptsTools.id.in_(jr_types)).values(type=8))
                     await session.commit()
 
+                await session.exec(
+                    update(GptsTools)
+                    .where(GptsTools.id == 4)
+                    .where(GptsTools.name == 'Dalle3绘画')
+                    .values(name='ChatGPT Images 2.0'))
+                await session.exec(
+                    update(GptsToolsType)
+                    .where(GptsToolsType.id == 4)
+                    .where(GptsToolsType.name == 'Dalle3绘画')
+                    .values(name='ChatGPT Images 2.0'))
+                await session.commit()
+
             # Initialize Databaseconfig
             await settings.init_config()
 

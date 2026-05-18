@@ -16,8 +16,12 @@
             "name": "Web Search",
             "desc": "Search the internet with configurable engines such as Bing, Bochacha, Jina Deep Search, SerpApi, and Tavily"
         },
+        "ChatGPT Images 2.0": {
+            "name": "ChatGPT Images 2.0",
+            "desc": "OpenAI text-to-image model"
+        },
         "Dalle3绘画": {
-            "name": "Dall-E 3 Image Generation",
+            "name": "ChatGPT Images 2.0",
             "desc": "OpenAI text-to-image model"
         },
         "Firecrawl": {
@@ -159,7 +163,7 @@
             }
         },
         "dalle_image_generator": {
-            "name": "Dall-E 3 Image Generator",
+            "name": "ChatGPT Images 2.0",
             "desc": "Generate image based on text description",
             "params": {
                 "query": "Description of the image"

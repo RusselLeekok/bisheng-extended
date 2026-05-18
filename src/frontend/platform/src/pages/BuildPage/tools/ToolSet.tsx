@@ -67,7 +67,7 @@ const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
 
     // const getFieldsToSubmit = () => {
     //     const fields = {};
-    //     if (name === 'Dalle3绘画') {
+    //     if (name === 'ChatGPT Images 2.0') {
     //         if (formData.provider === 'openai') {
     //             fields.openai_api_key = formData.openai_api_key;
     //             fields.openai_api_base = formData.openai_api_base;
@@ -94,6 +94,7 @@ const ToolSet = forwardRef(function ToolSet({ onChange }, ref) {
 
     const renderFormContent = () => {
         switch (name) {
+            case 'ChatGPT Images 2.0':
             case 'Dalle3绘画':
                 return <Dalle3ToolForm formData={formData} onSubmit={handleSubmit} />;
             case 'Firecrawl':

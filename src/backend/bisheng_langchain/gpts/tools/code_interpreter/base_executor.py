@@ -1,9 +1,12 @@
 from abc import ABC, abstractmethod
 from datetime import timedelta
 from typing import Any
+from urllib.parse import urlparse
 
 from loguru import logger
 from minio import Minio
+
+IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg')
 
 
 class BaseExecutor(ABC):
@@ -56,6 +59,16 @@ class BaseExecutor(ABC):
             object_name=object_name,
             expires=timedelta(days=7),
         )
+
+    @staticmethod
+    def build_image_markdown_list(file_list: list[str]) -> list[str]:
+        markdown_list = []
+        for index, file_url in enumerate(file_list, start=1):
+            if not file_url:
+                continue
+            if urlparse(file_url).path.lower().endswith(IMAGE_EXTENSIONS):
+                markdown_list.append(f'![generated image {index}]({file_url})')
+        return markdown_list
 
     def close(self) -> None:
         pass

@@ -20,3 +20,8 @@ class ServerAddAllError(BaseErrorCode):
 class ServerAddError(BaseErrorCode):
     Code: int = 10803
     Msg: str = 'Failed to add service provider, some models failed to initialize'
+
+
+class ToolCallingNotEnabledError(BaseErrorCode):
+    Code: int = 10804
+    Msg: str = 'The selected model has not enabled tool calling'

@@ -42,7 +42,21 @@ class E2bCodeExecutor(BaseExecutor):
 
     @property
     def description(self) -> str:
-        return "A code interpreter that can execute python code. Input should be a valid python code. If you have any files outputted write them to `output/` relative to the execution path."
+        return (
+            "A code interpreter that can execute Python code. Use it to calculate, analyze data, "
+            "or generate charts/plots. It can create images with libraries such as matplotlib, "
+            "seaborn, or PIL. To show a chart or image to the user, save it under `output/` "
+            "relative to the execution path, for example `plt.savefig(\"output/chart.png\", "
+            "dpi=300, bbox_inches=\"tight\")`. Files saved under `output/` will be returned "
+            "and displayed to the user when possible. Do not rely on `plt.show()` as the only "
+            "output; always save figures/images to `output/`. Input should be valid Python code. "
+            "The tool result is a JSON object. When files are generated, `file_list` contains "
+            "their accessible URLs. If images are generated, `image_markdown_list` contains "
+            "ready-to-use Markdown image snippets. Copy each `image_markdown_list` item exactly "
+            "into your final answer; do not rewrite or shorten signed URLs. If the tool result "
+            "has `exitcode` 0 and the requested files are present in `file_list`, do not call "
+            "this tool again for the same task; provide the final answer immediately."
+        )
 
     def init_sandbox(self):
         if not self.sandbox:
@@ -75,6 +89,7 @@ class E2bCodeExecutor(BaseExecutor):
                 "stderr": execution.logs.stderr,
                 "error": execution.error,
                 "file_list": file_list,
+                "image_markdown_list": self.build_image_markdown_list(file_list),
             }
         finally:
             self.close()
@@ -95,6 +110,7 @@ class E2bCodeExecutor(BaseExecutor):
             "stderr": execution.logs.stderr,
             "error": execution.error,
             "file_list": file_list,
+            "image_markdown_list": self.build_image_markdown_list(file_list),
         }
 
     def parse_results(self, results: List[Result]):

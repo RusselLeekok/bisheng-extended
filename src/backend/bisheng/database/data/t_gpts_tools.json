@@ -55,7 +55,7 @@
     ]
   },
   {
-    "name": "Dalle3绘画",
+    "name": "ChatGPT Images 2.0",
     "logo": null,
     "desc": "根据提示词生成图像。",
     "tool_key": "dalle_image_generator",

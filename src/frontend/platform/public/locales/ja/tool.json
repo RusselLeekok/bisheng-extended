@@ -16,8 +16,12 @@
             "name": "インターネット検索",
             "desc": "インターネット情報を検索し、異なる検索エンジンを使って結果を返します。現在、Bing、博查、Jina 深層検索、SerpApi、Tavilyがサポートされています。"
         },
+        "ChatGPT Images 2.0": {
+            "name": "ChatGPT Images 2.0",
+            "desc": "OpenAIのテキストから画像生成モデル"
+        },
         "Dalle3绘画": {
-            "name": "Dalle3絵画",
+            "name": "ChatGPT Images 2.0",
             "desc": "OpenAIのテキストから画像生成モデル"
         },
         "Firecrawl": {
@@ -159,7 +163,7 @@
             }
         },
         "dalle_image_generator": {
-            "name": "Dalle3絵画",
+            "name": "ChatGPT Images 2.0",
             "desc": "プロンプトに基づいて画像を生成します。",
             "params": {
                 "query": "画像に関する説明"

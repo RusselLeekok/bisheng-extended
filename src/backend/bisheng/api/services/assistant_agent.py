@@ -19,6 +19,7 @@ from bisheng.api.v1.schemas import InputRequest
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum
 from bisheng.common.errcode.assistant import AssistantModelEmptyError, AssistantModelNotConfigError, \
     AssistantAutoLLMError
+from bisheng.common.errcode.llm import ToolCallingNotEnabledError
 from bisheng.common.services.config_service import settings as bisheng_settings
 from bisheng.database.models.assistant import Assistant, AssistantLink, AssistantLinkDao
 from bisheng.database.models.flow import FlowDao, FlowStatus
@@ -106,6 +107,14 @@ class AssistantAgent(AssistantUtils):
                                                     app_name=self.assistant.name,
                                                     app_type=ApplicationTypeEnum.ASSISTANT,
                                                     user_id=self.invoke_user_id)
+        if self.llm_agent_executor == 'function call':
+            model_info = getattr(self.llm, 'model_info', None)
+            model_config = getattr(model_info, 'config', None) or {}
+            if not model_config.get('enable_tool_calling', False):
+                model_name = getattr(self.llm, 'model_name', default_llm.model_id)
+                raise ToolCallingNotEnabledError(
+                    msg=f'模型「{model_name}」未开启 Tool calling，不能使用 Function call 执行模式'
+                )
 
     async def init_auto_update_llm(self):
         """ Initialize Automatic Optimization prompt and other information.llmInstances """

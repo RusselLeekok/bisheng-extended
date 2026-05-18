@@ -29,6 +29,7 @@ function ModelItem({ data, type, onDelete, onInput, onConfig }) {
     })
     const [error, setError] = useState('')
     const [isWebSearchEnabled, setIsWebSearchEnabled] = useState(data.config?.enable_web_search || false)
+    const [isToolCallingEnabled, setIsToolCallingEnabled] = useState(data.config?.enable_tool_calling || false)
     const [maxTokens, setMaxTokens] = useState(data.config?.max_tokens ?? '')
     const [voiceError, setVoiceError] = useState('')
     const [dialogOpen, setDialogOpen] = useState(false);
@@ -138,6 +139,7 @@ function ModelItem({ data, type, onDelete, onInput, onConfig }) {
         onInput(model.model_name, val)
 
         setIsWebSearchEnabled(false)
+        setIsToolCallingEnabled(false)
         setMaxTokens('')
 
         if (dialogOpen && oldType !== val) {
@@ -159,6 +161,17 @@ function ModelItem({ data, type, onDelete, onInput, onConfig }) {
         setIsWebSearchEnabled(checked)
         onConfig({
             enable_web_search: checked,
+            enable_tool_calling: isToolCallingEnabled,
+            max_tokens: maxTokens,
+            ...(model.config?.user_kwargs && { user_kwargs: model.config.user_kwargs })
+        })
+    }
+
+    const handleToolCallingSwitchChange = (checked) => {
+        setIsToolCallingEnabled(checked)
+        onConfig({
+            enable_web_search: isWebSearchEnabled,
+            enable_tool_calling: checked,
             max_tokens: maxTokens,
             ...(model.config?.user_kwargs && { user_kwargs: model.config.user_kwargs })
         })
@@ -171,11 +184,13 @@ function ModelItem({ data, type, onDelete, onInput, onConfig }) {
         if (value === '') {
             onConfig({
                 enable_web_search: isWebSearchEnabled,
+                enable_tool_calling: isToolCallingEnabled,
                 ...(model.config?.user_kwargs && { user_kwargs: model.config.user_kwargs })
             })
         } else {
             onConfig({
                 enable_web_search: isWebSearchEnabled,
+                enable_tool_calling: isToolCallingEnabled,
                 max_tokens: parseInt(value, 10),
                 ...(model.config?.user_kwargs && { user_kwargs: model.config.user_kwargs })
             })
@@ -339,6 +354,12 @@ function ModelItem({ data, type, onDelete, onInput, onConfig }) {
                 )}
                 {model.model_type === 'llm' && (
                     <>
+                        <div className="flex gap-2 items-center">
+                            <Label className="bisheng-label">
+                                Tool calling
+                            </Label>
+                            <Switch checked={isToolCallingEnabled} onCheckedChange={handleToolCallingSwitchChange} />
+                        </div>
                         {['qwen', 'tencent', 'moonshot'].includes(type) && <div className="flex gap-2 items-center">
                             <Label className="bisheng-label">
                                 {t('model.webSearch')}

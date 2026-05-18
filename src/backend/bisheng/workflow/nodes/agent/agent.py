@@ -10,6 +10,7 @@ from loguru import logger
 from pydantic import BaseModel, field_validator, Field
 
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum
+from bisheng.common.errcode.llm import ToolCallingNotEnabledError
 from bisheng.common.services.config_service import settings as bisheng_settings
 from bisheng.knowledge.domain.knowledge_rag import KnowledgeRag
 from bisheng.llm.domain.services import LLMService
@@ -121,6 +122,14 @@ class AgentNode(BaseNode):
             raise Exception('The selected inference model is not in the list of assistant inference models')
         default_llm = default_llm[0]
         self._agent_executor_type = default_llm.agent_executor_type
+        if self._agent_executor_type == 'function call':
+            model_info = getattr(self._llm, 'model_info', None)
+            model_config = getattr(model_info, 'config', None) or {}
+            if not model_config.get('enable_tool_calling', False):
+                model_name = getattr(self._llm, 'model_name', default_llm.model_id)
+                raise ToolCallingNotEnabledError(
+                    msg=f'模型「{model_name}」未开启 Tool calling，不能使用 Function call 执行模式'
+                )
         knowledge_retriever = bisheng_settings.get_knowledge().retrieval.as_tool_kwargs(
             sort_by_source_and_index=default_llm.knowledge_sort_index
         )

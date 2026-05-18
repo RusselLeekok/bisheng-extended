@@ -16,9 +16,13 @@
             "name": "联网搜索",
             "desc": "搜索互联网信息，可配置使用不同的搜索引擎，目前支持 Bing、博查、Jina 深度搜索、SerpApi、Tavily。"
         },
+        "ChatGPT Images 2.0": {
+            "name": "ChatGPT Images 2.0",
+            "desc": "OpenAI 最新一代的原生多模态图像生成模型"
+        },
         "Dalle3绘画": {
-            "name": "Dalle3绘画",
-            "desc": "OpenAI 文生图模型"
+            "name": "ChatGPT Images 2.0",
+            "desc": "OpenAI 最新一代的原生多模态图像生成模型"
         },
         "Firecrawl": {
             "name": "Firecrawl",
@@ -159,7 +163,7 @@
             }
         },
         "dalle_image_generator": {
-            "name": "Dalle3绘画",
+            "name": "ChatGPT Images 2.0",
             "desc": "根据提示词生成图像。",
             "params": {
                 "query": "Description about image."

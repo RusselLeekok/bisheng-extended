@@ -197,7 +197,8 @@ export function useModel(type = 'llm') {
                 server.models.forEach(model => {
                     const item = {
                         value: String(model.id),
-                        label: model.model_name
+                        label: model.model_name,
+                        config: model.config || {}
                     }
                     if (!model.online) return
                     if (model.model_type === 'asr') {
