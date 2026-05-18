@@ -2,22 +2,72 @@ import operator
 from typing import Annotated, Sequence, TypedDict, Union
 
 from bisheng_langchain.gpts.prompts.react_agent_prompt import react_agent_prompt
-from langchain.agents import create_structured_chat_agent
+from langchain.agents.format_scratchpad import format_log_to_str
+from langchain.agents.output_parsers.json import JSONAgentOutputParser
 from langchain.tools import BaseTool
+from langchain.tools.render import render_text_description_and_args
 from langchain_core.agents import AgentAction, AgentFinish
+from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models import LanguageModelLike
 from langchain_core.messages import BaseMessage
+from langchain_core.runnables import RunnablePassthrough
 from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.utils.runnable import RunnableCallable
 
 
+class LenientJSONAgentOutputParser(JSONAgentOutputParser):
+    """Treat plain model text as a final answer when ReAct JSON parsing fails."""
+
+    def parse(self, text: str) -> Union[AgentAction, AgentFinish]:
+        try:
+            return super().parse(text)
+        except OutputParserException:
+            output = text.strip()
+            if not output:
+                raise
+            if output.startswith(('{', '[', '```')) or '"action"' in output or "'action'" in output:
+                raise
+            return AgentFinish({"output": output}, text)
+
+
+def create_lenient_structured_chat_agent(
+        llm: LanguageModelLike,
+        tools: Sequence[BaseTool],
+        prompt,
+        tools_renderer=render_text_description_and_args,
+        *,
+        stop_sequence: Union[bool, list[str]] = True):
+    missing_vars = {'tools', 'tool_names', 'agent_scratchpad'}.difference(
+        prompt.input_variables + list(prompt.partial_variables),
+    )
+    if missing_vars:
+        raise ValueError(f'Prompt missing required variables: {missing_vars}')
+
+    prompt = prompt.partial(
+        tools=tools_renderer(list(tools)),
+        tool_names=', '.join([tool.name for tool in tools]),
+    )
+    if stop_sequence:
+        stop = ['\nObservation'] if stop_sequence is True else stop_sequence
+        llm = llm.bind(stop=stop)
+
+    return (
+        RunnablePassthrough.assign(
+            agent_scratchpad=lambda x: format_log_to_str(x['intermediate_steps']),
+        )
+        | prompt
+        | llm
+        | LenientJSONAgentOutputParser()
+    )
+
+
 def get_react_agent_executor(tools: list[BaseTool], llm: LanguageModelLike, system_message: str,
                              interrupt_before_action: bool, **kwargs):
     prompt = react_agent_prompt
     prompt = prompt.partial(assistant_message=system_message)
-    agent = create_structured_chat_agent(llm, tools, prompt)
+    agent = create_lenient_structured_chat_agent(llm, tools, prompt)
     agent_executer = create_agent_executor(agent, tools)
     return agent_executer
 

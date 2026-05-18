@@ -172,7 +172,58 @@ def convert_ppt_to_pptx(input_path, output_dir=None):
     if not input_path.lower().endswith(".ppt"):
         logger.debug(f"Error: {input_path} is not a .ppt file.")
         return False
-    return _convert_file_extension(input_path, "pptx", output_dir, except_file_ext="pptx")
+    converted_path = _convert_file_extension(input_path, "pptx", output_dir, except_file_ext="pptx")
+    if converted_path:
+        return converted_path
+    return _convert_ppt_to_pptx_with_powerpoint(input_path, output_dir)
+
+
+def _convert_ppt_to_pptx_with_powerpoint(input_path, output_dir=None):
+    if os.name != "nt":
+        return None
+    if not os.path.isabs(input_path):
+        input_path = os.path.abspath(input_path)
+    if output_dir is None:
+        output_dir = os.path.dirname(input_path)
+    elif not os.path.isabs(output_dir):
+        output_dir = os.path.abspath(output_dir)
+    try:
+        os.makedirs(output_dir, exist_ok=True)
+        import pythoncom
+        import win32com.client
+
+        pythoncom.CoInitialize()
+        powerpoint = None
+        presentation = None
+        output_path = os.path.join(
+            output_dir,
+            f"{os.path.splitext(os.path.basename(input_path))[0]}.pptx",
+        )
+        if os.path.exists(output_path):
+            os.remove(output_path)
+        try:
+            powerpoint = win32com.client.DispatchEx("PowerPoint.Application")
+            presentation = powerpoint.Presentations.Open(
+                input_path,
+                WithWindow=False,
+                ReadOnly=True,
+                Untitled=False,
+            )
+            presentation.SaveAs(output_path, 24)
+        finally:
+            if presentation is not None:
+                presentation.Close()
+            if powerpoint is not None:
+                powerpoint.Quit()
+            pythoncom.CoUninitialize()
+        if os.path.exists(output_path):
+            logger.debug(f"Successfully converted '{input_path}' to '{output_path}' with PowerPoint.")
+            return output_path
+        logger.debug(f"PowerPoint conversion finished but output file '{output_path}' was not found.")
+        return None
+    except Exception as e:
+        logger.debug(f"PowerPoint conversion failed for '{input_path}': {e}")
+        return None
 
 
 if __name__ == "__main__":

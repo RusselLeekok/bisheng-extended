@@ -46,6 +46,7 @@ Action:
   "action": "Final Answer",
   "action_input": "Final response to human"
 }}
+```
 
 Begin! Reminder to ALWAYS respond with a valid json blob of a single action. Use tools if necessary. Respond directly if appropriate. Format is Action:```$JSON_BLOB```then Observation
 """

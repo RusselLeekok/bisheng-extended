@@ -642,13 +642,13 @@ def add_file_embedding(
     chunking_strategy = 2
     semantic_min_chunk_size = KNOWLEDGE_MIN_CHUNK_SIZE
     semantic_max_chunk_size = 1200
-    semantic_chunk_overlap = 40
+    semantic_chunk_overlap = 80
     semantic_max_chars_per_request = 100000
     if db_file.split_rule and isinstance(db_file.split_rule, str):
         split_rule = json.loads(db_file.split_rule)
         if "excel_rule" in split_rule:
             excel_rule = ExcelRule(**split_rule["excel_rule"])
-        chunking_strategy = split_rule.get("chunking_strategy", 3)
+        chunking_strategy = split_rule.get("chunking_strategy", 2)
         semantic_min_chunk_size = split_rule.get("semantic_min_chunk_size", semantic_min_chunk_size)
         semantic_max_chunk_size = split_rule.get("semantic_max_chunk_size", semantic_max_chunk_size)
         semantic_chunk_overlap = split_rule.get("semantic_chunk_overlap", semantic_chunk_overlap)
@@ -1479,7 +1479,7 @@ def read_chunk_text(
         filter_page_header_footer: int = 0,
         excel_rule: ExcelRule = None,
         no_summary: bool = False,
-        chunking_strategy: int = 3,
+        chunking_strategy: int = 2,
         semantic_min_chunk_size: int = KNOWLEDGE_MIN_CHUNK_SIZE,
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
@@ -1539,6 +1539,7 @@ def read_chunk_text(
         texts, documents = combine_multiple_md_files_to_raw_texts(path=md_files_path)
 
     elif file_extension_name in ["doc", "docx", "html", "mhtml", "ppt", "pptx"]:
+        use_markdown_loader = True
 
         if file_extension_name == "doc":
             # convert doc to docx
@@ -1548,40 +1549,53 @@ def read_chunk_text(
                     f"failed to convert {file_name} to docx, please check backend log"
                 )
         elif file_extension_name == "ppt":
-            input_file = convert_ppt_to_pptx(input_path=input_file)
-            if not input_file:
-                raise Exception("failed convert ppt to pptx, please check backend log")
+            converted_pptx = convert_ppt_to_pptx(input_path=input_file)
+            if converted_pptx:
+                input_file = converted_pptx
+            else:
+                logger.warning(
+                    "convert_ppt_to_pptx_failed fallback=unstructured file_name={} input_file={}",
+                    file_name,
+                    input_file,
+                )
+                loader = UnstructuredPowerPointLoader(file_path=input_file)
+                documents = loader.load()
+                ppt_pdf_path = convert_ppt_to_pdf(input_path=input_file)
+                if ppt_pdf_path:
+                    upload_preview_file_to_minio(input_file, ppt_pdf_path)
+                use_markdown_loader = False
 
-        md_file_name, local_image_dir, doc_id = convert_file_to_md(
-            file_name=file_name,
-            input_file_name=input_file,
-            knowledge_id=knowledge_id,
-            retain_images=bool(retain_images),
-        )
-
-        if not md_file_name:
-            raise Exception(f"failed to parse {file_name}, please check backend log")
-
-        # save images to minio
-        if local_image_dir and retain_images == 1:
-            put_images_to_minio(
-                local_image_dir=local_image_dir,
+        if use_markdown_loader:
+            md_file_name, local_image_dir, doc_id = convert_file_to_md(
+                file_name=file_name,
+                input_file_name=input_file,
                 knowledge_id=knowledge_id,
-                doc_id=doc_id,
-            )
-        # will bepptxSave as preview file to
-        if file_extension_name in ["ppt", "pptx"]:
-            ppt_pdf_path = convert_ppt_to_pdf(input_path=input_file)
-            if ppt_pdf_path:
-                upload_preview_file_to_minio(input_file, ppt_pdf_path)
-        elif file_extension_name == "doc":
-            upload_preview_file_to_minio(
-                input_file.replace(".docx", ".doc"), input_file
+                retain_images=bool(retain_images),
             )
 
-        # Handle it the same way you didmdDoc.
-        loader = filetype_load_map["md"](file_path=md_file_name, encoding="utf-8")
-        documents = loader.load()
+            if not md_file_name:
+                raise Exception(f"failed to parse {file_name}, please check backend log")
+
+            # save images to minio
+            if local_image_dir and retain_images == 1:
+                put_images_to_minio(
+                    local_image_dir=local_image_dir,
+                    knowledge_id=knowledge_id,
+                    doc_id=doc_id,
+                )
+            # will bepptxSave as preview file to
+            if file_extension_name in ["ppt", "pptx"]:
+                ppt_pdf_path = convert_ppt_to_pdf(input_path=input_file)
+                if ppt_pdf_path:
+                    upload_preview_file_to_minio(input_file, ppt_pdf_path)
+            elif file_extension_name == "doc":
+                upload_preview_file_to_minio(
+                    input_file.replace(".docx", ".doc"), input_file
+                )
+
+            # Handle it the same way you didmdDoc.
+            loader = filetype_load_map["md"](file_path=md_file_name, encoding="utf-8")
+            documents = loader.load()
 
     elif file_extension_name in ["txt", "md"]:
         loader = filetype_load_map[file_extension_name](file_path=input_file, encoding="utf-8")
@@ -1724,7 +1738,7 @@ async def async_read_chunk_text(
         filter_page_header_footer: int = 0,
         excel_rule: ExcelRule = None,
         no_summary: bool = False,
-        chunking_strategy: int = 3,
+        chunking_strategy: int = 2,
         semantic_min_chunk_size: int = KNOWLEDGE_MIN_CHUNK_SIZE,
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
@@ -1780,6 +1794,7 @@ async def async_read_chunk_text(
         texts, documents = await util.sync_func_to_async(combine_multiple_md_files_to_raw_texts)(path=md_files_path)
 
     elif file_extension_name in ["doc", "docx", "html", "mhtml", "ppt", "pptx"]:
+        use_markdown_loader = True
 
         if file_extension_name == "doc":
             # convert doc to docx
@@ -1789,39 +1804,53 @@ async def async_read_chunk_text(
                     f"failed to convert {file_name} to docx, please check backend log"
                 )
         elif file_extension_name == "ppt":
-            input_file = await asyncio.to_thread(convert_ppt_to_pptx, input_path=input_file)
-            if not input_file:
-                raise Exception("failed convert ppt to pptx, please check backend log")
-        md_file_name, local_image_dir, doc_id = await util.sync_func_to_async(convert_file_to_md)(
-            file_name=file_name,
-            input_file_name=input_file,
-            knowledge_id=knowledge_id,
-            retain_images=bool(retain_images),
-        )
+            converted_pptx = await asyncio.to_thread(convert_ppt_to_pptx, input_path=input_file)
+            if converted_pptx:
+                input_file = converted_pptx
+            else:
+                logger.warning(
+                    "convert_ppt_to_pptx_failed fallback=unstructured file_name={} input_file={}",
+                    file_name,
+                    input_file,
+                )
+                loader = UnstructuredPowerPointLoader(file_path=input_file)
+                documents = await loader.aload()
+                ppt_pdf_path = await util.sync_func_to_async(convert_ppt_to_pdf)(input_path=input_file)
+                if ppt_pdf_path:
+                    await async_upload_preview_file_to_minio(input_file, ppt_pdf_path)
+                use_markdown_loader = False
 
-        if not md_file_name:
-            raise Exception(f"failed to parse {file_name}, please check backend log")
-
-        # save images to minio
-        if local_image_dir and retain_images == 1:
-            await async_images_to_minio(
-                local_image_dir=local_image_dir,
+        if use_markdown_loader:
+            md_file_name, local_image_dir, doc_id = await util.sync_func_to_async(convert_file_to_md)(
+                file_name=file_name,
+                input_file_name=input_file,
                 knowledge_id=knowledge_id,
-                doc_id=doc_id,
-            )
-        # will bepptxSave as preview file to
-        if file_extension_name in ["ppt", "pptx"]:
-            ppt_pdf_path = await util.sync_func_to_async(convert_ppt_to_pdf)(input_path=input_file)
-            if ppt_pdf_path:
-                await async_upload_preview_file_to_minio(input_file, ppt_pdf_path)
-        elif file_extension_name == "doc":
-            await async_upload_preview_file_to_minio(
-                input_file.replace(".docx", ".doc"), input_file
+                retain_images=bool(retain_images),
             )
 
-        # Handle it the same way you didmdDoc.
-        loader = filetype_load_map["md"](file_path=md_file_name, encoding="utf-8")
-        documents = await loader.aload()
+            if not md_file_name:
+                raise Exception(f"failed to parse {file_name}, please check backend log")
+
+            # save images to minio
+            if local_image_dir and retain_images == 1:
+                await async_images_to_minio(
+                    local_image_dir=local_image_dir,
+                    knowledge_id=knowledge_id,
+                    doc_id=doc_id,
+                )
+            # will bepptxSave as preview file to
+            if file_extension_name in ["ppt", "pptx"]:
+                ppt_pdf_path = await util.sync_func_to_async(convert_ppt_to_pdf)(input_path=input_file)
+                if ppt_pdf_path:
+                    await async_upload_preview_file_to_minio(input_file, ppt_pdf_path)
+            elif file_extension_name == "doc":
+                await async_upload_preview_file_to_minio(
+                    input_file.replace(".docx", ".doc"), input_file
+                )
+
+            # Handle it the same way you didmdDoc.
+            loader = filetype_load_map["md"](file_path=md_file_name, encoding="utf-8")
+            documents = await loader.aload()
 
     elif file_extension_name in ["txt", "md"]:
         loader = filetype_load_map[file_extension_name](file_path=input_file, encoding="utf-8")
