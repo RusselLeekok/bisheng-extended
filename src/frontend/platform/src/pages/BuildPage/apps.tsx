@@ -2,8 +2,12 @@ import CardComponent from "@/components/bs-comp/cardComponent";
 import AppAvator from "@/components/bs-comp/cardComponent/avatar";
 import LabelShow from "@/components/bs-comp/cardComponent/LabelShow";
 import AppTempSheet from "@/components/bs-comp/sheets/AppTempSheet";
+import { AddToIcon } from "@/components/bs-icons/addTo";
+import { DelIcon } from "@/components/bs-icons/del";
 import { LoadingIcon } from "@/components/bs-icons/loading";
 import { MoveOneIcon } from "@/components/bs-icons/moveOne";
+import { PlusIcon } from "@/components/bs-icons/plus";
+import { SettingIcon } from "@/components/bs-icons/setting";
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 import { Badge } from "@/components/bs-ui/badge";
 import { Button } from "@/components/bs-ui/button";
@@ -11,6 +15,8 @@ import { SearchInput } from "@/components/bs-ui/input";
 import AutoPagination from "@/components/bs-ui/pagination/autoPagination";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/bs-ui/select";
 import SelectSearch from "@/components/bs-ui/select/select";
+import { Switch } from "@/components/bs-ui/switch";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/bs-ui/table";
 import { useToast } from "@/components/bs-ui/toast/use-toast";
 import { userContext } from "@/contexts/userContext";
 import { readTempsDatabase } from "@/controllers/API";
@@ -21,7 +27,8 @@ import { captureAndAlertRequestErrorHoc } from "@/controllers/request";
 import { AppNumType, AppType } from "@/types/app";
 import { FlowType } from "@/types/flow";
 import { useTable } from "@/util/hook";
-import { generateUUID } from "@/utils";
+import { copyText, generateUUID } from "@/utils";
+import { Copy, LayoutGrid, List } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -64,6 +71,19 @@ const TypeNames = {
     1: AppType.SKILL,
     10: AppType.FLOW
 }
+
+const APP_VIEW_MODE_KEY = 'build_apps_view_mode'
+type AppViewMode = 'card' | 'list'
+
+const getInitialViewMode = (): AppViewMode => {
+    try {
+        const viewMode = localStorage.getItem(APP_VIEW_MODE_KEY)
+        return viewMode === 'list' ? 'list' : 'card'
+    } catch {
+        return 'card'
+    }
+}
+
 export default function apps() {
     const { t, i18n } = useTranslation()
     // useErrorPrompt();
@@ -78,8 +98,16 @@ export default function apps() {
     const { page, pageSize, data: dataSource, total, loading, setPage, search, reload, refreshData, filterData } = useTable<FlowType>({ pageSize: 14, managed: true }, (param) =>
         getAppsApi(param)
     )
+    const [viewMode, setViewMode] = useState<AppViewMode>(getInitialViewMode)
 
     const { open: tempOpen, tempType, flowRef, toggleTempModal } = useCreateTemp()
+
+    const handleViewModeChange = (mode: AppViewMode) => {
+        setViewMode(mode)
+        try {
+            localStorage.setItem(APP_VIEW_MODE_KEY, mode)
+        } catch { }
+    }
 
     // on/off line
     const handleCheckedChange = (checked, data) => {
@@ -180,6 +208,196 @@ export default function apps() {
     }
 
     const tempTypeRef = useRef(null)
+    const renderCreateCard = () => (
+        <AppTempSheet onSelect={handleCreateApp} onCustomCreate={handleCreateApp}>
+            <CardComponent<FlowType>
+                data={null}
+                type='assist'
+                title={t('log.createBuild')}
+                description={(<>
+                    <p><p>{t('build.provideSceneTemplates')}</p></p>
+                </>)}
+            ></CardComponent>
+        </AppTempSheet>
+    )
+
+    const renderAppCard = (item: any) => (
+        <CardComponent<FlowType>
+            key={item.id}
+            data={item}
+            id={item.id}
+            logo={<AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />}
+            type={TypeNames[item.flow_type]}
+            edit
+            // edit={item.write}
+            title={item.name}
+            isAdmin={user.role === 'admin'}
+            description={item.description}
+            checked={item.status === 2}
+            user={item.user_name}
+            currentUser={user}
+            onClick={() => handleSetting(item)}
+            // onSwitchClick={() => {
+            //     !item.write && item.status !== 2 && message({
+            //         description: t('build.noPermissionToPublish', { type: typeCnNames[item.flow_type] }),
+            //         variant: 'warning'
+            //     })
+            // }}
+            onAddTemp={toggleTempModal}
+            onCheckedChange={handleCheckedChange}
+            onDelete={handleDelete}
+            onSetting={(item) => handleSetting(item)}
+            headSelecter={(
+                // skills
+                item.flow_type !== AppNumType.ASSISTANT ? <CardSelectVersion
+                    showPop={item.status !== 2}
+                    data={item}
+                ></CardSelectVersion> : null)}
+            labelPannel={
+                <LabelShow
+                    data={item}
+                    user={user}
+                    type={item.flow_type}
+                    all={filteredOptions}
+                    onChange={refetchLabels}>
+                </LabelShow>
+            }
+            footer={
+                <Badge className={`absolute py-0 px-1 right-0 bottom-0 rounded-none rounded-br-md  ${item.flow_type === AppNumType.SKILL && 'bg-gray-950'} ${item.flow_type === AppNumType.ASSISTANT && 'bg-[#fdb136]'}`}>
+                    {typeCnNames[item.flow_type]}
+                </Badge>
+            }
+        ></CardComponent>
+    )
+
+    const renderViewModeButton = (mode: AppViewMode, label: string, icon: React.ReactNode) => (
+        <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            title={label}
+            aria-label={label}
+            className={`h-8 w-8 rounded ${viewMode === mode ? 'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground' : 'hover:bg-gray-50 dark:hover:bg-[#34353A]'}`}
+            onClick={() => handleViewModeChange(mode)}
+        >
+            {icon}
+        </Button>
+    )
+
+    const getAppResourceId = (item: any) => (
+        item.flow_type === AppNumType.SKILL ? '-' : item.id || '-'
+    )
+
+    const handleCopyWorkflowId = (e, id: string) => {
+        e.stopPropagation()
+        copyText(id).then(() => {
+            toast({ description: '复制成功' })
+        }).catch(() => {
+            toast({ variant: 'warning', description: '复制失败' })
+        })
+    }
+
+    const renderAppList = () => (
+        <div className="mt-6 pb-20 min-w-[980px]">
+            <Table>
+                <TableHeader>
+                    <TableRow>
+                        <TableHead className="w-[280px]">名称</TableHead>
+                        <TableHead className="w-[100px]">类型</TableHead>
+                        <TableHead className="w-[260px]">{t('build.workflow')}ID/{t('build.assistant')}ID</TableHead>
+                        <TableHead className="w-[140px]">{t('skills.createdBy')}</TableHead>
+                        <TableHead className="w-[120px]">{t('chat.allLabels')}</TableHead>
+                        <TableHead className="w-[150px]">版本</TableHead>
+                        <TableHead className="w-[110px]">状态</TableHead>
+                        <TableHead className="w-[140px] text-right pr-5">{t('operations')}</TableHead>
+                    </TableRow>
+                </TableHeader>
+                <TableBody>
+                    <TableRow>
+                        <TableCell colSpan={8}>
+                            <AppTempSheet onSelect={handleCreateApp} onCustomCreate={handleCreateApp}>
+                                <Button variant="ghost" className="gap-2">
+                                    <PlusIcon />
+                                    {t('log.createBuild')}
+                                </Button>
+                            </AppTempSheet>
+                        </TableCell>
+                    </TableRow>
+                    {dataSource.map((item: any) => (
+                        <TableRow key={item.id} className="cursor-pointer" onClick={() => handleSetting(item)}>
+                            <TableCell className="font-medium">
+                                <div className="flex items-center gap-3">
+                                    <AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />
+                                    <span className="max-w-[220px] truncate" title={item.name}>{item.name}</span>
+                                </div>
+                            </TableCell>
+                            <TableCell>
+                                <Badge className={`py-0 px-1 rounded ${item.flow_type === AppNumType.SKILL && 'bg-gray-950'} ${item.flow_type === AppNumType.ASSISTANT && 'bg-[#fdb136]'}`}>
+                                    {typeCnNames[item.flow_type]}
+                                </Badge>
+                            </TableCell>
+                            <TableCell>
+                                <div className="flex max-w-[260px] items-center gap-1">
+                                    <span className="block max-w-[220px] truncate" title={getAppResourceId(item)}>{getAppResourceId(item)}</span>
+                                    {item.flow_type === AppNumType.FLOW && item.id && <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        title="复制工作流ID"
+                                        aria-label="复制工作流ID"
+                                        className="h-7 w-7 shrink-0"
+                                        onClick={(e) => handleCopyWorkflowId(e, item.id)}
+                                    >
+                                        <Copy className="h-3.5 w-3.5" />
+                                    </Button>}
+                                </div>
+                            </TableCell>
+                            <TableCell>{item.user_name || '-'}</TableCell>
+                            <TableCell className="w-[120px] max-w-[120px]" onClick={(e) => e.stopPropagation()}>
+                                <div className="max-w-[110px]">
+                                    <LabelShow
+                                        data={item}
+                                        user={user}
+                                        type={item.flow_type}
+                                        all={filteredOptions}
+                                        onChange={refetchLabels}>
+                                    </LabelShow>
+                                </div>
+                            </TableCell>
+                            <TableCell onClick={(e) => e.stopPropagation()}>
+                                {item.flow_type !== AppNumType.ASSISTANT ? <CardSelectVersion
+                                    showPop={item.status !== 2}
+                                    data={item}
+                                ></CardSelectVersion> : '-'}
+                            </TableCell>
+                            <TableCell onClick={(e) => e.stopPropagation()}>
+                                <Switch
+                                    checked={item.status === 2}
+                                    className={i18n.language === 'ja' ? 'w-20' : 'w-12'}
+                                    // @ts-ignore
+                                    texts={[t('skills.online'), t('skills.offline')]}
+                                    onCheckedChange={(b) => handleCheckedChange(b, item)}
+                                ></Switch>
+                            </TableCell>
+                            <TableCell onClick={(e) => e.stopPropagation()}>
+                                <div className="flex justify-end gap-1">
+                                    <Button variant="ghost" size="icon" title={t('edit')} aria-label={t('edit')} onClick={() => handleSetting(item)}>
+                                        <SettingIcon />
+                                    </Button>
+                                    {user.role === 'admin' && item.flow_type !== AppNumType.ASSISTANT && <Button variant="ghost" size="icon" title={t('build.manageAppTemplates')} aria-label={t('build.manageAppTemplates')} onClick={() => toggleTempModal(item)}>
+                                        <AddToIcon />
+                                    </Button>}
+                                    {item.status !== 2 && <Button variant="ghost" size="icon" title={t('delete')} aria-label={t('delete')} onClick={() => handleDelete(item)}>
+                                        <DelIcon />
+                                    </Button>}
+                                </div>
+                            </TableCell>
+                        </TableRow>
+                    ))}
+                </TableBody>
+            </Table>
+        </div>
+    )
+
     return <div className="h-full relative">
         <div className="px-10 py-10 h-full overflow-y-scroll scrollbar-hide relative bg-background-main border-t">
             <div className="flex gap-4">
@@ -198,11 +416,17 @@ export default function apps() {
                     onChange={(e) => setSearchKey(e.target.value)}
                     onValueChange={handleLabelSearch}>
                 </SelectSearch>
-                {user.role === 'admin' && <Button
-                    variant="ghost"
-                    className="hover:bg-gray-50 flex gap-2 dark:hover:bg-[#34353A] ml-auto"
-                    onClick={() => navigate(`/build/temps/${tempTypeRef.current && tempTypeRef.current !== AppType.ALL ? tempTypeRef.current : AppType.FLOW}`)}
-                ><MoveOneIcon className="dark:text-slate-50" />{t('build.manageAppTemplates')}</Button>}
+                <div className="ml-auto flex items-center gap-3">
+                    <div className="flex items-center rounded-md bg-background-new p-1">
+                        {renderViewModeButton('card', 'Card view', <LayoutGrid className="h-4 w-4" />)}
+                        {renderViewModeButton('list', 'List view', <List className="h-4 w-4" />)}
+                    </div>
+                    {user.role === 'admin' && <Button
+                        variant="ghost"
+                        className="hover:bg-gray-50 flex gap-2 dark:hover:bg-[#34353A]"
+                        onClick={() => navigate(`/build/temps/${tempTypeRef.current && tempTypeRef.current !== AppType.ALL ? tempTypeRef.current : AppType.FLOW}`)}
+                    ><MoveOneIcon className="dark:text-slate-50" />{t('build.manageAppTemplates')}</Button>}
+                </div>
             </div>
             {/* list */}
             {
@@ -210,68 +434,10 @@ export default function apps() {
                     ? <div className="absolute w-full h-full top-0 left-0 flex justify-center items-center z-10 bg-[rgba(255,255,255,0.6)] dark:bg-blur-shared">
                         <LoadingIcon />
                     </div>
-                    : <div className="mt-6 flex gap-2 flex-wrap pb-20 min-w-[980px]">
-                        <AppTempSheet onSelect={handleCreateApp} onCustomCreate={handleCreateApp}>
-                            <CardComponent<FlowType>
-                                data={null}
-                                type='assist'
-                                title={t('log.createBuild')}
-                                description={(<>
-                                    <p><p>{t('build.provideSceneTemplates')}</p></p>
-                                </>)}
-                            ></CardComponent>
-                        </AppTempSheet>
-                        {
-                            dataSource.map((item: any, i) => (
-                                <CardComponent<FlowType>
-                                    key={item.id}
-                                    data={item}
-                                    id={item.id}
-                                    logo={<AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />}
-                                    type={TypeNames[item.flow_type]}
-                                    edit
-                                    // edit={item.write}
-                                    title={item.name}
-                                    isAdmin={user.role === 'admin'}
-                                    description={item.description}
-                                    checked={item.status === 2}
-                                    user={item.user_name}
-                                    currentUser={user}
-                                    onClick={() => handleSetting(item)}
-                                    // onSwitchClick={() => {
-                                    //     !item.write && item.status !== 2 && message({
-                                    //         description: t('build.noPermissionToPublish', { type: typeCnNames[item.flow_type] }),
-                                    //         variant: 'warning'
-                                    //     })
-                                    // }}
-                                    onAddTemp={toggleTempModal}
-                                    onCheckedChange={handleCheckedChange}
-                                    onDelete={handleDelete}
-                                    onSetting={(item) => handleSetting(item)}
-                                    headSelecter={(
-                                        // skills
-                                        item.flow_type !== AppNumType.ASSISTANT ? <CardSelectVersion
-                                            showPop={item.status !== 2}
-                                            data={item}
-                                        ></CardSelectVersion> : null)}
-                                    labelPannel={
-                                        <LabelShow
-                                            data={item}
-                                            user={user}
-                                            type={item.flow_type}
-                                            all={filteredOptions}
-                                            onChange={refetchLabels}>
-                                        </LabelShow>
-                                    }
-                                    footer={
-                                        <Badge className={`absolute py-0 px-1 right-0 bottom-0 rounded-none rounded-br-md  ${item.flow_type === AppNumType.SKILL && 'bg-gray-950'} ${item.flow_type === AppNumType.ASSISTANT && 'bg-[#fdb136]'}`}>
-                                            {typeCnNames[item.flow_type]}
-                                        </Badge>
-                                    }
-                                ></CardComponent>
-                            ))
-                        }
-                    </div>
+                    : viewMode === 'card' ? <div className="mt-6 flex gap-2 flex-wrap pb-20 min-w-[980px]">
+                        {renderCreateCard()}
+                        {dataSource.map((item: any) => renderAppCard(item))}
+                    </div> : renderAppList()
             }
         </div>
         {/* add template */}
