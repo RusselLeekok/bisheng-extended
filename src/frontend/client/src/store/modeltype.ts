@@ -10,6 +10,7 @@ const searchType = atomWithLocalStorage('searchType', '');
 const isSearch = atomWithLocalStorage('isSearch', false);
 
 const chatModel = atomWithLocalStorage('chatModel', { id: 0, name: '' });
+const enableThinking = atomWithLocalStorage('enableThinking', false);
 
 const selectedOrgKbs = atom<SelectedOrgKb[]>({
   key: 'selectedOrgKbs',
@@ -36,6 +37,7 @@ export default {
   searchType,
   isSearch,
   chatModel,
+  enableThinking,
   selectedOrgKbs,
   enableOrgKb,
   chatId,

@@ -1,10 +1,8 @@
-import { useState, useMemo, memo, useCallback } from 'react';
-import { useRecoilValue } from 'recoil';
+import { useState, useMemo, memo, useCallback, useEffect, useRef } from 'react';
 import { Atom, ChevronDown } from 'lucide-react';
 import type { MouseEvent, FC } from 'react';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
-import store from '~/store';
 
 const BUTTON_STYLES = {
   base: 'group mt-3 flex w-fit items-center justify-center rounded-xl bg-surface-tertiary px-3 py-2 text-xs leading-[18px] animate-thinking-appear',
@@ -47,10 +45,11 @@ export const ThinkingButton = memo(
   ),
 );
 
-const Thinking: React.ElementType = memo(({ children }: { children: React.ReactNode }) => {
+const Thinking: React.ElementType = memo(
+  ({ children, isThinking = false }: { children: React.ReactNode; isThinking?: boolean }) => {
   const localize = useLocalize();
-  const showThinking = useRecoilValue<boolean>(store.showThinking);
-  const [isExpanded, setIsExpanded] = useState(showThinking);
+  const [isExpanded, setIsExpanded] = useState(isThinking);
+  const wasThinkingRef = useRef(false);
 
   const handleClick = useCallback((e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -58,6 +57,19 @@ const Thinking: React.ElementType = memo(({ children }: { children: React.ReactN
   }, []);
 
   const label = useMemo(() => localize('com_ui_thoughts'), [localize]);
+
+  useEffect(() => {
+    if (isThinking) {
+      wasThinkingRef.current = true;
+      setIsExpanded(true);
+      return;
+    }
+
+    if (wasThinkingRef.current) {
+      setIsExpanded(false);
+      wasThinkingRef.current = false;
+    }
+  }, [isThinking]);
 
   if (children == null) {
     return null;
@@ -80,7 +92,8 @@ const Thinking: React.ElementType = memo(({ children }: { children: React.ReactN
       </div>
     </>
   );
-});
+  },
+);
 
 ThinkingButton.displayName = 'ThinkingButton';
 ThinkingContent.displayName = 'ThinkingContent';

@@ -50,8 +50,13 @@ class AsyncStreamingLLMCallbackHandler(AsyncCallbackHandler):
         # azureOccasionally returns aNone
         if token is None and chunk is None:
             return
-        reasoning_content = getattr(chunk.message, 'additional_kwargs',
-                                    {}).get('reasoning_content')
+        additional_kwargs = getattr(chunk.message, 'additional_kwargs', {})
+        reasoning_content = (
+            additional_kwargs.get('reasoning_content')
+            or additional_kwargs.get('reasoning')
+        )
+        if reasoning_content:
+            logger.info('chat reasoning content: {}', reasoning_content)
         if token is None:
             token = ''
         resp = ChatResponse(message={

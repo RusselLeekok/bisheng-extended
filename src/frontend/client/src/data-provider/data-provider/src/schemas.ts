@@ -480,6 +480,7 @@ export const tMessageSchema = z.object({
   isCreatedByUser: z.boolean(),
   error: z.boolean().optional(),
   clientTimestamp: z.string().optional(),
+  enableThinking: z.boolean().optional(),
   createdAt: z
     .string()
     .optional()
@@ -515,6 +516,7 @@ export type TMessage = z.input<typeof tMessageSchema> & {
   siblingIndex?: number;
   attachments?: TAttachment[];
   clientTimestamp?: string;
+  enableThinking?: boolean;
 };
 
 export const coerceNumber = z.union([z.number(), z.string()]).transform((val) => {

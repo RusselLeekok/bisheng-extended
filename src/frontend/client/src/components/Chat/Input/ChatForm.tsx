@@ -1,9 +1,9 @@
-import { BookOpen, Rotate3DIcon } from "lucide-react";
+import { BookOpen, BrainCircuit, Rotate3DIcon } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useRecoilState, useRecoilValue } from "recoil";
 import { File_Accept } from "~/common";
-import { Button, TextareaAutosize } from "~/components/ui";
+import { Button, Switch, TextareaAutosize } from "~/components/ui";
 import {
   Select,
   SelectContent,
@@ -71,6 +71,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
   const [searchType, setSearchType] = useRecoilState(store.searchType);
   const [isSearch, setIsSearch] = useRecoilState(store.isSearch);
   const [chatModel, setChatModel] = useRecoilState(store.chatModel);
+  const [enableThinking, setEnableThinking] = useRecoilState(store.enableThinking);
   // 组织知识库选中（多选）
   const [selectedOrgKbs, setSelectedOrgKbs] = useRecoilState(
     store.selectedOrgKbs
@@ -164,6 +165,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
     endpoint: null,
   };
   const endpoint = endpointType ?? _endpoint;
+  const showEnableThinking = conversation?.flowType !== 10;
   // 知识库是否开启
   const isKnowledgeOn = enableOrgKb || searchType === "knowledgeSearch";
 
@@ -412,6 +414,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
           ...data,
           text,
           linsight: isLingsi,
+          enableThinking: showEnableThinking ? enableThinking : undefined,
           tools,
           // knowledge: {
           //   personal: searchType === "knowledgeSearch",
@@ -660,6 +663,39 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
               setSearchType={setSearchType}
               disabled={!!files.size || readOnly || isKnowledgeOn}
             />
+            {showEnableThinking && (
+              <div
+                role="button"
+                tabIndex={readOnly ? -1 : 0}
+                onClick={() => !readOnly && setEnableThinking((value) => !value)}
+                onKeyDown={(event) => {
+                  if (!readOnly && (event.key === "Enter" || event.key === " ")) {
+                    event.preventDefault();
+                    setEnableThinking((value) => !value);
+                  }
+                }}
+                className={cn(
+                  "h-7 min-w-[118px] shrink-0 rounded-full border border-border-light bg-white px-2",
+                  "flex items-center justify-between gap-2 whitespace-nowrap text-xs font-normal text-text-secondary",
+                  "data-[state=open]:border-blue-500 dark:bg-transparent",
+                  enableThinking && "bg-blue-100 text-blue-600",
+                  readOnly && "opacity-50 cursor-not-allowed"
+                )}
+                title="深度思考"
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <BrainCircuit size="16" className="shrink-0" />
+                  <span>深度思考</span>
+                </span>
+                <Switch
+                  className="shrink-0 data-[state=checked]:bg-blue-600"
+                  disabled={readOnly}
+                  checked={enableThinking}
+                  onCheckedChange={setEnableThinking}
+                  onClick={(event) => event.stopPropagation()}
+                />
+              </div>
+            )}
           </div>
         </div>
         {/* 气泡 */}

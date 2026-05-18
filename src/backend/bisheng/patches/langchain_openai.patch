@@ -4,8 +4,9 @@
              ]
          except KeyError:
              pass
-+    if _dict.get('reasoning_content'):
-+        additional_kwargs['reasoning_content'] = _dict['reasoning_content']
++    reasoning_content = _dict.get('reasoning_content') or _dict.get('reasoning')
++    if reasoning_content:
++        additional_kwargs['reasoning_content'] = reasoning_content
  
      if role == "user" or default_class == HumanMessageChunk:
          return HumanMessageChunk(content=content, id=id_)

@@ -31,7 +31,7 @@ export default function useSubmitMessage(helpers?: { clearDraft?: () => void }) 
   const [sameSopLabel, setSameSopLabel] = useRecoilState(sameSopLabelState)
 
   const submitMessage = useCallback(
-    (data?: { text: string, linsight?: boolean, tools?: any[],knowledge?: {
+    (data?: { text: string, linsight?: boolean, enableThinking?: boolean, tools?: any[],knowledge?: {
     personal?: boolean;
     orgKbIds?: string[];
   }; }) => {
@@ -87,6 +87,7 @@ export default function useSubmitMessage(helpers?: { clearDraft?: () => void }) 
         overrideConvoId: appendIndex(rootIndex, overrideConvoId),
         overrideUserMessageId: appendIndex(rootIndex, overrideUserMessageId),
         clientTimestamp,
+        enableThinking: data.enableThinking,
       });
 
       // 处理附加消息（如果有）
@@ -97,6 +98,7 @@ export default function useSubmitMessage(helpers?: { clearDraft?: () => void }) 
             overrideConvoId: appendIndex(addedIndex, overrideConvoId),
             overrideUserMessageId: appendIndex(addedIndex, overrideUserMessageId),
             clientTimestamp,
+            enableThinking: data.enableThinking,
           },
           { overrideMessages: rootMessages },
         );

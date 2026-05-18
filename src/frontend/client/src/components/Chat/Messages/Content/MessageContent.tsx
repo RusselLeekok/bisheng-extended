@@ -188,7 +188,9 @@ const MessageContent = ({
   return (
     <>
       {thinkingContent.length > 0 && (
-        <Thinking key={`thinking-${messageId}`}>{thinkingContent}</Thinking>
+        <Thinking key={`thinking-${messageId}`} isThinking={isLast && isSubmitting}>
+          {thinkingContent}
+        </Thinking>
       )}
       {webContent.length > 0 && (
         <SearchWebUrls key={`thinking-${messageId}`} webs={webContent} />

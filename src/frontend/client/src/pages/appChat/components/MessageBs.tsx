@@ -1,5 +1,5 @@
 import { CheckIcon, ChevronDown, Loader2 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChatMessageType } from "~/@types/chat";
 import Markdown from "~/components/Chat/Messages/Content/Markdown";
 import { LoadingIcon } from "~/components/ui/icon/Loading";
@@ -12,7 +12,21 @@ import useLocalize from "~/hooks/useLocalize";
 
 export const ReasoningLog = ({ loading, msg = '' }) => {
     const t = useLocalize()
-    const [open, setOpen] = useState(true)
+    const [open, setOpen] = useState(Boolean(loading))
+    const wasLoadingRef = useRef(false)
+
+    useEffect(() => {
+        if (loading) {
+            wasLoadingRef.current = true
+            setOpen(true)
+            return
+        }
+
+        if (wasLoadingRef.current) {
+            setOpen(false)
+            wasLoadingRef.current = false
+        }
+    }, [loading])
 
     if (!msg) return null
 

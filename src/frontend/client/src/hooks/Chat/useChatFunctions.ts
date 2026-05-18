@@ -92,6 +92,7 @@ export default function useChatFunctions({
       parentMessageId = null,
       conversationId = null,
       messageId = null,
+      enableThinking,
     },
     {
       editedText = null,
@@ -222,6 +223,7 @@ export default function useChatFunctions({
       text,
       sender: 'User',
       clientTimestamp: new Date().toLocaleString('sv').replace(' ', 'T'),
+      enableThinking,
       isCreatedByUser: true,
       parentMessageId,
       conversationId,

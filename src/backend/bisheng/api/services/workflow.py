@@ -242,7 +242,8 @@ class WorkFlowService(BaseService):
                 workflow_event.status = chat_response.type
                 workflow_event.output_schema = WorkflowOutputSchema(
                     message=chat_response.message.get('msg'),
-                    reasoning_content=chat_response.message.get('reasoning_content'),
+                    reasoning_content=chat_response.message.get('reasoning_content')
+                    or chat_response.message.get('reasoning'),
                     output_key=chat_response.message.get('output_key'),
                 )
                 cls.handle_source(chat_response, workflow_event)

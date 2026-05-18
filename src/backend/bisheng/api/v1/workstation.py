@@ -1408,6 +1408,7 @@ async def _initialize_chat(data: APIChatCompletion, login_user: UserPayload):
         app_id=ApplicationTypeEnum.DAILY_CHAT.value,
         app_name=ApplicationTypeEnum.DAILY_CHAT.value,
         app_type=ApplicationTypeEnum.DAILY_CHAT,
+        enable_thinking_override=data.enableThinking,
         user_id=login_user.user_id)
 
     return wsConfig, conversation, message, bishengllm, model_info, is_new_conversation
@@ -1667,7 +1668,13 @@ async def chat_completions(
             # Stream LLM response
             async for chunk in bishengllm.astream(inputs):
                 content = chunk.content
-                reasoning_content = chunk.additional_kwargs.get('reasoning_content', '')
+                reasoning_content = (
+                    chunk.additional_kwargs.get('reasoning_content')
+                    or chunk.additional_kwargs.get('reasoning')
+                    or ''
+                )
+                if reasoning_content:
+                    logger.info('workstation reasoning content: {}', reasoning_content)
 
                 if content:
                     final_res += content

@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useRecoilValue, useRecoilState } from 'recoil';
 import { ContentTypes } from '~/data-provider/data-provider/src';
 import type { TMessageContentParts, TAttachment, Agents } from '~/data-provider/data-provider/src';
@@ -42,8 +42,9 @@ const ContentParts = memo(
     setSiblingIdx,
   }: ContentPartsProps) => {
     const localize = useLocalize();
-    const [showThinking, setShowThinking] = useRecoilState<boolean>(store.showThinking);
-    const [isExpanded, setIsExpanded] = useState(showThinking);
+    const [, setShowThinking] = useRecoilState<boolean>(store.showThinking);
+    const [isExpanded, setIsExpanded] = useState(false);
+    const wasThinkingRef = useRef(false);
     const messageAttachmentsMap = useRecoilValue(store.messageAttachmentsMap);
     const attachmentMap = useMemo(
       () => mapAttachments(attachments ?? messageAttachmentsMap[messageId] ?? []),
@@ -68,6 +69,24 @@ const ContentParts = memo(
 
       return hasThinkPart && allThinkPartsHaveContent;
     }, [content]);
+
+    useEffect(() => {
+      if (!hasReasoningParts || !isLast) {
+        return;
+      }
+
+      if (isSubmitting) {
+        wasThinkingRef.current = true;
+        setIsExpanded(true);
+        return;
+      }
+
+      if (wasThinkingRef.current) {
+        setIsExpanded(false);
+        wasThinkingRef.current = false;
+      }
+    }, [hasReasoningParts, isLast, isSubmitting]);
+
     if (!content) {
       return null;
     }

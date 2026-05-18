@@ -292,6 +292,7 @@ export type TAskProps = {
   conversationId?: string | null;
   messageId?: string | null;
   clientTimestamp?: string;
+  enableThinking?: boolean;
 };
 
 export type TOptions = {

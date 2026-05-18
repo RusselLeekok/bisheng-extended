@@ -193,7 +193,13 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
                         latest_message = message_chunk[-1] if isinstance(message_chunk, list) else message_chunk
                         if not isinstance(latest_message, AIMessageChunk):
                             continue
-                        reasoning_content = latest_message.additional_kwargs.get("reasoning_content", "")
+                        reasoning_content = (
+                            latest_message.additional_kwargs.get("reasoning_content")
+                            or latest_message.additional_kwargs.get("reasoning")
+                            or ""
+                        )
+                        if reasoning_content:
+                            logger.info('assistant reasoning content: {}', reasoning_content)
                         content = latest_message.content
                         if content:
                             answer_chunks.append(_format_message_content(content))
@@ -492,7 +498,13 @@ async def assistant_chat_completions_test(request: Request, req_data: OpenAIChat
                         latest_message = message_chunk[-1] if isinstance(message_chunk, list) else message_chunk
                         if not isinstance(latest_message, AIMessageChunk):
                             continue
-                        reasoning_content = latest_message.additional_kwargs.get("reasoning_content", "")
+                        reasoning_content = (
+                            latest_message.additional_kwargs.get("reasoning_content")
+                            or latest_message.additional_kwargs.get("reasoning")
+                            or ""
+                        )
+                        if reasoning_content:
+                            logger.info('assistant test reasoning content: {}', reasoning_content)
                         content = latest_message.content
 
                         chunk_data = {

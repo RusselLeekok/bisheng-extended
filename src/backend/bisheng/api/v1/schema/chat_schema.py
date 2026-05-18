@@ -64,6 +64,7 @@ class APIChatCompletion(BaseModel):
     model: str
     text: Optional[str] = ''
     search_enabled: Optional[bool] = False
+    enableThinking: Optional[bool] = None
     use_knowledge_base: Optional[UseKnowledgeBaseParam] = None
     files: Optional[List[Dict]] = None
     parentMessageId: Optional[str] = None

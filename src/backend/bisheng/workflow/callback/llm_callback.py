@@ -7,6 +7,11 @@ from langchain_core.outputs import LLMResult
 from loguru import logger
 
 
+def get_reasoning_content(message) -> str:
+    additional_kwargs = getattr(message, 'additional_kwargs', {})
+    return additional_kwargs.get('reasoning_content') or additional_kwargs.get('reasoning') or ''
+
+
 class LLMNodeCallbackHandler(BaseCallbackHandler):
     """Callback handler for streaming LLM responses."""
 
@@ -86,16 +91,21 @@ class LLMNodeCallbackHandler(BaseCallbackHandler):
             return
 
         self.output_len += len(token)  # Determine if the streaming output has been completed
+        reasoning_content = get_reasoning_content(chunk.message)
+        if reasoning_content:
+            logger.info('workflow reasoning content: {}', reasoning_content)
         self.callback_manager.on_stream_msg(
             StreamMsgData(node_id=self.node_id,
                           name=self.node_name,
                           msg=token,
-                          reasoning_content=getattr(chunk.message, 'additional_kwargs', {}).get('reasoning_content'),
+                          reasoning_content=reasoning_content,
                           unique_id=self.unique_id,
                           output_key=self.output_key))
 
     def on_llm_end(self, response: LLMResult, **kwargs: Any) -> None:
-        self.reasoning_content = getattr(response.generations[0][0].message, 'additional_kwargs', {}).get('reasoning_content')
+        self.reasoning_content = get_reasoning_content(response.generations[0][0].message)
+        if self.reasoning_content:
+            logger.info('workflow final reasoning content: {}', self.reasoning_content)
         if self.cancel_llm_end:
             return
         if not self.output:

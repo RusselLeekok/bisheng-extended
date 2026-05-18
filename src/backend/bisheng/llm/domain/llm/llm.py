@@ -32,6 +32,52 @@ def _get_user_kwargs(model_config: dict) -> dict:
     return user_kwargs if user_kwargs else {}
 
 
+def _find_thinking_config(value: Any, path: str = '') -> tuple[Optional[bool], str]:
+    if isinstance(value, dict):
+        if value.get('enable_thinking') is not None:
+            return bool(value.get('enable_thinking')), f'{path}.enable_thinking'.strip('.')
+        thinking = value.get('thinking')
+        if isinstance(thinking, dict) and thinking.get('type') is not None:
+            return thinking.get('type') == 'enabled', f'{path}.thinking.type'.strip('.')
+        for key, item in value.items():
+            result, result_path = _find_thinking_config(item, f'{path}.{key}'.strip('.'))
+            if result is not None:
+                return result, result_path
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            result, result_path = _find_thinking_config(item, f'{path}[{index}]')
+            if result is not None:
+                return result, result_path
+    return None, ''
+
+
+def _apply_thinking_override(params: dict, enable_thinking: bool) -> dict:
+    def update_existing(value: Any):
+        if isinstance(value, dict):
+            if 'enable_thinking' in value:
+                value['enable_thinking'] = enable_thinking
+            thinking = value.get('thinking')
+            if isinstance(thinking, dict) and 'type' in thinking:
+                thinking['type'] = 'enabled' if enable_thinking else 'disabled'
+            for item in value.values():
+                update_existing(item)
+        elif isinstance(value, list):
+            for item in value:
+                update_existing(item)
+
+    update_existing(params)
+    extra_body = params.setdefault('extra_body', {})
+    if not isinstance(extra_body, dict):
+        extra_body = {}
+        params['extra_body'] = extra_body
+    chat_template_kwargs = extra_body.setdefault('chat_template_kwargs', {})
+    if not isinstance(chat_template_kwargs, dict):
+        chat_template_kwargs = {}
+        extra_body['chat_template_kwargs'] = chat_template_kwargs
+    chat_template_kwargs['enable_thinking'] = enable_thinking
+    return params
+
+
 # Attention needs to be paid to the priority of the initialization parameters. Instantiation Incoming Highest -> The following configurations of the front-end interface -> Advanced parameters of the front-end interface have the lowest priority
 def _get_ollama_params(params: dict, server_config: dict, model_config: dict) -> dict:
     params['base_url'] = server_config.get('base_url', '').rstrip('/')
@@ -174,6 +220,7 @@ class BishengLLM(BishengBase, BaseChatModel):
     temperature: Optional[float] = Field(default=None, description="Model Generated Temperature")
 
     llm: Optional[BaseChatModel] = Field(default=None)
+    enable_thinking_override: Optional[bool] = Field(default=None)
 
     @classmethod
     async def get_bisheng_llm(cls, **kwargs) -> Self:
@@ -196,6 +243,7 @@ class BishengLLM(BishengBase, BaseChatModel):
         ignore_online = kwargs.get('ignore_online', False)
         self.temperature = kwargs.get('temperature', None)
         self.streaming = kwargs.get('streaming', None)
+        self.enable_thinking_override = kwargs.get('enable_thinking_override', None)
 
         if not model_info:
             raise LlmModelConfigDeletedError()
@@ -233,6 +281,17 @@ class BishengLLM(BishengBase, BaseChatModel):
 
         params_handler = _llm_node_type[server_info.type]['params_handler']
         params = params_handler(default_params, server_config, model_config)
+        if self.enable_thinking_override is not None:
+            params = _apply_thinking_override(params, bool(self.enable_thinking_override))
+        thinking_enabled, thinking_path = _find_thinking_config(params)
+        logger.info(
+            'llm thinking config model_id={} model_name={} server_type={} enable_thinking={} source={}',
+            model_info.id,
+            model_info.model_name,
+            server_info.type,
+            thinking_enabled,
+            thinking_path or 'not_configured',
+        )
         return params
 
     def _get_default_params(self, server_config: dict, model_config: dict) -> dict:
