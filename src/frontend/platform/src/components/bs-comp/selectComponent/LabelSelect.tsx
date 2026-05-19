@@ -1,5 +1,6 @@
 import { TrashIcon } from "@/components/bs-icons";
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
+import { Button } from "@/components/bs-ui/button";
 import { Checkbox } from "@/components/bs-ui/checkBox";
 import { Input, SearchInput } from "@/components/bs-ui/input";
 import { Label } from "@/components/bs-ui/label";
@@ -15,7 +16,7 @@ import {
 } from "@/controllers/API/label";
 import { captureAndAlertRequestErrorHoc } from "@/controllers/request";
 import { Plus, SquarePen } from "lucide-react";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 export enum UPDATETYPE {
@@ -33,6 +34,8 @@ export default function LabelSelect({ labels, all, children, resource, onUpdate 
     const dataRef = useRef([])
     const { message } = useToast()
     const { t } = useTranslation()
+    const [createOpen, setCreateOpen] = useState(false)
+    const [createName, setCreateName] = useState('')
 
     useEffect(() => {
         const newData = all.map(d => {
@@ -128,6 +131,10 @@ export default function LabelSelect({ labels, all, children, resource, onUpdate 
     const handleOpenChange = (b) => { // 可用于整体保存
         setOpen(b)
         setData(pre => pre.map(d => ({ ...d, edit: false })))
+        if (!b) {
+            setCreateOpen(false)
+            setCreateName('')
+        }
     }
 
     const [keyword, setKeyword] = useState('')
@@ -138,11 +145,28 @@ export default function LabelSelect({ labels, all, children, resource, onUpdate 
         setData(newData)
     }
 
+    const openCreateInput = () => {
+        setCreateName(keyword.trim())
+        setCreateOpen(true)
+    }
+
     const handleAdd = () => {
-        if (keyword.length > 10) {
+        const name = createName.trim()
+
+        if (!name) {
+            return message({ title: t('prompt'), variant: 'warning', description: '请输入标签名称' })
+        }
+
+        if (name.length > 10) {
             return message({ title: t('prompt'), variant: 'warning', description: t('tag.labelMaxLength') })
         }
-        createLabelApi(keyword).then((res: any) => {
+
+        const exists = dataRef.current.some(d => d.label?.trim().toUpperCase() === name.toUpperCase())
+        if (exists) {
+            return message({ title: t('prompt'), variant: 'warning', description: '标签已存在' })
+        }
+
+        captureAndAlertRequestErrorHoc(createLabelApi(name).then((res: any) => {
             const addItem = { label: res.name, value: res.id, edit: false, selected: false }
             dataRef.current = [addItem, ...dataRef.current]
             setData([addItem])
@@ -150,15 +174,12 @@ export default function LabelSelect({ labels, all, children, resource, onUpdate 
                 type: UPDATETYPE.CREATELABEL,
                 data: addItem
             })
-        })
+            setCreateOpen(false)
+            setCreateName('')
+            setKeyword('')
+            return message({ title: t('prompt'), variant: 'success', description: t('createSuccess') })
+        }))
     }
-
-    const showAdd = useMemo(() => {
-        if (data.length === 1 && data[0].label === keyword) {
-            return false
-        }
-        return true
-    }, [data])
 
     return <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
@@ -169,10 +190,56 @@ export default function LabelSelect({ labels, all, children, resource, onUpdate 
                 <SearchInput placeholder={t('chat.searchLabels')} value={keyword} onChange={handleSearch} className="w-[240px]"
                     onKeyDown={(e) => {
                         if (e.key === 'Enter') {
-                            (!data.length && user.role === 'admin') ? handleAdd() : null
+                            (!data.length && user.role === 'admin') ? openCreateInput() : null
                         }
                     }} />
             </div>
+            {user.role === 'admin' && (
+                <div
+                    onClick={openCreateInput}
+                    className="mt-3 flex h-8 cursor-pointer items-center rounded-sm bg-[#EBF0FF] px-2 text-sm dark:bg-gray-700"
+                >
+                    <Plus className="mr-2 size-4 text-[#727C8F]" />
+                    <span>新建标签</span>
+                </div>
+            )}
+            {user.role === 'admin' && createOpen && (
+                <div className="mt-3 rounded-sm border border-input bg-background-main p-2">
+                    <Input
+                        autoFocus
+                        className="h-8"
+                        maxLength={10}
+                        placeholder="请输入标签名称"
+                        value={createName}
+                        onChange={(e) => setCreateName(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                                handleAdd()
+                            }
+                            if (e.key === 'Escape') {
+                                setCreateOpen(false)
+                                setCreateName('')
+                            }
+                        }}
+                    />
+                    <div className="mt-2 flex justify-end gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                                setCreateOpen(false)
+                                setCreateName('')
+                            }}
+                        >
+                            取消
+                        </Button>
+                        <Button type="button" size="sm" onClick={handleAdd}>
+                            确定
+                        </Button>
+                    </div>
+                </div>
+            )}
             <div className="mt-4 h-[200px] overflow-y-auto">
                 {data.map(d => <div className="flex group justify-between h-8 rounded-sm px-2 hover:bg-[#EBF0FF] dark:hover:bg-gray-700">
                     <div className="flex place-items-center space-x-2">
@@ -190,11 +257,6 @@ export default function LabelSelect({ labels, all, children, resource, onUpdate 
                         <TrashIcon className="cursor-pointer text-muted-foreground" onClick={() => handleDelete(d)} />
                     </div>}
                 </div>)}
-                {(keyword && showAdd && user.role === 'admin') && <div onClick={handleAdd}
-                    className="flex group items-center h-8 rounded-sm bg-[#EBF0FF] dark:bg-gray-700 cursor-pointer">
-                    <Plus className="mx-2 text-[#727C8F]" />
-                    <span>{t('create')}”{keyword}”</span>
-                </div>}
             </div>
         </PopoverContent>
     </Popover>
