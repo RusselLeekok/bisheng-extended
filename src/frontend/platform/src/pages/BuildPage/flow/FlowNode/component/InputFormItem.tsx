@@ -986,7 +986,7 @@ export default function InputFormItem({ data, nodeId, onChange, onValidate, onVa
             key = variableName || `file_${generateUUID(6)}`;
         }
         const multiple = type === FormType.File ? isMultiple : allowMultiple;
-        const textDefaultValue = type === FormType.Text && required ? "" : default_value;
+        const textDefaultValue = type === FormType.Text ? default_value : undefined;
 
         // 根据文件类型和处理策略清理字段
         let cleanedImageFile = image_file;

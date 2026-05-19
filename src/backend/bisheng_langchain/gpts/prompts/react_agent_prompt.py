@@ -17,6 +17,7 @@ Respond to the human as helpfully and accurately as possible. You have access to
 {tools}
 
 Use a json blob to specify a tool by providing an action key (tool name) and an action_input key (tool input).
+The json blob must be valid JSON. Escape backslashes inside JSON strings, especially in LaTeX or Markdown, for example use "$\\\\log n$" instead of "$\\log n$".
 
 Valid "action" values: "Final Answer" or {tool_names}
 

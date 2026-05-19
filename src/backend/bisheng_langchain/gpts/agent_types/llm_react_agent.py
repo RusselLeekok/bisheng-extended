@@ -1,3 +1,4 @@
+import re
 import operator
 from typing import Annotated, Sequence, TypedDict, Union
 
@@ -6,6 +7,7 @@ from langchain.agents.format_scratchpad import format_log_to_str
 from langchain.agents.output_parsers.json import JSONAgentOutputParser
 from langchain.tools import BaseTool
 from langchain.tools.render import render_text_description_and_args
+from langchain_core.utils.json import parse_json_markdown
 from langchain_core.agents import AgentAction, AgentFinish
 from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models import LanguageModelLike
@@ -20,15 +22,37 @@ from langgraph.utils.runnable import RunnableCallable
 class LenientJSONAgentOutputParser(JSONAgentOutputParser):
     """Treat plain model text as a final answer when ReAct JSON parsing fails."""
 
+    @staticmethod
+    def _parse_response(response, text: str) -> Union[AgentAction, AgentFinish]:
+        if isinstance(response, list):
+            response = response[0]
+        if response["action"] == "Final Answer":
+            return AgentFinish({"output": response["action_input"]}, text)
+        action_input = response.get("action_input", {})
+        if action_input is None:
+            action_input = {}
+        return AgentAction(response["action"], action_input, text)
+
+    @classmethod
+    def _parse_json_with_repaired_backslashes(cls, text: str) -> Union[AgentAction, AgentFinish]:
+        # Some models emit JSON-shaped ReAct output with LaTeX like $\log n$.
+        # In JSON strings, \l is an invalid escape, so repair non-JSON backslashes.
+        repaired = re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', text)
+        response = parse_json_markdown(repaired)
+        return cls._parse_response(response, text)
+
     def parse(self, text: str) -> Union[AgentAction, AgentFinish]:
         try:
             return super().parse(text)
-        except OutputParserException:
+        except OutputParserException as exc:
             output = text.strip()
             if not output:
                 raise
             if output.startswith(('{', '[', '```')) or '"action"' in output or "'action'" in output:
-                raise
+                try:
+                    return self._parse_json_with_repaired_backslashes(output)
+                except Exception:
+                    raise exc
             return AgentFinish({"output": output}, text)
 
 

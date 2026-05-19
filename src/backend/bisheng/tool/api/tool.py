@@ -8,7 +8,7 @@ from bisheng.common.schemas.api import UnifiedResponseModel, resp_200
 from bisheng.mcp_manage.langchain.tool import McpTool
 from bisheng.mcp_manage.manager import ClientManager
 from bisheng.tool.domain.models.gpts_tools import GptsToolsTypeRead
-from bisheng.tool.domain.schemas import TestToolReq
+from bisheng.tool.domain.schemas import OpenApiToolPreviewReq, TestToolReq
 from bisheng.tool.domain.services.openapi import OpenApiSchema
 from bisheng.tool.domain.services.tool import ToolServices
 from bisheng_langchain.gpts.tools.api_tools.openapi import OpenApiTools
@@ -76,6 +76,14 @@ async def get_tool_schema(request: Request, login_user: UserPayload = Depends(Us
     return resp_200(data=tool_type)
 
 
+@router.post('/openapi/preview')
+async def preview_openapi_tool(*, login_user: UserPayload = Depends(UserPayload.get_login_user),
+                               req: OpenApiToolPreviewReq):
+    """Build and parse an OpenAPI schema from the friendly API tool form."""
+    tool_type = await ToolServices(login_user=login_user).preview_openapi_tool(req)
+    return resp_200(data=tool_type)
+
+
 @router.post('/mcp/schema')
 async def get_mcp_tool_schema(request: Request, login_user: UserPayload = Depends(UserPayload.get_login_user),
                               file_content: Optional[str] = Body(default=None, embed=True,
@@ -90,9 +98,10 @@ async def get_mcp_tool_schema(request: Request, login_user: UserPayload = Depend
 async def tool_run(*, login_user: UserPayload = Depends(UserPayload.get_login_user), req: TestToolReq):
     """ Test custom tool """
     extra = json.loads(req.extra)
+    server_host = extra.pop('server_host', None) or req.server_host
     extra.update({'api_location': req.api_location, 'parameter_name': req.parameter_name})
     tool_params = OpenApiSchema.parse_openapi_tool_params('test', 'test', json.dumps(extra),
-                                                          req.server_host, req.auth_method,
+                                                          server_host, req.auth_method,
                                                           req.auth_type, req.api_key)
 
     openapi_tool = OpenApiTools.get_api_tool('test', **tool_params)

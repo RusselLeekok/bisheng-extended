@@ -186,6 +186,7 @@ const TabTools = ({ select = null, onSelect }: TabToolsProps) => {
             </div>
 
             <EditTool
+                existingTools={allData}
                 onReload={() => {
                     setType('edit');
                     type === 'edit' && loadData();

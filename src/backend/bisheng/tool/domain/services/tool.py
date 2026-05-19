@@ -23,6 +23,7 @@ from bisheng.mcp_manage.manager import ClientManager
 from bisheng.tool.domain.const import ToolPresetType
 from bisheng.tool.domain.langchain.linsight_knowledge import SearchKnowledgeBase
 from bisheng.tool.domain.models.gpts_tools import GptsToolsDao, GptsTools, GptsToolsType, GptsToolsTypeRead
+from bisheng.tool.domain.schemas import OpenApiToolPreviewReq
 from bisheng.tool.domain.services.openapi import OpenApiSchema
 from bisheng.utils import md5_hash, get_request_ip
 from bisheng.utils.mask_data import JsonFieldMasker
@@ -212,6 +213,7 @@ class ToolServices(BaseModel):
             # Parsing to get all theapi
             schema.parse_paths()
             for one in schema.apis:
+                one.setdefault('server_host', schema.default_server)
                 tool_type.children.append(
                     GptsTools(
                         name=one['operationId'],
@@ -228,6 +230,118 @@ class ToolServices(BaseModel):
         except Exception as e:
             logger.exception(f'openapi schema parse error {e}')
             raise ToolSchemaParseError(exception=e)
+
+    @staticmethod
+    async def preview_openapi_tool(req: OpenApiToolPreviewReq) -> GptsToolsTypeRead:
+        """Build an OpenAPI schema from form fields and parse it as a custom API tool."""
+        schema = ToolServices.build_openapi_schema(req)
+        return await ToolServices.parse_openapi_schema('', json.dumps(schema, ensure_ascii=False))
+
+    @staticmethod
+    def build_openapi_schema(req: OpenApiToolPreviewReq) -> dict:
+        path = req.path if req.path.startswith('/') else f'/{req.path}'
+        operation = {
+            'summary': req.tool_name,
+            'description': req.description or req.tool_name,
+            'operationId': req.tool_code,
+            'parameters': [],
+            'deprecated': False,
+            'responses': {
+                '200': {
+                    'description': 'Successful response'
+                }
+            }
+        }
+
+        security_schemes = {}
+        security = []
+        if req.auth_method:
+            if req.auth_type == 'custom':
+                security_schemes['ApiKeyAuth'] = {
+                    'type': 'apiKey',
+                    'in': req.api_location or 'query',
+                    'name': req.parameter_name or 'api_key'
+                }
+            else:
+                security_schemes['ApiKeyAuth'] = {
+                    'type': 'http',
+                    'schema': req.auth_type or 'basic'
+                }
+            security.append({'ApiKeyAuth': []})
+
+        body_properties = {}
+        body_required = []
+        for one in req.request_params:
+            param_schema = {'type': one.type}
+            if one.in_ == 'body':
+                body_properties[one.name] = {
+                    **param_schema,
+                    'description': one.description or one.label or one.name
+                }
+                if one.required:
+                    body_required.append(one.name)
+                continue
+            operation['parameters'].append({
+                'name': one.name,
+                'in': one.in_,
+                'description': one.description or one.label or one.name,
+                'required': True if one.in_ == 'path' else one.required,
+                'schema': param_schema
+            })
+
+        if body_properties:
+            operation['requestBody'] = {
+                'required': bool(body_required),
+                'content': {
+                    'application/json': {
+                        'schema': {
+                            'type': 'object',
+                            'required': body_required,
+                            'properties': body_properties
+                        }
+                    }
+                }
+            }
+
+        if req.response_params:
+            response_properties = {}
+            for one in req.response_params:
+                response_properties[one.name] = {
+                    'type': one.type,
+                    'description': one.description or one.label or one.name
+                }
+            operation['responses']['200']['content'] = {
+                'application/json': {
+                    'schema': {
+                        'type': 'object',
+                        'properties': response_properties
+                    }
+                }
+            }
+
+        if security:
+            operation['security'] = security
+
+        schema = {
+            'openapi': '3.1.0',
+            'info': {
+                'title': req.tool_name,
+                'description': req.description or '',
+                'version': 'v1.0.0'
+            },
+            'servers': [{'url': req.server_host}],
+            'paths': {
+                path: {
+                    req.method: operation
+                }
+            },
+            'components': {
+                'schemas': {}
+            }
+        }
+        if security_schemes:
+            schema['components']['securitySchemes'] = security_schemes
+        return schema
 
     @staticmethod
     async def parse_mcp_schema(file_content: str) -> GptsToolsTypeRead:

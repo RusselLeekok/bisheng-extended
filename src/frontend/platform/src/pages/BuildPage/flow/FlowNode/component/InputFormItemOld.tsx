@@ -728,7 +728,7 @@ export default function InputFormItem({ data, nodeId, onChange, onValidate, onVa
         } = _data;
 
         const multiple = type === FormType.File ? isMultiple : allowMultiple;
-        const textDefaultValue = type === FormType.Text && required ? "" : default_value;
+        const textDefaultValue = type === FormType.Text ? default_value : undefined;
         if (editKey) {
             // 编辑模式，更新表单项
             data.value = data.value.map((opt) =>

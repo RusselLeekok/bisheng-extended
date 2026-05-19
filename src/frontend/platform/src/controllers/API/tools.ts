@@ -71,6 +71,37 @@ export const downloadToolSchema = async (data: { download_url: string } | { file
     return await axios.post(`/api/v1/tool/schema`, data);
 };
 
+export const previewOpenApiTool = async (data: {
+    tool_name: string
+    tool_code: string
+    description?: string
+    method: 'get' | 'post' | 'put' | 'delete'
+    server_host: string
+    path: string
+    auth_method: number
+    auth_type: string
+    api_location?: 'header' | 'query'
+    parameter_name?: string
+    request_params: Array<{
+        label?: string
+        name: string
+        in: 'query' | 'path' | 'body'
+        type: 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array'
+        required: boolean
+        description?: string
+    }>
+    response_params: Array<{
+        label?: string
+        name: string
+        in?: 'body'
+        type: 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array'
+        required?: boolean
+        description?: string
+    }>
+}): Promise<any> => {
+    return await axios.post(`/api/v1/tool/openapi/preview`, data);
+};
+
 /**
  * 解析mcp服务器配置接口
  */

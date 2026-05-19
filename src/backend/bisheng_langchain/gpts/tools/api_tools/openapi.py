@@ -129,7 +129,7 @@ class OpenApiTools(APIToolBase):
             resp = self.client.delete(path, params=params, json=json_data, **extra)
         else:
             raise Exception(f'http method is not support: {method}')
-        if resp.status_code != 200:
+        if not 200 <= resp.status_code < 300:
             logger.info(f'api_call_fail code={resp.status_code} res={resp.text}')
             raise Exception(f'api_call_fail: {resp.status_code} {resp.text}')
         return resp.text

@@ -114,8 +114,9 @@ class ToolExecutor(BaseTool):
         """ parse tool init params """
         extra_json = json.loads(tool.extra) if tool.extra else {}
         extra_json.update(json.loads(tool_type.extra) if tool_type.extra else {})
+        server_host = extra_json.pop('server_host', None) or tool_type.server_host
         params = OpenApiSchema.parse_openapi_tool_params(tool.name, tool.desc, extra_json,
-                                                         tool_type.server_host,
+                                                         server_host,
                                                          tool_type.auth_method,
                                                          tool_type.auth_type,
                                                          tool_type.api_key)

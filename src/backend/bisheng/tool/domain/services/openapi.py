@@ -65,10 +65,18 @@ class OpenApiSchema:
                                    or method_info.get('summary', ''),
                     'operationId': method_info['operationId'],
                     'parameters': [],
+                    'server_host': self.default_server,
                 }
+                operation_servers = method_info.get('servers') or path_info.get('servers')
+                if operation_servers:
+                    if isinstance(operation_servers, list):
+                        one_api_info['server_host'] = operation_servers[0].get('url', self.default_server)
+                    else:
+                        one_api_info['server_host'] = operation_servers.get('url', self.default_server)
                 if method not in ['get', 'post', 'put', 'delete']:
                     continue
 
+                one_api_info['parameters'].extend(method_info.get('parameters', []))
                 if 'requestBody' in method_info:
                     for _, content in method_info['requestBody']['content'].items():
                         if '$ref' in content['schema']:
@@ -92,9 +100,6 @@ class OpenApiSchema:
                                     },
                                 }
                                 one_api_info['parameters'].append(param)
-                else:
-                    # no request body get parameters
-                    one_api_info['parameters'].extend(method_info.get('parameters', []))
                 self.apis.append(one_api_info)
         return self.apis
 

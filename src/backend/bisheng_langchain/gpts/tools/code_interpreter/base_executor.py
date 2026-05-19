@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from datetime import timedelta
+import mimetypes
 from typing import Any
 from urllib.parse import urlparse
 
@@ -49,10 +50,12 @@ class BaseExecutor(ABC):
             bucket,
             file_path,
         )
+        content_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
         minio_client.fput_object(
             bucket_name=bucket,
             object_name=object_name,
             file_path=file_path,
+            content_type=content_type,
         )
         return minio_share.presigned_get_object(
             bucket_name=bucket,
