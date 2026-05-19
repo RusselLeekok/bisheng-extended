@@ -117,7 +117,9 @@ class MinioConf(BaseModel):
     secret_key: Optional[str] = Field(default="minioadmin", description="minio Passwords")
     public_bucket: Optional[str] = Field(default="bisheng",
                                          description="Store permanent files by defaultbucket. Files can be permanently accessed by anonymous users")
-    tmp_bucket: Optional[str] = Field(default="tmp-dir", description="Ad hocbucket, stored files will have an expiration date")
+    tmp_bucket: Optional[str] = Field(default="tmp-dir", description="Ad hoc bucket for temporary files")
+    tmp_bucket_max_bytes: int = Field(default=1024 * 1024 * 1024, description="tmp bucket capacity limit in bytes")
+    tmp_bucket_cleanup_threshold: float = Field(default=0.9, description="tmp bucket cleanup threshold ratio")
 
 
 class ObjectStore(BaseModel):

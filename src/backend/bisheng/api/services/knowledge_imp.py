@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -216,6 +217,25 @@ class KnowledgeUtils:
             return f"tmp/images/{doc_id}"
 
     @classmethod
+    def get_hashed_image_dir(cls, knowledge_id: int = None) -> str:
+        if knowledge_id:
+            return f"knowledge/images/{knowledge_id}/hash"
+        return "tmp/images/hash"
+
+    @classmethod
+    def get_file_sha256(cls, file_path: str) -> str:
+        sha256 = hashlib.sha256()
+        with open(file_path, "rb") as file_obj:
+            for chunk in iter(lambda: file_obj.read(1024 * 1024), b""):
+                sha256.update(chunk)
+        return sha256.hexdigest()
+
+    @classmethod
+    def get_hashed_image_object_name(cls, file_path: str, knowledge_id: int = None) -> str:
+        file_ext = os.path.splitext(file_path)[-1].lower()
+        return f"{cls.get_hashed_image_dir(knowledge_id)}/{cls.get_file_sha256(file_path)}{file_ext}"
+
+    @classmethod
     def get_knowledge_file_object_name(cls, file_id: int, file_name: str) -> str:
         """Get Knowledge Base Source Files atminioStorage Path for"""
         file_ext = file_name.split(".")[-1]
@@ -254,34 +274,48 @@ class KnowledgeUtils:
 
 def put_images_to_minio(local_image_dir, knowledge_id, doc_id):
     if not os.path.exists(local_image_dir):
-        return
+        return {}
 
     minio_client = get_minio_storage_sync()
 
+    uploaded_images = {}
     files = [f for f in os.listdir(local_image_dir)]
     for file_name in files:
         local_file_name = f"{local_image_dir}/{file_name}"
-        object_name = f"{KnowledgeUtils.get_knowledge_file_image_dir(doc_id, knowledge_id)}/{file_name}"
-        with open(local_file_name, "rb") as file_obj:
-            minio_client.put_object_sync(
-                object_name=object_name, file=file_obj.read(), bucket_name=minio_client.bucket
-            )
+        if not os.path.isfile(local_file_name):
+            continue
+        object_name = KnowledgeUtils.get_hashed_image_object_name(local_file_name, knowledge_id)
+        uploaded_images[file_name] = object_name
+        if minio_client.object_exists_sync(bucket_name=minio_client.bucket, object_name=object_name):
+            logger.debug("image_upload_skip_duplicate object_name={}", object_name)
+            continue
+        minio_client.put_object_sync(
+            object_name=object_name, file=local_file_name, bucket_name=minio_client.bucket
+        )
+    return uploaded_images
 
 
 async def async_images_to_minio(local_image_dir, knowledge_id, doc_id):
     if not os.path.exists(local_image_dir):
-        return
+        return {}
 
     minio_client = await get_minio_storage()
 
+    uploaded_images = {}
     files = [f for f in os.listdir(local_image_dir)]
     for file_name in files:
         local_file_name = f"{local_image_dir}/{file_name}"
-        object_name = f"{KnowledgeUtils.get_knowledge_file_image_dir(doc_id, knowledge_id)}/{file_name}"
-        async with aiofiles.open(local_file_name, "rb") as file_obj:
-            await minio_client.put_object(
-                object_name=object_name, file=await file_obj.read(), bucket_name=minio_client.bucket
-            )
+        if not os.path.isfile(local_file_name):
+            continue
+        object_name = KnowledgeUtils.get_hashed_image_object_name(local_file_name, knowledge_id)
+        uploaded_images[file_name] = object_name
+        if await minio_client.object_exists(bucket_name=minio_client.bucket, object_name=object_name):
+            logger.debug("image_upload_skip_duplicate object_name={}", object_name)
+            continue
+        await minio_client.put_object(
+            object_name=object_name, file=local_file_name, bucket_name=minio_client.bucket
+        )
+    return uploaded_images
 
 
 def _safe_update_knowledge_file(db_file: KnowledgeFile):

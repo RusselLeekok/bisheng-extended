@@ -1,7 +1,9 @@
 import json
+import re
 import time
 from queue import Queue
 from typing import Dict, Callable, List
+from urllib.parse import urlparse
 
 from fastapi import WebSocket, Request
 from langchain_core.messages import AIMessage, HumanMessage, BaseMessage, ToolMessage
@@ -28,6 +30,8 @@ from bisheng.database.models.session import MessageSession, MessageSessionDao
 from bisheng.utils import get_request_ip
 from bisheng.utils.threadpool import thread_pool
 from bisheng_langchain.gpts.message_types import LiberalToolMessage
+
+MARKDOWN_IMAGE_PATTERN = re.compile(r'!\[([^\]]*)\]\(([^)]+)\)')
 
 
 class ChatClient:
@@ -151,6 +155,65 @@ class ChatClient:
                                               )
             AuditLogService.create_chat_assistant(self.login_user, get_request_ip(self.request), self.client_id)
         return msg
+
+    @staticmethod
+    def _parse_tool_json_content(content: str):
+        try:
+            return json.loads(content)
+        except Exception:
+            return None
+
+    @staticmethod
+    def _extract_code_interpreter_image_markdowns(messages: List[BaseMessage]) -> List[str]:
+        markdowns = []
+        for message in messages:
+            if not isinstance(message, (LiberalToolMessage, ToolMessage)):
+                continue
+            if getattr(message, 'name', '') != 'bisheng_code_interpreter':
+                continue
+            tool_result = ChatClient._parse_tool_json_content(str(message.content))
+            if not isinstance(tool_result, dict):
+                continue
+            for markdown in tool_result.get('image_markdown_list') or []:
+                if isinstance(markdown, str) and markdown not in markdowns:
+                    markdowns.append(markdown)
+        return markdowns
+
+    @staticmethod
+    def _markdown_image_path(markdown: str) -> str:
+        match = MARKDOWN_IMAGE_PATTERN.search(markdown)
+        if not match:
+            return ''
+        return urlparse(match.group(2)).path
+
+    @staticmethod
+    def _restore_tool_image_markdowns(answer: str, messages: List[BaseMessage]) -> str:
+        image_markdowns = ChatClient._extract_code_interpreter_image_markdowns(messages)
+        if not image_markdowns:
+            return answer
+
+        restored_answer = answer
+        missing_markdowns = []
+        for markdown in image_markdowns:
+            if markdown in restored_answer:
+                continue
+            expected_path = ChatClient._markdown_image_path(markdown)
+            replaced = False
+
+            def replace_image(match):
+                nonlocal replaced
+                if expected_path and urlparse(match.group(2)).path == expected_path:
+                    replaced = True
+                    return markdown
+                return match.group(0)
+
+            restored_answer = MARKDOWN_IMAGE_PATTERN.sub(replace_image, restored_answer)
+            if not replaced and markdown not in restored_answer:
+                missing_markdowns.append(markdown)
+
+        if missing_markdowns:
+            restored_answer = '\n\n'.join(missing_markdowns + [restored_answer])
+        return restored_answer
 
     async def send_response(self, category: str, msg_type: str, message: str, intermediate_steps: str = '',
                             message_id: int = None):
@@ -331,6 +394,7 @@ class ChatClient:
 
             # Record contains
             new_history = result[len(chat_history):-1]
+            answer = self._restore_tool_image_markdowns(answer, new_history)
             for one in new_history:
                 if isinstance(one, AIMessage):
                     _ = await self.add_message('bot', one.json(), 'tool_call')
