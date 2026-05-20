@@ -36,6 +36,21 @@ class WorkStationService(BaseService):
     CHAT_HISTORY_SIZE = 20
 
     @staticmethod
+    def _normalize_knowledge_ids(values: list[Any] | None) -> list[int]:
+        normalized_ids: list[int] = []
+        seen_ids: set[int] = set()
+        for value in values or []:
+            try:
+                knowledge_id = int(value)
+            except (TypeError, ValueError):
+                continue
+            if knowledge_id in seen_ids:
+                continue
+            seen_ids.add(knowledge_id)
+            normalized_ids.append(knowledge_id)
+        return normalized_ids
+
+    @staticmethod
     async def _resolve_rerank_model(model_ref: str):
         model_ref = str(model_ref).strip()
         if not model_ref:
@@ -195,16 +210,28 @@ class WorkStationService(BaseService):
 
             knowledge_ids = []
 
-            if use_knowledge_param.organization_knowledge_ids:
-                # Call the Knowledge Base service to get the Knowledge Block if there is an Organizational Knowledge Base
-                knowledge_ids.extend(use_knowledge_param.organization_knowledge_ids)
+            organization_knowledge_ids = cls._normalize_knowledge_ids(
+                use_knowledge_param.organization_knowledge_ids
+            )
+            personal_knowledge_ids = cls._normalize_knowledge_ids(
+                use_knowledge_param.personal_knowledge_ids
+            )
 
-            if use_knowledge_param.personal_knowledge_enabled:
-                # If Personal Knowledge Base is enabled, add Personal Knowledge BaseID
+            if organization_knowledge_ids:
+                # Call the Knowledge Base service to get the Knowledge Block if there is an Organizational Knowledge Base
+                knowledge_ids.extend(organization_knowledge_ids)
+
+            if personal_knowledge_ids:
                 personal_knowledge = await KnowledgeDao.aget_user_knowledge(login_user.user_id,
                                                                             knowledge_type=KnowledgeTypeEnum.PRIVATE)
                 if personal_knowledge:
-                    knowledge_ids.append(personal_knowledge[0].id)
+                    user_personal_ids = {one.id for one in personal_knowledge}
+                    knowledge_ids.extend([
+                        knowledge_id for knowledge_id in personal_knowledge_ids
+                        if knowledge_id in user_personal_ids
+                    ])
+
+            knowledge_ids = cls._normalize_knowledge_ids(knowledge_ids)
 
             knowledge_vector_list = await KnowledgeRag.get_multi_knowledge_vectorstore(
                 invoke_user_id=login_user.user_id,

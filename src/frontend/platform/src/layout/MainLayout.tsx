@@ -297,8 +297,8 @@ const useLanguage = (user: User) => {
     }
     return {
         language,
-        languageNames: { "zh-Hans": '中文', "en-US": 'English', ja: '日本語' },
-        options: { "zh-Hans": '中文', "en-US": 'English', ja: '日本語' },
+        languageNames: { "zh-Hans": '中文', "en-US": 'English' },
+        options: { "zh-Hans": '中文', "en-US": 'English' },
         changLanguage,
         t
     }

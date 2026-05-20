@@ -823,20 +823,13 @@ def get_knowledge_status(*, login_user: UserPayload = Depends(UserPayload.get_lo
     if not user_private_knowledge:
         return resp_200({"status": "success"})
 
-    # Get the first personal knowledge base (usually users have only one personal knowledge base)
-    private_knowledge = user_private_knowledge[0]
-
-    # Check Knowledge Base Status
-
-    if private_knowledge.state == KnowledgeState.REBUILDING.value:
-        # Return502Status codes and corresponding prompts
-        raise KnowledgeRebuildingError()
-    if private_knowledge.state == KnowledgeState.FAILED.value:
-        # Delay imports to avoid looping imports
-        from bisheng.worker.knowledge.rebuild_knowledge_worker import rebuild_knowledge_celery
-        rebuild_knowledge_celery.delay(private_knowledge.id, int(private_knowledge.model), login_user.user_id)
-        # Return502Status codes and corresponding prompts
-        raise KnowledgeRebuildingError()
+    for private_knowledge in user_private_knowledge:
+        if private_knowledge.state == KnowledgeState.REBUILDING.value:
+            raise KnowledgeRebuildingError()
+        if private_knowledge.state == KnowledgeState.FAILED.value:
+            from bisheng.worker.knowledge.rebuild_knowledge_worker import rebuild_knowledge_celery
+            rebuild_knowledge_celery.delay(private_knowledge.id, int(private_knowledge.model), login_user.user_id)
+            raise KnowledgeRebuildingError()
 
     # Knowledge base status is OK, go back200
     return resp_200({"status": "success"})

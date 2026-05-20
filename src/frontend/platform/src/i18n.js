@@ -8,12 +8,15 @@ import json from "../package.json";
 // Obtain user language preferences, supporting full language codes (e.g., zh-Hans, en-US) 
 const getBrowserLanguage = () => {
     const savedLanguage = localStorage.getItem('i18nextLng');
-    if (savedLanguage) return savedLanguage === 'zh' ? 'zh-Hans' : savedLanguage;
+    if (savedLanguage) {
+        if (savedLanguage === 'zh') return 'zh-Hans';
+        if (savedLanguage === 'ja') return 'en-US';
+        return savedLanguage;
+    }
 
     const browserLang = navigator.language || navigator.userLanguage || 'en-US';
     // Map browser language codes to the languages we support 
     if (browserLang.startsWith('zh')) return 'zh-Hans';
-    if (browserLang.startsWith('ja')) return 'ja';
     return 'en-US';
 };
 

@@ -34,7 +34,6 @@ import {
 import { useMediaQuery, useToast } from '~/hooks';
 import { useDeleteFilesFromTable } from '~/hooks/Files';
 import useLocalize from '~/hooks/useLocalize';
-import AttachFileButton from './AttachFileButton';
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
@@ -96,6 +95,9 @@ export default function DataTableKnowledge<TData, TValue>({
 
   const [loading, setLoading] = useState(false);
   const { showToast } = useToast();
+  const handleOpenPersonalKnowledgeUpload = () => {
+    window.dispatchEvent(new CustomEvent('open-personal-knowledge-modal'));
+  };
 
   const unRetry = () => {
     setRepeatFiles([]);
@@ -364,7 +366,9 @@ export default function DataTableKnowledge<TData, TValue>({
               {localize('com_knowledge_add_file')}
             </Button>
           ) : (
-            <AttachFileButton disabled={loading} handleFileChange={handleUpload} />
+            <Button disabled={loading} onClick={handleOpenPersonalKnowledgeUpload}>
+              {localize('com_knowledge_add_file')}
+            </Button>
           )}
         </div>
       </div>

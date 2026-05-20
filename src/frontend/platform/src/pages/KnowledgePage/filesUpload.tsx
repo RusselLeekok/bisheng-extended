@@ -34,7 +34,13 @@ const repeatFileI18nRmark = (files, t) => files.map(file => {
   }
 });
 
-export default function FilesUpload() {
+export default function FilesUpload({
+  showCreateAgentCard = true,
+  personalMode = false,
+}: {
+  showCreateAgentCard?: boolean;
+  personalMode?: boolean;
+}) {
   const { t } = useTranslation('knowledge');
   const navigate = useNavigate();
   const location = useLocation();
@@ -52,6 +58,13 @@ export default function FilesUpload() {
 
   // Key addition: Manage Step2's persistent state
   const [step2PersistState, setStep2PersistState] = useState<Step2PersistState | undefined>();
+  const backToKnowledge = () => {
+    if (personalMode && knowledgeId) {
+      navigate(`/personal-knowledge/${knowledgeId}`);
+      return;
+    }
+    navigate(-1);
+  };
 
   // Ref management
   const fileUploadStep2Ref = useRef(null); // Step2 (segmentation strategy) component reference
@@ -122,7 +135,7 @@ export default function FilesUpload() {
   const handleBack = () => {
     switch (currentStep) {
       case 1:
-        navigate(-1); // Step 1 rollback: return to knowledge base list
+        backToKnowledge(); // Step 1 rollback: return to knowledge base detail
         break;
       case 2:
         setCurrentStep(1); // Step 2 → Step 1
@@ -207,10 +220,10 @@ export default function FilesUpload() {
       const _repeatFiles = res.filter(e => e.status === 3);
       if (_repeatFiles.length) {
         setRepeatFiles(repeatFileI18nRmark(_repeatFiles, t));
-        repeatCallBackRef.current = () => navigate(-1);
+        repeatCallBackRef.current = backToKnowledge;
       } else {
         message({ variant: 'success', description: t('addSuccess') });
-        navigate(-1);
+        backToKnowledge();
       }
     }));
   };
@@ -286,7 +299,7 @@ export default function FilesUpload() {
 
     if (currentStep === 1) {
       if (files.length === 0) {
-        return navigate(-1);
+        return backToKnowledge();
       }
       setRepeatFiles([]);
       return setCurrentStep(2);
@@ -305,7 +318,7 @@ export default function FilesUpload() {
             variant="outline"
             size="icon"
             className="bg-main size-8"
-            onClick={() => navigate(-1)}
+            onClick={backToKnowledge}
           >
             <ChevronLeft />
           </Button>
@@ -400,7 +413,12 @@ export default function FilesUpload() {
 
             {/* Step 4: Data processing */}
             {currentStep === 4 && (
-              <FileUploadStep4 data={resultFiles} hasRepeat={repeatFiles.length > 0} />
+              <FileUploadStep4
+                data={resultFiles}
+                hasRepeat={repeatFiles.length > 0}
+                showCreateAgentCard={showCreateAgentCard}
+                returnPath={personalMode && knowledgeId ? `/personal-knowledge/${knowledgeId}` : undefined}
+              />
             )}
           </div>
         </div>

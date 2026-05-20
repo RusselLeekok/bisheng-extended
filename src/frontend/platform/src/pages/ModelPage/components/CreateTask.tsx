@@ -81,7 +81,7 @@ export default function CreateTask({ rtClick, gpuClick, onCancel, onCreate }) {
         <div className="border-b pb-2 flex justify-between items-center">
             <h1 className="">{t('finetune.createTrainingTask')}</h1>
             {/* <Button variant="black" onClick={rtClick}>FT服务管理</Button> */}
-            <Button variant="black" onClick={rtClick}>{t('finetune.rtServiceManagement')}</Button>
+            <Button onClick={rtClick}>{t('finetune.rtServiceManagement')}</Button>
         </div>
         {/* base */}
         <div className="border-b pb-4">
