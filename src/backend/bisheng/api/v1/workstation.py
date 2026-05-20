@@ -1515,8 +1515,9 @@ async def chat_completions(
                         cur_date=datetime.now().strftime('%Y-%m-%d'),
                         question=data.text)
 
-            elif data.use_knowledge_base and (data.use_knowledge_base.personal_knowledge_enabled or len(
-                    data.use_knowledge_base.organization_knowledge_ids) > 0):
+            elif data.use_knowledge_base and (
+                    len(data.use_knowledge_base.personal_knowledge_ids) > 0 or
+                    len(data.use_knowledge_base.organization_knowledge_ids) > 0):
                 context_str, source_document = await _iterative_query_knowledge_context(
                     llm=bishengllm,
                     conversation_id=conversationId,

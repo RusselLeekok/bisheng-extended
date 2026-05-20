@@ -11,7 +11,13 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams } from "react-router-dom";
 
-export default function FileUploadStep4({ data, kId, hasRepeat }) {
+export default function FileUploadStep4({
+    data,
+    kId,
+    hasRepeat,
+    showCreateAgentCard = true,
+    returnPath,
+}) {
     const { t } = useTranslation('knowledge');
     const [finish, setFinish] = useState(true)
     const navigate = useNavigate()
@@ -186,12 +192,12 @@ export default function FileUploadStep4({ data, kId, hasRepeat }) {
                     {files.map(item => <ProgressItem analysis key={item.id} item={item} />)}
                 </div>
                 <div className="flex justify-end gap-4">
-                    <Button onClick={() => navigate(-1)}>
+                    <Button onClick={() => returnPath ? navigate(returnPath) : navigate(-1)}>
                         {t('returnToKnowledgeBase')}
                     </Button>
                 </div>
             </div>
-            {finish && <div className="w-96 pt-24">
+            {finish && showCreateAgentCard && <div className="w-96 pt-24">
                 <CardComponent
                     data={null}
                     type='assist'

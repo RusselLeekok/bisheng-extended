@@ -144,12 +144,12 @@ export default function Management() {
         )}
         <div className="h-full overflow-y-auto">
             <div className="flex justify-end gap-4">
-                {user.role === 'admin' && <Button className="text-red-500" onClick={() => setSystemModel(true)} variant="secondary">
-                    <SettingIcon className="text-red-500" />
+                {user.role === 'admin' && <Button onClick={() => setSystemModel(true)}>
+                    <SettingIcon />
                     {t('model.systemModelSettings')}
                 </Button>}
                 {user.role === 'admin' && <Button onClick={() => setModelId(-1)}>{t('model.addModel')}</Button>}
-                <Button className="bg-black-button" onClick={reload}>{t('model.refresh')}</Button>
+                <Button onClick={reload}>{t('model.refresh')}</Button>
             </div>
             <div className="h-[85%]">
                 <div className="flex h-10 justify-between items-center font-medium text-muted-foreground text-sm">

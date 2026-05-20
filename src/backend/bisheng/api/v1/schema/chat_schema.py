@@ -43,11 +43,24 @@ class APIAddQAParam(BaseModel):
 
 class UseKnowledgeBaseParam(BaseModel):
     personal_knowledge_enabled: Optional[bool] = False
+    personal_knowledge_ids: Optional[List[int]] = []
     organization_knowledge_ids: Optional[List[int]] = []
+
+    @field_validator('personal_knowledge_ids', mode='before')
+    @classmethod
+    def convert_personal_knowledge_ids(cls, v: Any):
+        if not v:
+            return []
+        if len(v) > 20:
+            raise ValueError('Can only be used up to20personal knowledge base')
+
+        return v
 
     @field_validator('organization_knowledge_ids', mode='before')
     @classmethod
     def convert_organization_knowledge_ids(cls, v: Any):
+        if not v:
+            return []
         if len(v) > 20:
             raise ValueError('Can only be used up to20organization knowledge base')
 

@@ -29,6 +29,7 @@ const DiffFlowPage = lazy(() => import("@/pages/DiffFlowPage"));
 const EvaluatingPage = lazy(() => import("@/pages/EvaluationPage"));
 const EvaluatingCreate = lazy(() => import("@/pages/EvaluationPage/EvaluationCreate"));
 const KnowledgePage = lazy(() => import("@/pages/KnowledgePage"));
+const PersonalKnowledgePage = lazy(() => import("@/pages/KnowledgePage/PersonalKnowledgePage"));
 const AdjustFilesUpload = lazy(() => import("@/pages/KnowledgePage/AdjustFilesUpload"));
 const FilesPage = lazy(() => import("@/pages/KnowledgePage/detail"));
 const FilesUpload = lazy(() => import("@/pages/KnowledgePage/filesUpload"));
@@ -124,6 +125,9 @@ const privateRouter = [
       { path: "dashboard", element: <Dashboard /> },
     ],
   },
+  { path: "personal-knowledge", element: <PersonalKnowledgePage />, errorElement: <RouteErrorBoundary /> },
+  { path: "personal-knowledge/upload/:id", element: <FilesUpload showCreateAgentCard={false} personalMode />, errorElement: <RouteErrorBoundary /> },
+  { path: "personal-knowledge/:id", element: <FilesPage personalMode />, errorElement: <RouteErrorBoundary /> },
   { path: "dashboard/:id", element: <EditorPage />, errorElement: <RouteErrorBoundary />, permission: 'board', },
   { path: "dashboard/share/:boardId", element: <SharePage />, errorElement: <RouteErrorBoundary /> },
   { path: "model/doc", element: <Doc />, errorElement: <RouteErrorBoundary /> },

@@ -103,6 +103,11 @@ export function getKnowledgeInfo({ page = 1, name = '', page_size = 200 }): Prom
   return request.get(`/api/v1/knowledge?page_num=${page}&page_size=${page_size}&type=0&name=${name}`);
 }
 
+// 获取个人知识库列表
+export function getPersonalKnowledgeList({ page = 1, name = '', page_size = 200 }): Promise<any> {
+  return request.get(`/api/v1/knowledge?page_num=${page}&page_size=${page_size}&type=2&name=${name}`);
+}
+
 // 获取linsight剩余次数
 export function inviteCode() {
   return request.get('/api/v1/invite/code');

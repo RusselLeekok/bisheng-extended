@@ -53,6 +53,8 @@ type SelectedOrgKb = {
   id: string;
   name: string;
 };
+const PERSONAL_KB_PREFIX = "personal_knowledge_";
+const isPersonalKnowledgeItem = (id: string) => id.startsWith(PERSONAL_KB_PREFIX);
 const DEFAULT_CHAT_INPUT_MAX_LENGTH = 2048;
 
 const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
@@ -485,7 +487,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
               max-w-[200px]
               hover:bg-slate-50 transition-all duration-200"
                     >
-                      {kb.id === "personal_knowledge_base" ? (
+                      {isPersonalKnowledgeItem(kb.id) ? (
                         <BookOpen
                           size={14}
                           className="text-slate-500 shrink-0"
@@ -504,13 +506,11 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
 
                       {setSelectedOrgKbs && (
                         <button
+                          type="button"
                           onClick={() => {
                             setSelectedOrgKbs((prev) =>
                               prev.filter((i) => i.id !== kb.id)
                             );
-                            if (kb.id === "personal_knowledge_base") {
-                              setSearchType("");
-                            }
                           }}
                           className="absolute right-1 top-1/2 -translate-y-1/2
                   opacity-0 group-hover:opacity-100

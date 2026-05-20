@@ -42,6 +42,15 @@ const usesContentStream = (endpoint: EModelEndpoint | undefined, endpointType?: 
   }
 };
 
+const PERSONAL_KB_ID = 'personal_knowledge_base';
+const PERSONAL_KB_PREFIX = 'personal_knowledge_';
+const isPersonalKnowledgeItem = (id: string) => id.startsWith(PERSONAL_KB_PREFIX);
+const getPersonalKnowledgeRawId = (id: string) => id.replace(PERSONAL_KB_PREFIX, '');
+const getPersonalKnowledgeId = (id: string) => {
+  const value = Number(getPersonalKnowledgeRawId(id));
+  return Number.isFinite(value) ? value : null;
+};
+
 export default function useChatFunctions({
   index = 0,
   files,
@@ -114,16 +123,28 @@ export default function useChatFunctions({
     const custom_model = modelType || 'deepseek-chat';
     const search_enabled = searchType && searchType === 'netSearch' || false;
     const knowledge_enabled = searchType && searchType === 'knowledgeSearch' || false;
+    const personalKnowledgeIds =
+      knowledge_enabled
+        ? selectedOrgKbs
+          .map(kb => kb.id)
+          .filter(isPersonalKnowledgeItem)
+          .map(getPersonalKnowledgeId)
+          .filter((id): id is number => id !== null)
+        : [];
+    const organizationKnowledgeIds =
+      enableOrgKb
+        ? selectedOrgKbs
+          .map(kb => kb.id)
+          .filter(kb => kb !== PERSONAL_KB_ID && !isPersonalKnowledgeItem(kb))
+        : [];
 
     const use_knowledge_base = {
-      personal_knowledge_enabled: knowledge_enabled,
+      personal_knowledge_enabled: personalKnowledgeIds.length > 0,
+      personal_knowledge_ids: personalKnowledgeIds,
 
       // 是否用组织知识库
       // enableOrgKb: enableOrgKb,
-      organization_knowledge_ids:
-        enableOrgKb
-          ? selectedOrgKbs.map(kb => kb.id).filter(kb => kb !== 'personal_knowledge_base')
-          : [],
+      organization_knowledge_ids: organizationKnowledgeIds,
     };
 
     // const endpoint = conversation?.endpoint;

@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Constants, QueryKeys, dataService } from '~/data-provider/data-provider/src';
 import type { QueryObserverResult, UseQueryOptions } from '@tanstack/react-query';
 import type t from '~/data-provider/data-provider/src';
-import { getKnowledgeInfo, getLinsightTools, getPersonalKnowledgeInfo } from '~/api/linsight';
+import { getKnowledgeInfo, getLinsightTools, getPersonalKnowledgeInfo, getPersonalKnowledgeList } from '~/api/linsight';
 
 export const useVerifyAgentToolAuth = (
   params: t.VerifyToolAuthParams,
@@ -74,6 +74,19 @@ export const useGetOrgToolList = (query: { page, page_size?, name?}) => {
   return useQuery({
     queryKey: ['OrgTools', query.page, query.name],
     queryFn: () => getKnowledgeInfo(query),
+    select(data) {
+      return data?.data.data;
+    },
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
+// 获取个人知识库列表
+export const useGetPersonalKnowledgeList = (query: { page, page_size?, name?}) => {
+  return useQuery({
+    queryKey: ['PersonalKnowledgeList', query.page, query.name],
+    queryFn: () => getPersonalKnowledgeList(query),
     select(data) {
       return data?.data.data;
     },

@@ -14,7 +14,7 @@ import {
   TooltipTrigger,
 } from "~/components/ui/Tooltip2";
 import { useLocalize } from "~/hooks";
-import { useGetOrgToolList, useModelBuilding } from "~/data-provider";
+import { useGetOrgToolList, useGetPersonalKnowledgeList, useModelBuilding } from "~/data-provider";
 import { BsConfig } from "~/data-provider/data-provider/src";
 import { cn } from "~/utils";
 import { useToastContext } from "~/Providers";
@@ -28,10 +28,10 @@ function useDebounce<T>(value: T, delay: number): T {
   }, [value, delay]);
   return debouncedValue;
 }
-const PERSONAL_KB = {
-  id: "personal_knowledge_base",
-  name: "个人知识库",
-};
+const PERSONAL_KB_PREFIX = "personal_knowledge_";
+const isPersonalKnowledgeItem = (id: string) => id.startsWith(PERSONAL_KB_PREFIX);
+const toPersonalKnowledgeId = (id: string | number) => `${PERSONAL_KB_PREFIX}${id}`;
+
 export const ChatKnowledge = ({
   config,
   disabled,
@@ -64,6 +64,11 @@ export const ChatKnowledge = ({
   const [page, setPage] = useState(1);
   const [allOrgKbs, setAllOrgKbs] = useState<any[]>([]);
   const [hasMore, setHasMore] = useState(true);
+  const [personalKeyword, setPersonalKeyword] = useState("");
+  const debouncedPersonalKeyword = useDebounce(personalKeyword, 500);
+  const [personalPage, setPersonalPage] = useState(1);
+  const [allPersonalKbs, setAllPersonalKbs] = useState<any[]>([]);
+  const [personalHasMore, setPersonalHasMore] = useState(true);
   const { showToast } = useToastContext();
 
   // Fetch Data
@@ -72,6 +77,11 @@ export const ChatKnowledge = ({
     page_size: PAGE_SIZE,
     name: debouncedKeyword,
   });
+  const { data: currentPersonalPageData, isFetching: isFetchingPersonal } = useGetPersonalKnowledgeList({
+    page: personalPage,
+    page_size: PAGE_SIZE,
+    name: debouncedPersonalKeyword,
+  });
 
   // Reset list when search keyword changes
   useEffect(() => {
@@ -79,6 +89,12 @@ export const ChatKnowledge = ({
     setAllOrgKbs([]);
     setHasMore(true);
   }, [debouncedKeyword]);
+
+  useEffect(() => {
+    setPersonalPage(1);
+    setAllPersonalKbs([]);
+    setPersonalHasMore(true);
+  }, [debouncedPersonalKeyword]);
 
   // Accumulate data when page or response changes
   useEffect(() => {
@@ -94,6 +110,19 @@ export const ChatKnowledge = ({
     }
   }, [currentPageData, page, debouncedKeyword]);
 
+  useEffect(() => {
+    if (currentPersonalPageData) {
+      setAllPersonalKbs((prev) => {
+        if (personalPage === 1) return [...currentPersonalPageData];
+        const newItems = currentPersonalPageData.filter(
+          (item: any) => !prev.some((p) => p.id === item.id)
+        );
+        return [...prev, ...newItems];
+      });
+      setPersonalHasMore(currentPersonalPageData.length === PAGE_SIZE);
+    }
+  }, [currentPersonalPageData, personalPage, debouncedPersonalKeyword]);
+
   // Infinite Scroll Handler
   const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
@@ -106,11 +135,23 @@ export const ChatKnowledge = ({
     }
   };
 
+  const handlePersonalScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const { scrollTop, scrollHeight, clientHeight } = e.currentTarget;
+    if (
+      scrollHeight - scrollTop <= clientHeight + 10 &&
+      !isFetchingPersonal &&
+      personalHasMore
+    ) {
+      setPersonalPage((prev) => prev + 1);
+    }
+  };
+
   const toggleOrgKb = (kb: { id: string; name: string }) => {
     setSelectedOrgKbs((prev) => {
       const exists = prev.some((i) => i.id === kb.id);
       if (exists) return prev.filter((i) => i.id !== kb.id);
-      if (prev.length >= MAX_ORG_KB) {
+      const orgKbCount = prev.filter((item) => !isPersonalKnowledgeItem(item.id)).length;
+      if (orgKbCount >= MAX_ORG_KB) {
         showToast({
           message: localize("kbLimitReached"),
           status: "error",
@@ -120,18 +161,25 @@ export const ChatKnowledge = ({
       return [{ id: kb.id, name: kb.name }, ...prev];
     });
   };
-  useEffect(() => {
+  const togglePersonalKb = (kb: { id: string | number; name: string }) => {
+    const personalId = toPersonalKnowledgeId(kb.id);
     setSelectedOrgKbs((prev) => {
-      const filtered = prev.filter((kb) => kb.id !== PERSONAL_KB.id);
-      return searchType === "knowledgeSearch" ? [...filtered, PERSONAL_KB] : filtered;
+      const exists = prev.some((i) => i.id === personalId);
+      if (exists) return prev.filter((i) => i.id !== personalId);
+      return [{ id: personalId, name: kb.name }, ...prev];
     });
+  };
+  useEffect(() => {
+    if (searchType !== "knowledgeSearch") {
+      setSelectedOrgKbs((prev) => prev.filter((kb) => !isPersonalKnowledgeItem(kb.id)));
+    }
   }, [searchType]);
 
   useEffect(() => {
     if (!enableOrgKb) {
       // 仅删除组织 KB
       setSelectedOrgKbs((prev) =>
-        prev.filter((kb) => kb.id === PERSONAL_KB.id || kb.id === PERSONAL_KB.id)
+        prev.filter((kb) => isPersonalKnowledgeItem(kb.id))
       );
     }
   }, [enableOrgKb, setSelectedOrgKbs]);
@@ -164,7 +212,7 @@ export const ChatKnowledge = ({
         </div>
       </SelectTrigger>
 
-      <SelectContent className="bg-white rounded-xl p-3 w-64 shadow-lg border">
+      <SelectContent className="bg-white rounded-xl p-3 w-64 max-h-[72vh] overflow-y-auto shadow-lg border">
         {/* Section 1: Personal Knowledge Base */}
 
         <div className="flex justify-between items-center">
@@ -199,6 +247,58 @@ export const ChatKnowledge = ({
             )}
           </Tooltip>
         </div>
+
+        {searchType === "knowledgeSearch" && (
+          <div className="mt-3">
+            <div className="relative">
+              <Input
+                className="h-8 text-xs mb-2 bg-slate-50 border-none focus-visible:ring-1 focus-visible:ring-blue-500 pr-8"
+                placeholder={localize("com_tools_knowledge_base_search")}
+                value={personalKeyword}
+                onChange={(e) => setPersonalKeyword(e.target.value)}
+              />
+              <SearchIcon
+                className="absolute right-2 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400"
+                aria-hidden="true"
+              />
+            </div>
+
+            <div
+              className="max-h-40 overflow-y-auto custom-scrollbar"
+              onScroll={handlePersonalScroll}
+            >
+              {allPersonalKbs.map((item) => {
+                const checked = selectedOrgKbs.some((kb) => kb.id === toPersonalKnowledgeId(item.id));
+                return (
+                  <div
+                    key={item.id}
+                    onClick={() => togglePersonalKb(item)}
+                    className="flex justify-between items-center px-2 py-2 rounded-md cursor-pointer text-xs hover:bg-slate-50 group"
+                  >
+                    <span className="truncate flex-1 pr-2 text-slate-700">
+                      {item.name}
+                    </span>
+                    {checked && (
+                      <Check size={14} className="text-blue-600 shrink-0" />
+                    )}
+                  </div>
+                );
+              })}
+
+              {isFetchingPersonal && (
+                <div className="flex justify-center py-2">
+                  <Loader2 size={14} className="animate-spin text-slate-400" />
+                </div>
+              )}
+
+              {!isFetchingPersonal && allPersonalKbs.length === 0 && (
+                <div className="text-center text-xs text-slate-400 py-6">
+                  {localize("com_tools_no_results")}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {/* Section 2: Organization Knowledge Base */}
         <div className="flex justify-between items-center mt-3  -ml-0.5">

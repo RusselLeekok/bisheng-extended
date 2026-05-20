@@ -1,6 +1,6 @@
 import Cookies from 'js-cookie';
 import { Check, FileText, GanttChartIcon, Globe, LogOut } from 'lucide-react';
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { useRecoilState } from 'recoil';
 import { GearIcon, UserIcon } from '~/components/svg';
 import { useGetStartupConfig, useGetUserBalance } from '~/data-provider';
@@ -8,7 +8,7 @@ import { useLocalize } from '~/hooks';
 import { useAuthContext } from '~/hooks/AuthContext';
 import useAvatar from '~/hooks/Messages/useAvatar';
 import store from '~/store';
-import MyKnowledgeView from '../Chat/Input/Files/MyKnowledgeView';
+import PersonalKnowledgeModal from '../Chat/Input/Files/PersonalKnowledgeModal';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '../ui';
 import Settings from './Settings';
 
@@ -42,12 +42,23 @@ function AccountSettings() {
 
   const avatarSrc = useAvatar(user);
   const name = user?.avatar ?? user?.username ?? '';
+  const handleOpenPersonalKnowledge = useCallback(() => {
+    setShowKnowledge(true);
+  }, [setShowKnowledge]);
+
+  useEffect(() => {
+    const openPersonalKnowledgeModal = () => setShowKnowledge(true);
+    window.addEventListener('open-personal-knowledge-modal', openPersonalKnowledgeModal);
+    return () => {
+      window.removeEventListener('open-personal-knowledge-modal', openPersonalKnowledgeModal);
+    };
+  }, [setShowKnowledge]);
 
   return (
     <div className='mt-text-sm h-auto w-full items-center gap-2 rounded-xl p-2 text-sm'>
       <div
         className="flex gap-2 text-sm px-3 py-2 mb-2 items-center rounded-xl cursor-pointer hover:bg-[#EBEFF8]"
-        onClick={() => setShowKnowledge(true)}
+        onClick={handleOpenPersonalKnowledge}
       >
         <FileText className="icon-md" />
         <div>{localize('com_nav_personal_knowledge')}</div>
@@ -132,7 +143,7 @@ function AccountSettings() {
         </DropdownMenuContent>
       </DropdownMenu>
       {/* {showFiles && <FilesView open={showFiles} onOpenChange={setShowFiles} />} */}
-      {showKnowledge && <MyKnowledgeView open={showKnowledge} onOpenChange={setShowKnowledge} />}
+      {showKnowledge && <PersonalKnowledgeModal open={showKnowledge} onOpenChange={setShowKnowledge} />}
       {showSettings && <Settings open={showSettings} onOpenChange={setShowSettings} />}
     </div>
   );

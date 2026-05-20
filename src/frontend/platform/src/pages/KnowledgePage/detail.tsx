@@ -1,10 +1,12 @@
 import { Tabs, TabsContent } from "@/components/bs-ui/tabs";
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import Files from "./components/Files";
 import Header from "./components/Header";
 import Paragraphs from "./components/Paragraphs";
 
-export default function FilesPage() {
+export default function FilesPage({ personalMode = false }: { personalMode?: boolean }) {
+    const navigate = useNavigate();
     const [value, setValue] = useState('file')
     const [fileId, setFileId] = useState('')
     const [fileTitle, setFileTitle] = useState(true);
@@ -21,7 +23,11 @@ export default function FilesPage() {
             setFileTitle(true)
         }
     };
-    return <div className="size-full px-2 relative bg-background-login">
+    const handlePersonalBack = () => {
+        navigate('/personal-knowledge');
+    };
+
+    return <div className="size-full min-h-screen px-2 relative bg-background-login">
         {/* tab */}
         <Tabs value={value} onValueChange={(v) => {
             setValue(v);
@@ -34,9 +40,13 @@ export default function FilesPage() {
         }}>
             <TabsContent value="file" className="mt-0">
                 <div className="flex justify-between w-1/2 pt-4">
-                    <Header fileTitle={fileTitle} showBackButton={true} />
+                    <Header
+                        fileTitle={fileTitle}
+                        showBackButton={true}
+                        onBack={personalMode ? handlePersonalBack : undefined}
+                    />
                 </div>
-                <Files onPreview={onPreview} />
+                <Files onPreview={onPreview} personalMode={personalMode} />
             </TabsContent>
             <TabsContent value="chunk" className="mt-0">
                 <Paragraphs fileId={fileId} onBack={handleBackFromChunk} />

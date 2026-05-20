@@ -101,7 +101,7 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({ status, remark
     return BadgeContent;
 };
 
-export default function Files({ onPreview }) {
+export default function Files({ onPreview, personalMode = false }) {
     const { t } = useTranslation('knowledge')
     const { id } = useParams()
 
@@ -389,7 +389,7 @@ export default function Files({ onPreview }) {
                     {t('metaData')}
                 </Button>
                 {isEditable && (
-                    <Link to={`/filelib/upload/${id}`}>
+                    <Link to={personalMode ? `/personal-knowledge/upload/${id}` : `/filelib/upload/${id}`}>
                         <Button className="px-8">{t('uploadFile')}</Button>
                     </Link>
                 )}
