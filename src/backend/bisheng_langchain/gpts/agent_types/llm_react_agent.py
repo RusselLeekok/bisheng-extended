@@ -1,5 +1,6 @@
 import re
 import operator
+import json
 from typing import Annotated, Sequence, TypedDict, Union
 
 from bisheng_langchain.gpts.prompts.react_agent_prompt import react_agent_prompt
@@ -39,7 +40,34 @@ class LenientJSONAgentOutputParser(JSONAgentOutputParser):
         # In JSON strings, \l is an invalid escape, so repair non-JSON backslashes.
         repaired = re.sub(r'\\(?!["\\/bfnrtu])', r'\\\\', text)
         response = parse_json_markdown(repaired)
+        if response is None:
+            response = cls._parse_loose_json_action(text)
         return cls._parse_response(response, text)
+
+    @staticmethod
+    def _parse_loose_json_action(text: str) -> dict:
+        """Parse common malformed ReAct JSON emitted by local models.
+
+        Some models put raw multi-line Python code inside a JSON string instead
+        of escaping newlines. That is invalid JSON, but the action/action_input
+        shape is still recoverable.
+        """
+        action_match = re.search(r'["\']action["\']\s*:\s*["\']([^"\']+)["\']', text)
+        input_match = re.search(
+            r'["\']action_input["\']\s*:\s*(["\'])([\s\S]*?)\1\s*}?\s*$',
+            text.strip(),
+        )
+        if not action_match or not input_match:
+            raise ValueError("Could not recover action JSON")
+        action_input = input_match.group(2)
+        try:
+            action_input = json.loads(f'"{action_input}"')
+        except Exception:
+            action_input = action_input.replace(r'\n', '\n').replace(r'\"', '"').replace(r"\'", "'")
+        return {
+            "action": action_match.group(1),
+            "action_input": action_input,
+        }
 
     def parse(self, text: str) -> Union[AgentAction, AgentFinish]:
         try:
