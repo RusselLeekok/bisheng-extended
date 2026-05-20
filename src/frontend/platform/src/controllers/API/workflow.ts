@@ -1046,7 +1046,7 @@ const workflowTemplate = [
                         "key": "code",
                         "type": "code",
                         "required": true,
-                        "value": "def main(arg1: str, arg2: str) -> dict: \n    return {'result1': arg1, 'result2': arg2}"
+                        "value": "def main(arg1, arg2) -> dict: \n    return {'result1': arg1, 'result2': arg2}"
                     }
                 ]
             },
@@ -1118,6 +1118,162 @@ const workflowTemplate = [
                         "label": "",
                         "type": "condition",
                         "value": []
+                    }
+                ]
+            }
+        ]
+    },
+    {
+        "id": "custom_api_tool_xxx",
+        "name": "true",
+        "description": "true",
+        "type": "custom_api_tool",
+        "v": "1",
+        "tab": {
+            "value": "form",
+            "options": [
+                {
+                    "label": "true",
+                    "key": "form"
+                },
+                {
+                    "label": "true",
+                    "key": "schema"
+                }
+            ]
+        },
+        "group_params": [
+            {
+                "name": "基础设置",
+                "params": [
+                    {
+                        "key": "server_host",
+                        "label": "true",
+                        "type": "input",
+                        "placeholder": "true",
+                        "required": true,
+                        "help": "true"
+                    },
+                    {
+                        "key": "method",
+                        "label": "true",
+                        "type": "select",
+                        "tab": "form",
+                        "value": "GET",
+                        "options": [
+                            { "label": "GET", "key": "GET" },
+                            { "label": "POST", "key": "POST" },
+                            { "label": "PUT", "key": "PUT" },
+                            { "label": "DELETE", "key": "DELETE" }
+                        ],
+                        "required": true,
+                        "help": "true"
+                    },
+                    {
+                        "key": "path",
+                        "label": "true",
+                        "type": "input",
+                        "tab": "form",
+                        "placeholder": "true",
+                        "required": true,
+                        "help": "true"
+                    },
+                    {
+                        "key": "openapi_schema",
+                        "label": "true",
+                        "type": "textarea",
+                        "tab": "schema",
+                        "placeholder": "true",
+                        "required": true,
+                        "help": "true"
+                    },
+                    {
+                        "key": "operation_id",
+                        "label": "true",
+                        "type": "input",
+                        "tab": "schema",
+                        "placeholder": "true",
+                        "required": false,
+                        "help": "true"
+                    },
+                    {
+                        "key": "api_params",
+                        "label": "true",
+                        "type": "code_input",
+                        "value": [],
+                        "required": false,
+                        "help": "true"
+                    }
+                ]
+            },
+            {
+                "name": "鉴权设置",
+                "params": [
+                    {
+                        "key": "auth_method",
+                        "label": "true",
+                        "type": "select",
+                        "value": "0",
+                        "options": [
+                            { "label": "true", "key": "0" },
+                            { "label": "true", "key": "1" }
+                        ],
+                        "required": true,
+                        "help": "true"
+                    },
+                    {
+                        "key": "auth_type",
+                        "label": "true",
+                        "type": "select",
+                        "value": "custom",
+                        "options": [
+                            { "label": "true", "key": "custom" },
+                            { "label": "true", "key": "basic" },
+                            { "label": "true", "key": "bearer" }
+                        ],
+                        "required": false,
+                        "help": "true"
+                    },
+                    {
+                        "key": "api_key",
+                        "label": "true",
+                        "type": "input",
+                        "placeholder": "true",
+                        "required": false,
+                        "help": "true"
+                    },
+                    {
+                        "key": "api_location",
+                        "label": "true",
+                        "type": "select",
+                        "value": "header",
+                        "options": [
+                            { "label": "true", "key": "header" },
+                            { "label": "true", "key": "query" }
+                        ],
+                        "required": false,
+                        "help": "true"
+                    },
+                    {
+                        "key": "parameter_name",
+                        "label": "true",
+                        "type": "input",
+                        "placeholder": "true",
+                        "required": false,
+                        "help": "true"
+                    }
+                ]
+            },
+            {
+                "name": "出参",
+                "params": [
+                    {
+                        "key": "output",
+                        "global": "key",
+                        "label": "true",
+                        "type": "var",
+                        "value": "",
+                        "help": "true"
                     }
                 ]
             }

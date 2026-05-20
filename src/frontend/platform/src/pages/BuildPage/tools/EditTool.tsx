@@ -191,9 +191,12 @@ export const TestDialog = forwardRef<{
                                 <TableRow key={param.name}>
                                     <TableCell>{param.name}{param.required && <span className="text-red-500">*</span>}</TableCell>
                                     <TableCell>
-                                        <Input onChange={(e) => {
-                                            formRef.current.values[param.name] = e.target.value
-                                        }} />
+                                        <Input
+                                            placeholder={param.description || `请输入 ${param.name} (${param.type})`}
+                                            onChange={(e) => {
+                                                formRef.current.values[param.name] = e.target.value
+                                            }}
+                                        />
                                     </TableCell>
                                 </TableRow>
                             )}
@@ -339,7 +342,9 @@ const EditTool = forwardRef((props: any, ref) => {
             id: `${Date.now()}_${Math.random()}`,
             label: "",
             name: "",
-            in: kind === "request" ? "query" : "body",
+            in: kind === "request"
+                ? (formState.method === "get" || formState.method === "delete" ? "query" : "body")
+                : "body",
             type: "string",
             required: kind === "request",
             description: ""
@@ -392,6 +397,77 @@ const EditTool = forwardRef((props: any, ref) => {
         return errors
     }
 
+    const syncPathParams = () => {
+        let currentPath = formState.path.trim()
+        let queryParamsToAdd: ApiParam[] = []
+
+        // 1. 如果路径包含 '?' 查询参数，自动分割并解析 Query 参数
+        if (currentPath.includes("?")) {
+            const parts = currentPath.split("?")
+            const cleanPath = parts[0]
+            const queryString = parts[1]
+            currentPath = cleanPath
+            updateForm({ path: cleanPath })
+
+            const searchParams = new URLSearchParams(queryString)
+            searchParams.forEach((val, key) => {
+                if (key.trim()) {
+                    queryParamsToAdd.push({
+                        id: `${Date.now()}_query_${key.trim()}_${Math.random()}`,
+                        label: key.trim(),
+                        name: key.trim(),
+                        in: "query",
+                        type: "string",
+                        required: false,
+                        description: `示例值: ${val}`
+                    })
+                }
+            })
+        }
+
+        // 2. 匹配路径中的 {占位符}
+        const pathNames = Array.from(currentPath.matchAll(/\{([^}]+)\}/g)).map(match => match[1].trim())
+
+        // 3. 同步路径参数，移除失效的，保留并自动修正有效的
+        let updatedParams = requestParams.filter(param => {
+            if (param.in === "path") {
+                return pathNames.includes(param.name)
+            }
+            return true
+        })
+
+        pathNames.forEach(name => {
+            const existingIndex = updatedParams.findIndex(param => param.name === name)
+            if (existingIndex > -1) {
+                updatedParams[existingIndex] = {
+                    ...updatedParams[existingIndex],
+                    in: "path",
+                    required: true
+                }
+            } else {
+                updatedParams.push({
+                    id: `${Date.now()}_path_${name}_${Math.random()}`,
+                    label: name,
+                    name: name,
+                    in: "path",
+                    type: "string",
+                    required: true,
+                    description: ""
+                })
+            }
+        })
+
+        // 4. 追加自动解析的 query 参数
+        queryParamsToAdd.forEach(queryParam => {
+            const alreadyExists = updatedParams.some(param => param.name === queryParam.name)
+            if (!alreadyExists) {
+                updatedParams.push(queryParam)
+            }
+        })
+
+        setRequestParams(updatedParams)
+    }
+
     const validateParams = () => {
         const errors = []
         const names = new Set()
@@ -402,17 +478,6 @@ const EditTool = forwardRef((props: any, ref) => {
         })
         responseParams.forEach((param, index) => {
             if (!param.name.trim()) errors.push(`第 ${index + 1} 个出参字段不能为空`)
-        })
-        const pathNames = Array.from(formState.path.matchAll(/\{([^}]+)\}/g)).map(match => match[1])
-        pathNames.forEach(name => {
-            if (!requestParams.some(param => param.in === "path" && param.name === name)) {
-                errors.push(`路径参数 ${name} 需要在入参中定义为 path`)
-            }
-        })
-        requestParams.forEach(param => {
-            if (param.in === "path" && !pathNames.includes(param.name)) {
-                errors.push(`path 入参 ${param.name} 未出现在请求路径中`)
-            }
         })
         return errors
     }
@@ -426,7 +491,10 @@ const EditTool = forwardRef((props: any, ref) => {
     }
 
     const handleNext = async () => {
-        if (step === 1 && showErrors(validateBase())) return
+        if (step === 1) {
+            syncPathParams()
+            if (showErrors(validateBase())) return
+        }
         if (step === 2 && showErrors(validateParams())) return
         if (step === 2) {
             const ok = await handlePreview()
@@ -748,11 +816,11 @@ const StepHeader = ({ current }) => (
 const BaseInfoStep = ({ formState, updateForm, existingTools = [], onSelectToolName, disabledSelectExisting }) => (
     <div className="space-y-6">
         <div className="grid grid-cols-2 gap-5">
-            <Field label="工具类型" required>
+            <Field label="工具类型" required hint="工具的分组类别名称（支持中文），相同类型的接口将被合并为一个工具展示">
                 <Input
                     value={formState.toolName}
                     list={disabledSelectExisting ? undefined : "api-tool-name-options"}
-                    placeholder="选择已有工具类型，或输入新类型"
+                    placeholder="例如：天气助手"
                     onChange={(e) => onSelectToolName?.(e.target.value)}
                 />
                 {!disabledSelectExisting && <datalist id="api-tool-name-options">
@@ -762,10 +830,10 @@ const BaseInfoStep = ({ formState, updateForm, existingTools = [], onSelectToolN
                     <p className="mt-1 text-xs text-muted-foreground">将作为新的功能追加到已有工具类型下</p>
                 )}
             </Field>
-            <Field label="功能" required>
-                <Input value={formState.toolCode} placeholder="例如：get_weather" onChange={(e) => updateForm({ toolCode: e.target.value })} />
+            <Field label="功能" required hint="大模型识别调用的功能唯一标识，必须以英文、数字或下划线命名">
+                <Input value={formState.toolCode} placeholder="例如：get_current_weather" onChange={(e) => updateForm({ toolCode: e.target.value })} />
             </Field>
-            <Field label="HTTP 方法" required>
+            <Field label="HTTP 方法" required hint="请求该 API 的 HTTP 方法类型">
                 <Select value={formState.method} onValueChange={(value: HttpMethod) => updateForm({ method: value })}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
@@ -775,13 +843,13 @@ const BaseInfoStep = ({ formState, updateForm, existingTools = [], onSelectToolN
                     </SelectContent>
                 </Select>
             </Field>
-            <Field label="请求 host" required>
-                <Input value={formState.serverHost} placeholder="https://api.example.com" onChange={(e) => updateForm({ serverHost: e.target.value })} />
+            <Field label="请求 host" required hint="外部 API 的基础服务地址，必须以 http:// 或 https:// 开头">
+                <Input value={formState.serverHost} placeholder="例如：https://api.weather.com" onChange={(e) => updateForm({ serverHost: e.target.value })} />
             </Field>
-            <Field label="请求路径" required>
-                <Input value={formState.path} placeholder="/weather 或 /users/{id}" onChange={(e) => updateForm({ path: e.target.value })} />
+            <Field label="请求路径" required hint="以 / 开头的具体接口路由，支持通过 {参数名} 动态声明路径参数">
+                <Input value={formState.path} placeholder="例如：/v1/weather 或 /v1/users/{userId}" onChange={(e) => updateForm({ path: e.target.value })} />
             </Field>
-            <Field label="鉴权方式">
+            <Field label="鉴权方式" hint="访问该外部接口时所需要的安全认证机制">
                 <RadioGroup value={formState.authMethod} className="flex h-9 items-center gap-5" onValueChange={(value: "none" | "apikey") => updateForm({ authMethod: value })}>
                     <div className="flex items-center space-x-2"><RadioGroupItem value="none" id="auth-none" /><Label htmlFor="auth-none">无</Label></div>
                     <div className="flex items-center space-x-2"><RadioGroupItem value="apikey" id="auth-key" /><Label htmlFor="auth-key">API Key</Label></div>
@@ -790,31 +858,31 @@ const BaseInfoStep = ({ formState, updateForm, existingTools = [], onSelectToolN
         </div>
 
         {formState.authMethod === "apikey" && <div className="grid grid-cols-2 gap-5 rounded-md border bg-background-main p-4">
-            <Field label="认证类型">
+            <Field label="认证类型" hint="API 凭证在请求中的具体发送格式">
                 <RadioGroup value={formState.authType} className="flex h-9 items-center gap-5" onValueChange={(value) => updateForm({ authType: value })}>
                     <div className="flex items-center space-x-2"><RadioGroupItem value="basic" id="auth-basic" /><Label htmlFor="auth-basic">Basic</Label></div>
                     <div className="flex items-center space-x-2"><RadioGroupItem value="bearer" id="auth-bearer" /><Label htmlFor="auth-bearer">Bearer</Label></div>
                     <div className="flex items-center space-x-2"><RadioGroupItem value="custom" id="auth-custom" /><Label htmlFor="auth-custom">Custom</Label></div>
                 </RadioGroup>
             </Field>
-            <Field label="API Key" required>
+            <Field label="API Key" required hint="访问该 API 的认证 Token 凭证值">
                 <Input value={formState.apiKey} placeholder="请输入 API Key" onChange={(e) => updateForm({ apiKey: e.target.value })} />
             </Field>
             {formState.authType === "custom" && <>
-                <Field label="API Key 位置">
+                <Field label="API Key 位置" hint="认证字段应该放置在请求的 Header 还是 Query 参数中">
                     <RadioGroup value={formState.apiLocation} className="flex h-9 items-center gap-5" onValueChange={(value: "query" | "header") => updateForm({ apiLocation: value })}>
                         <div className="flex items-center space-x-2"><RadioGroupItem value="query" id="auth-query" /><Label htmlFor="auth-query">Query</Label></div>
                         <div className="flex items-center space-x-2"><RadioGroupItem value="header" id="auth-header" /><Label htmlFor="auth-header">Header</Label></div>
                     </RadioGroup>
                 </Field>
-                <Field label="参数名" required>
-                    <Input value={formState.parameter} placeholder="例如：api_key 或 X-API-Key" onChange={(e) => updateForm({ parameter: e.target.value })} />
+                <Field label="参数名" required hint="接收 API Key 的自定义参数字段名称">
+                    <Input value={formState.parameter} placeholder="例如：X-API-KEY 或 Authorization" onChange={(e) => updateForm({ parameter: e.target.value })} />
                 </Field>
             </>}
         </div>}
 
-        <Field label="工具描述">
-            <Textarea value={formState.description} className="min-h-28" placeholder="说明这个工具什么时候使用、输入什么、返回什么" onChange={(e) => updateForm({ description: e.target.value })} />
+        <Field label="工具描述" hint="详细描述该工具的作用、调用时机以及返回结果，供大模型分析决策调用时使用">
+            <Textarea value={formState.description} className="min-h-28" placeholder="说明这个工具什么时候使用、输入什么、返回什么。例如：此接口用于查询指定城市的实时天气数据，输入参数为 city，返回当前的温度和天气状况描述。" onChange={(e) => updateForm({ description: e.target.value })} />
         </Field>
     </div>
 )
@@ -862,8 +930,8 @@ const ParamTable = ({ title, rows, kind, emptyText, onAdd, onChange, onDelete })
             </TableHeader>
             <TableBody>
                 {rows.map(row => <TableRow key={row.id}>
-                    <TableCell><Input value={row.label} placeholder="展示名称" onChange={(e) => onChange(kind, row.id, { label: e.target.value })} /></TableCell>
-                    <TableCell><Input value={row.name} placeholder="field_name" onChange={(e) => onChange(kind, row.id, { name: e.target.value })} /></TableCell>
+                    <TableCell><Input value={row.label} placeholder="例如：城市名称" onChange={(e) => onChange(kind, row.id, { label: e.target.value })} /></TableCell>
+                    <TableCell><Input value={row.name} placeholder="例如：city" onChange={(e) => onChange(kind, row.id, { name: e.target.value })} /></TableCell>
                     {kind === "request" && <TableCell>
                         <Select value={row.in} onValueChange={(value: ParamIn) => onChange(kind, row.id, { in: value })}>
                             <SelectTrigger className="w-[100px]"><SelectValue /></SelectTrigger>
@@ -879,7 +947,7 @@ const ParamTable = ({ title, rows, kind, emptyText, onAdd, onChange, onDelete })
                     {kind === "request" && <TableCell>
                         <Switch checked={row.required} disabled={row.in === "path"} onCheckedChange={(checked) => onChange(kind, row.id, { required: checked })} />
                     </TableCell>}
-                    <TableCell><Input value={row.description} placeholder="字段说明" onChange={(e) => onChange(kind, row.id, { description: e.target.value })} /></TableCell>
+                    <TableCell><Input value={row.description} placeholder="例如：要查询的城市，如北京" onChange={(e) => onChange(kind, row.id, { description: e.target.value })} /></TableCell>
                     <TableCell>
                         <Button size="icon" variant="ghost" onClick={() => onDelete(kind, row.id)}><Trash2 className="size-4" /></Button>
                     </TableCell>
@@ -949,7 +1017,7 @@ const AdvancedOpenApi = ({ open, setOpen, schemaUrl, formState, updateForm, hand
                         </PopoverTrigger>
                         <PopoverContent className="w-80" align="end">
                             <div className="flex items-center gap-4">
-                                <Input placeholder="https://" onChange={(e) => schemaUrl.current = e.target.value} />
+                                <Input placeholder="https://api.example.com/openapi.json" onChange={(e) => schemaUrl.current = e.target.value} />
                                 <PopoverClose>
                                     <Button size="sm" className="w-16" onClick={handleImportSchema}>导入</Button>
                                 </PopoverClose>
@@ -971,17 +1039,33 @@ const AdvancedOpenApi = ({ open, setOpen, schemaUrl, formState, updateForm, hand
             <Textarea
                 className="min-h-64 font-mono"
                 value={formState.schemaContent}
-                placeholder="输入 OpenAPI schema"
+                placeholder={`支持 JSON 或 YAML 格式的 OpenAPI 规范定义，例如：
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Weather API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/weather": {
+      "get": {
+        "operationId": "get_weather",
+        "description": "查询城市天气"
+      }
+    }
+  }
+}`}
                 onChange={(e) => updateForm({ schemaContent: e.target.value, advancedMode: true })}
             />
         </div>}
     </div>
 )
 
-const Field = ({ label, required = false, children }) => (
+const Field = ({ label, required = false, hint, children }) => (
     <div>
         <Label className="mb-2 block">{required && <span className="text-red-500">*</span>} {label}</Label>
         {children}
+        {hint && <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
     </div>
 )
 

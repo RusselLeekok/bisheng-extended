@@ -22,6 +22,7 @@ class NodeType(Enum):
     REPORT = "report"
     TOOL = "tool"
     KNOWLEDGE_RETRIEVER = "knowledge_retriever"
+    CUSTOM_API_TOOL = "custom_api_tool"
 
     NOTE = 'note'  # Notes node Knowledge is used to display annotations, not actual execution nodes
 
@@ -38,6 +39,15 @@ class NodeParams(BaseModel):
     placeholder: Optional[str] = Field("", description="Variable placeholder text")
     required: Optional[bool] = Field(False, description="Required?")
     options: Optional[Any] = Field(None, description="Variable options")
+
+    @field_validator('help', 'label', 'placeholder', 'tab', mode='before')
+    @classmethod
+    def convert_to_str(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        if isinstance(v, bool):
+            return "true" if v else "false"
+        return str(v)
 
 
 class NodeGroupParams(BaseModel):

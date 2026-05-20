@@ -164,7 +164,7 @@ export default function CodeInputItem({ nodeId, data: paramItem, onValidate, onC
                 />
             ))}
             <Button onClick={handleAddItem} variant="outline" className="border-primary text-primary mt-2 h-8">
-                {t('addNewParameter')}
+                {t('addNewInputParameter')}
             </Button>
         </div>
     );

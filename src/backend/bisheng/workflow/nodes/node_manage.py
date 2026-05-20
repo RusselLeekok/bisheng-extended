@@ -13,6 +13,7 @@ from bisheng.workflow.nodes.report.report import ReportNode
 from bisheng.workflow.nodes.start.start import StartNode
 from bisheng.workflow.nodes.tool.tool import ToolNode
 from bisheng.workflow.nodes.variable_assign.variable_assign import VariableAssignNode
+from bisheng.workflow.nodes.custom_api_tool.custom_api_tool import CustomApiToolNode
 
 NODE_CLASS_MAP = {
     NodeType.START.value: StartNode,
@@ -29,6 +30,7 @@ NODE_CLASS_MAP = {
     NodeType.VARIABLE_ASSIGN.value: VariableAssignNode,
     NodeType.LLM.value: LLMNode,
     NodeType.KNOWLEDGE_RETRIEVER.value: KnowledgeRetriever,
+    NodeType.CUSTOM_API_TOOL.value: CustomApiToolNode,
 }
 
 

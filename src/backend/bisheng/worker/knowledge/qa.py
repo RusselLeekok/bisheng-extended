@@ -58,15 +58,22 @@ def copy_qa_knowledge_celery(source_knowledge_id: int, target_knowledge_id: int,
     """
     trace_id_var.set(f'copy_qa_knowledge_{source_knowledge_id}_{target_knowledge_id}')
 
+    source_knowledge = None
+    target_knowledge = None
     try:
         source_knowledge = KnowledgeDao.query_by_id(source_knowledge_id)
 
         target_knowledge = KnowledgeDao.query_by_id(target_knowledge_id)
+        if not source_knowledge or not target_knowledge:
+            raise ValueError(f"knowledge not found source_id={source_knowledge_id} target_id={target_knowledge_id}")
 
         qa_count = QAKnoweldgeDao.count_by_id(source_knowledge_id)
 
         if qa_count == 0:
             logger.info(f"No QA knowledge to copy from knowledge id {source_knowledge_id}.")
+            KnowledgeDao.update_state(knowledge_id=source_knowledge.id, state=KnowledgeState.PUBLISHED,
+                                      update_time=source_knowledge.update_time)
+            KnowledgeDao.update_state(knowledge_id=target_knowledge.id, state=KnowledgeState.PUBLISHED)
             return
 
         source_milvus: Milvus = decide_vectorstores(source_knowledge.collection_name, "Milvus", FakeEmbedding())
@@ -165,8 +172,11 @@ def copy_qa_knowledge_celery(source_knowledge_id: int, target_knowledge_id: int,
         logger.error(f"Error copying QA knowledge from knowledge id {source_knowledge_id} "
                      f"to knowledge id {target_knowledge_id}: {e}")
 
-        KnowledgeDao.update_state(knowledge_id=target_knowledge_id, state=KnowledgeState.FAILED)
-        KnowledgeDao.update_state(knowledge_id=source_knowledge.id, state=KnowledgeState.PUBLISHED)
+        if target_knowledge:
+            KnowledgeDao.update_state(knowledge_id=target_knowledge.id, state=KnowledgeState.FAILED)
+        if source_knowledge:
+            KnowledgeDao.update_state(knowledge_id=source_knowledge.id, state=KnowledgeState.PUBLISHED,
+                                      update_time=source_knowledge.update_time)
 
 
 @bisheng_celery.task

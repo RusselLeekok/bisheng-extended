@@ -81,6 +81,7 @@
   "variableNameTooLong": "变量名称不能超过 50 个字符",
   "variableNameDuplicate": "变量名已存在",
   "addNewParameter": "+添加新的参数",
+  "addNewInputParameter": "+添加新的入参",
   "dataType": "数据类型",
   "parameterName": "参数名称",
   "reference": "引用",
@@ -274,6 +275,86 @@
   "kbQueryToolIntro": "## 知识库查询工具介绍\n当需要查询知识库来解决用户问题时，调用知识库查询工具，将用户需求改写成合适的 query 作为知识库工具的入参。",
   "sqlAgentToolIntro": "## sqlagent 数据库工具介绍\n1. 使用自然语言精确的描述用户查询需求，将该描述作为参数 query 的值，调用 sqlagent 工具；\n2. 如果用户有多条查询需求，多次调用sqlagent。",
   "node": {
+    "custom_api_tool": {
+      "name": "自定义 API 工具",
+      "description": "创建临时使用的 API 工具，支持可视化表单或 OpenAPI Schema 规范。",
+      "基础设置": "基础设置",
+      "鉴权设置": "鉴权设置",
+      "出参": "出参",
+      "tab_form": {
+        "label": "可视化表单"
+      },
+      "tab_schema": {
+        "label": "OpenAPI Schema"
+      },
+      "server_host": {
+        "label": "API 服务地址",
+        "placeholder": "请输入 API 服务地址，例如 https://api.example.com",
+        "help": "外部 API 的服务器基础地址，必须以 http:// 或 https:// 开头，例如：https://api.weather.com"
+      },
+      "method": {
+        "label": "请求方式",
+        "help": "请求该 API 的 HTTP 方法类型"
+      },
+      "path": {
+        "label": "API 路径",
+        "placeholder": "请输入 API 路径，例如 /v1/chat",
+        "help": "以 / 开头的具体接口路由，支持在 URL 中通过 {参数名} 声明路径参数，并在下面的“请求参数”中定义其具体引用或常量值"
+      },
+      "openapi_schema": {
+        "label": "OpenAPI Schema 规范内容",
+        "placeholder": "请输入标准的 OpenAPI Schema 规范内容 (JSON 或 YAML)",
+        "help": "支持使用 JSON 或 YAML 格式 of OpenAPI 规范说明来导入定义"
+      },
+      "operation_id": {
+        "label": "操作 ID (operationId)",
+        "placeholder": "请输入需要调用的操作 ID，如果不填则默认调用第一个 API",
+        "help": "要调用的具体 API 操作标识（operationId）。如果不填，系统默认调用 Schema 中的第一个 API"
+      },
+      "api_params": {
+        "label": "请求参数",
+        "help": "这里定义调用接口所需的各个入参。如果上面的请求路径中包含 {参数名}，此处必须定义同名参数来传递它的值。支持常量或通过变量引用其他节点的输出"
+      },
+      "auth_method": {
+        "label": "鉴权方法",
+        "options": {
+          "0": "无鉴权",
+          "1": "API Key"
+        },
+        "help": "访问该外部接口时所使用的安全认证机制"
+      },
+      "auth_type": {
+        "label": "鉴权类型",
+        "options": {
+          "custom": "自定义 Header/Query",
+          "basic": "基本认证 (Basic Auth)",
+          "bearer": "Bearer 令牌 (Bearer Token)"
+        },
+        "help": "API 密钥凭证在请求中发送的具体格式类型"
+      },
+      "api_key": {
+        "label": "鉴权密钥 (api_key)",
+        "placeholder": "请输入鉴权 Token/API Key",
+        "help": "访问该 API 的认证 Token 密钥值，支持在其中通过变量引用或表达式读取"
+      },
+      "api_location": {
+        "label": "密钥位置",
+        "options": {
+          "header": "头部 (Header)",
+          "query": "查询参数 (Query)"
+        },
+        "help": "鉴权密钥应当放置在请求头还是 URL 查询参数中"
+      },
+      "parameter_name": {
+        "label": "密钥参数名",
+        "placeholder": "例如 api_key",
+        "help": "接收鉴权密钥的参数名。例如 Basic/Bearer 可不填，Custom 模式需要自定义参数名如 X-API-KEY"
+      },
+      "output": {
+        "label": "输出结果",
+        "help": "API 接口调用的响应输出，可供后续其他工作流节点作为变量引用"
+      }
+    },
     "start": {
       "name": "开始",
       "description": "工作流运行的起始节点。",

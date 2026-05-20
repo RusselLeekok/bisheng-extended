@@ -38,50 +38,64 @@ def file_copy_celery(param: json) -> str:
         source_knowledge_id,
         target_id,
     )
-    page_size = 20
-    page_num = 1
-    source_knowledge = KnowledgeDao.query_by_id(source_knowledge_id)
-    target_knowledge = KnowledgeDao.query_by_id(target_id)
+    source_knowledge = None
+    target_knowledge = None
+    try:
+        page_size = 20
+        page_num = 1
+        source_knowledge = KnowledgeDao.query_by_id(source_knowledge_id)
+        target_knowledge = KnowledgeDao.query_by_id(target_id)
+        if not source_knowledge or not target_knowledge:
+            raise ValueError(f"knowledge not found source_id={source_knowledge_id} target_id={target_id}")
 
-    target_list: List[KnowledgeFile] = KnowledgeFileDao.get_file_by_condition(
-        target_id
-    )  # All files
-    if target_list:
-        target_list = [t.md5 for t in target_list]
-    while True:
-        if source_knowledge.type == KnowledgeTypeEnum.NORMAL.value:
-            files = KnowledgeFileDao.get_file_by_filters(
-                source_knowledge_id, page=page_num, page_size=page_size
-            )
+        target_list: List[KnowledgeFile] = KnowledgeFileDao.get_file_by_condition(
+            target_id
+        )  # All files
+        if target_list:
+            target_list = [t.md5 for t in target_list]
+        while True:
+            files = []
+            if source_knowledge.type == KnowledgeTypeEnum.NORMAL.value:
+                files = KnowledgeFileDao.get_file_by_filters(
+                    source_knowledge_id, page=page_num, page_size=page_size
+                )
 
-            if not files:
-                # No more documents Buatmilvus collection And es index
-                create_milvus_col_and_es_index(source_knowledge, target_knowledge)
+                if not files:
+                    # No more documents Buatmilvus collection And es index
+                    create_milvus_col_and_es_index(source_knowledge, target_knowledge)
+                    break
+
+                for one in files:
+                    if target_list and one.md5 in target_list:
+                        # Duplicate Tasks Prevent Duplicate Writes
+                        continue
+                    try:
+                        copy_normal(
+                            one,
+                            source_knowledge,
+                            target_knowledge,
+                            login_user_id,
+                        )
+                    except Exception as e:
+                        logger.error(f"copy file error: {one.file_name} {e}")
+            page_num += 1
+            if not files or len(files) < page_size:
                 break
-
-            for one in files:
-                if target_list and one.md5 in target_list:
-                    # Duplicate Tasks Prevent Duplicate Writes
-                    continue
-                try:
-                    copy_normal(
-                        one,
-                        source_knowledge,
-                        target_knowledge,
-                        login_user_id,
-                    )
-                except Exception as e:
-                    logger.error(f"copy file error: {one.file_name} {e}")
-        page_num += 1
-        if not files or len(files) < page_size:
-            break
-    # Recovery status
-    logger.info("file_copy_celery end")
-    target_knowledge.state = 1
-    KnowledgeDao.update_state(knowledge_id=source_knowledge.id, state=KnowledgeState.PUBLISHED,
-                              update_time=source_knowledge.update_time)
-    KnowledgeDao.update_one(target_knowledge)
-    return "copy task done"
+        # Recovery status
+        logger.info("file_copy_celery end")
+        target_knowledge.state = KnowledgeState.PUBLISHED.value
+        KnowledgeDao.update_state(knowledge_id=source_knowledge.id, state=KnowledgeState.PUBLISHED,
+                                  update_time=source_knowledge.update_time)
+        KnowledgeDao.update_one(target_knowledge)
+        return "copy task done"
+    except Exception as e:
+        logger.exception("file_copy_celery failed source_id={} target_id={}: {}", source_knowledge_id, target_id, e)
+        if target_knowledge:
+            KnowledgeDao.update_state(knowledge_id=target_knowledge.id, state=KnowledgeState.FAILED)
+        if source_knowledge:
+            KnowledgeDao.update_state(knowledge_id=source_knowledge.id, state=KnowledgeState.PUBLISHED,
+                                      update_time=source_knowledge.update_time)
+        return "copy task failed"
 
 
 def copy_normal(

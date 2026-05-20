@@ -1294,7 +1294,15 @@ class KnowledgeService(KnowledgeUtils):
             "login_user_id": login_user.user_id,
         }
         cls.create_knowledge_hook(request, login_user, target_knowlege)
-        file_worker.file_copy_celery.delay(params)
+        try:
+            file_worker.file_copy_celery.delay(params)
+        except Exception as e:
+            logger.exception("submit file_copy_celery failed source_id={} target_id={}: {}",
+                             knowledge.id, target_knowlege.id, e)
+            await KnowledgeDao.async_update_state(knowledge.id, KnowledgeState.PUBLISHED,
+                                                  update_time=knowledge.update_time)
+            await KnowledgeDao.async_update_state(target_knowlege.id, KnowledgeState.FAILED)
+            raise
         return target_knowlege
 
     @classmethod
@@ -1322,8 +1330,16 @@ class KnowledgeService(KnowledgeUtils):
         cls.create_knowledge_hook(request, login_user, target_qa_knowlege)
 
         from bisheng.worker.knowledge.qa import copy_qa_knowledge_celery
-        copy_qa_knowledge_celery.delay(source_knowledge_id=qa_knowledge.id, target_knowledge_id=target_qa_knowlege.id,
-                                       login_user_id=login_user.user_id)
+        try:
+            copy_qa_knowledge_celery.delay(source_knowledge_id=qa_knowledge.id, target_knowledge_id=target_qa_knowlege.id,
+                                           login_user_id=login_user.user_id)
+        except Exception as e:
+            logger.exception("submit copy_qa_knowledge_celery failed source_id={} target_id={}: {}",
+                             qa_knowledge.id, target_qa_knowlege.id, e)
+            await KnowledgeDao.async_update_state(qa_knowledge.id, KnowledgeState.PUBLISHED,
+                                                  update_time=qa_knowledge.update_time)
+            await KnowledgeDao.async_update_state(target_qa_knowlege.id, KnowledgeState.FAILED)
+            raise
 
         return target_qa_knowlege
 

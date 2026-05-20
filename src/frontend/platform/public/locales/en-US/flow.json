@@ -81,6 +81,7 @@
   "variableNameTooLong": "Variable name cannot exceed 50 characters",
   "variableNameDuplicate": "Variable name cannot be duplicated",
   "addNewParameter": "+Add new parameter",
+  "addNewInputParameter": "+Add new input parameter",
   "dataType": "Data Type",
   "parameterName": "Parameter Name",
   "reference": "Reference",
@@ -273,6 +274,74 @@
   "kbQueryToolIntro": "## Knowledge Base Search Tool Intro\nWhen a knowledge base search is required to solve a user's problem, invoke the knowledge base search tool and rewrite the user's requirement into a suitable query as the input parameter.",
   "sqlAgentToolIntro": "## SQLAgent Database Tool Intro\n1. Use natural language to accurately describe the user's query needs, and use this description as the value for the 'query' parameter to invoke the sqlagent tool;\n2. If the user has multiple query requirements, invoke sqlagent multiple times separately.",
   "node": {
+    "custom_api_tool": {
+      "name": "Custom API Tool",
+      "description": "Create temporary API tools, supporting visual form configuration or importing OpenAPI Schema.",
+      "基础设置": "Basic Settings",
+      "鉴权设置": "Auth Settings",
+      "出参": "Output Parameters",
+      "tab_form": {
+        "label": "Visual Form"
+      },
+      "tab_schema": {
+        "label": "OpenAPI Schema"
+      },
+      "server_host": {
+        "label": "API Server Host",
+        "placeholder": "Please enter the API server address, e.g., https://api.example.com"
+      },
+      "method": {
+        "label": "Request Method"
+      },
+      "path": {
+        "label": "API Path",
+        "placeholder": "Please enter the API path, e.g., /v1/chat"
+      },
+      "openapi_schema": {
+        "label": "OpenAPI Schema Content",
+        "placeholder": "Please enter standard OpenAPI Schema content (JSON or YAML)"
+      },
+      "operation_id": {
+        "label": "Operation ID (operationId)",
+        "placeholder": "Please enter the operation ID to invoke, defaults to the first API if left blank"
+      },
+      "api_params": {
+        "label": "Request Parameters"
+      },
+      "auth_method": {
+        "label": "Authentication Method",
+        "options": {
+          "0": "No Auth",
+          "1": "API Key"
+        }
+      },
+      "auth_type": {
+        "label": "Authentication Type",
+        "options": {
+          "custom": "Custom Header/Query",
+          "basic": "Basic Auth",
+          "bearer": "Bearer Token"
+        }
+      },
+      "api_key": {
+        "label": "API Key / Token",
+        "placeholder": "Please enter the API key or token"
+      },
+      "api_location": {
+        "label": "Key Location",
+        "options": {
+          "header": "Header",
+          "query": "Query"
+        }
+      },
+      "parameter_name": {
+        "label": "Parameter Name",
+        "placeholder": "e.g., api_key"
+      },
+      "output": {
+        "label": "Output Result"
+      }
+    },
     "start": {
       "name": "Start",
       "description": "The starting point of workflow execution.",

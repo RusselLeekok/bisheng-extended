@@ -8,8 +8,6 @@ from langchain_core.tools import BaseTool
 from loguru import logger
 from pydantic import BaseModel, ConfigDict
 
-from bisheng.api.services.audit_log import AuditLogService
-from bisheng.api.utils import get_url_content
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode import BaseErrorCode
 from bisheng.common.errcode.http_error import UnAuthorizedError, NotFoundError
@@ -21,7 +19,6 @@ from bisheng.database.models.role_access import AccessType
 from bisheng.database.models.user_group import UserGroupDao
 from bisheng.mcp_manage.manager import ClientManager
 from bisheng.tool.domain.const import ToolPresetType
-from bisheng.tool.domain.langchain.linsight_knowledge import SearchKnowledgeBase
 from bisheng.tool.domain.models.gpts_tools import GptsToolsDao, GptsTools, GptsToolsType, GptsToolsTypeRead
 from bisheng.tool.domain.schemas import OpenApiToolPreviewReq
 from bisheng.tool.domain.services.openapi import OpenApiSchema
@@ -133,6 +130,7 @@ class ToolServices(BaseModel):
                     third_id=gpts_tool_type.id,
                     type=ResourceTypeEnum.GPTS_TOOL.value))
             GroupResourceDao.insert_group_batch(batch_resource)
+        from bisheng.api.services.audit_log import AuditLogService
         AuditLogService.create_tool(user, get_request_ip(request), group_ids, gpts_tool_type)
         return True
 
@@ -177,6 +175,7 @@ class ToolServices(BaseModel):
     @staticmethod
     async def parse_openapi_schema(download_url: str, file_content: str) -> GptsToolsTypeRead:
         if download_url:
+            from bisheng.api.utils import get_url_content
             try:
                 file_content = await get_url_content(download_url)
             except Exception as e:
@@ -287,6 +286,20 @@ class ToolServices(BaseModel):
                 'description': one.description or one.label or one.name,
                 'required': True if one.in_ == 'path' else one.required,
                 'schema': param_schema
+            })
+
+        # 自动提取路径中的 {参数名} 并补全未配置的路径参数入参
+        import re
+        url_path_params = set(re.findall(r'\{([^}]+)\}', path))
+        processed_path_params = {one.name for one in req.request_params if one.in_ == 'path'}
+        missing_path_params = url_path_params - processed_path_params
+        for name in missing_path_params:
+            operation['parameters'].append({
+                'name': name,
+                'in': 'path',
+                'description': f'Path parameter: {name}',
+                'required': True,
+                'schema': {'type': 'string'}
             })
 
         if body_properties:
@@ -563,6 +576,7 @@ class ToolServices(BaseModel):
             "add_text_to_file": {"root_path": root_path},
             "replace_file_lines": {"root_path": root_path},
         })
+        from bisheng.tool.domain.langchain.linsight_knowledge import SearchKnowledgeBase
         knowledge_tools = [SearchKnowledgeBase()]
         return knowledge_tools + local_file_tools
 
