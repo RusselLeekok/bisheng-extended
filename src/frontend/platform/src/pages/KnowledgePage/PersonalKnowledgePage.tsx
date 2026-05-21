@@ -314,6 +314,11 @@ export default function PersonalKnowledgePage() {
     const [open, setOpen] = useState(false);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [currentLib, setCurrentLib] = useState(null);
+    const [actionMenuKey, setActionMenuKey] = useState(0);
+
+    const resetActionMenu = () => {
+        setActionMenuKey((value) => value + 1);
+    };
 
     const loadList = useCallback(() => {
         setLoading(true);
@@ -337,13 +342,16 @@ export default function PersonalKnowledgePage() {
     const handleDelete = (id) => {
         bsConfirm({
             title: t("prompt", { ns: "bs" }),
-            desc: t("confirmDeleteKnowledgeBase", { defaultValue: "Confirm delete knowledge base?" }),
+            desc: "确认删除该知识库?",
             okTxt: t("delete"),
+            onCancel: resetActionMenu,
+            onClose: resetActionMenu,
             onOk(next) {
                 captureAndAlertRequestErrorHoc(deleteFileLib(id).then(() => {
                     message({ variant: "success", description: "删除成功" });
                     loadList();
                     notifyKnowledgeListChanged();
+                    resetActionMenu();
                 })).finally(() => next());
             },
         });
@@ -352,6 +360,7 @@ export default function PersonalKnowledgePage() {
     const handleOpenSettings = (item) => {
         setCurrentLib(item);
         setSettingsOpen(true);
+        resetActionMenu();
     };
 
     return (
@@ -425,6 +434,7 @@ export default function PersonalKnowledgePage() {
                                         <TableCell className="text-right" onClick={(event) => event.stopPropagation()}>
                                             <div className="flex items-center justify-end gap-2">
                                                 <Select
+                                                    key={`${item.id}-${actionMenuKey}`}
                                                     onValueChange={(value) => {
                                                         if (value === "set") handleOpenSettings(item);
                                                         if (value === "delete") handleDelete(item.id);
