@@ -42,6 +42,27 @@ export const useGetStartupConfig = (
 };
 
 
+const getIconPreviewUrl = (url?: string) => {
+  if (!url) return '';
+  if (/^(https?:)?\/\//.test(url) && !url.includes('/bisheng/icon/')) return url;
+  if (url.startsWith('data:')) return url;
+  const baseUrl = __APP_ENV__.BASE_URL === '/' ? '' : (__APP_ENV__.BASE_URL || '').replace(/\/$/, '');
+  
+  if (url.startsWith('icon/')) {
+    return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(url)}`;
+  }
+  
+  const match = url.match(/(icon\/[^?#]+)/);
+  if (match) {
+    return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(match[1])}`;
+  }
+  
+  if (url.startsWith('/')) {
+    return baseUrl && !url.startsWith(baseUrl) ? `${baseUrl}${url}` : url;
+  }
+  return `${baseUrl}/${url}`;
+};
+
 export const useGetBsConfig = (
   config?: UseQueryOptions<BsConfig>,
 ): QueryObserverResult<BsConfig> => {
@@ -50,11 +71,13 @@ export const useGetBsConfig = (
     [QueryKeys.bishengConfig],
     () => dataService.getBishengConfig().then(data => {
       // 更新favicon
-      const favicon = document.createElement('link');
-      favicon.type = 'image/x-icon';
-      favicon.rel = 'shortcut icon';
-      favicon.href = __APP_ENV__.BASE_URL + data.assistantIcon.image;
-      document.head.appendChild(favicon);
+      if (data.assistantIcon && data.assistantIcon.image) {
+        const favicon = document.createElement('link');
+        favicon.type = 'image/x-icon';
+        favicon.rel = 'shortcut icon';
+        favicon.href = getIconPreviewUrl(data.assistantIcon.image);
+        document.head.appendChild(favicon);
+      }
       return data;
     }),
     {

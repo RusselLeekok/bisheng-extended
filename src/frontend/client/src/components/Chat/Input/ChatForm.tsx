@@ -50,11 +50,11 @@ import SendButton from "./SendButton";
 import StopButton from "./StopButton";
 import { ChatKnowledge } from "./ChatKnowledge";
 type SelectedOrgKb = {
-  id: string;
+  id: string | number;
   name: string;
 };
 const PERSONAL_KB_PREFIX = "personal_knowledge_";
-const isPersonalKnowledgeItem = (id: string) => id.startsWith(PERSONAL_KB_PREFIX);
+const isPersonalKnowledgeItem = (id: string | number) => String(id).startsWith(PERSONAL_KB_PREFIX);
 const DEFAULT_CHAT_INPUT_MAX_LENGTH = 2048;
 
 const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {

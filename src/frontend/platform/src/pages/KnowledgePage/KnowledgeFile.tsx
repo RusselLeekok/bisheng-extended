@@ -40,6 +40,26 @@ const enum KnowledgeBaseStatus {
     Failed = 4       // Document knowledge base rebuild failed status
 }
 
+const notifyKnowledgeListChanged = () => {
+    const payload = {
+        type: "knowledge-list:changed",
+        scope: "organization",
+        time: Date.now(),
+    };
+
+    window.dispatchEvent(new CustomEvent("knowledge-list:changed", { detail: payload }));
+
+    if (window.parent && window.parent !== window) {
+        window.parent.postMessage(payload, window.location.origin);
+    }
+
+    if (window.opener) {
+        window.opener.postMessage(payload, window.location.origin);
+    }
+
+    localStorage.setItem("knowledge-list:changed", JSON.stringify(payload));
+};
+
 function CreateModal({ datalist, open, onOpenChange, onLoadEnd, mode = 'create', currentLib = null }) {
     const { t } = useTranslation('knowledge')
     const navigate = useNavigate()
@@ -156,6 +176,7 @@ function CreateModal({ datalist, open, onOpenChange, onLoadEnd, mode = 'create',
                 type: 0
             }).then(res => {
                 window.libname = [name, desc]
+                notifyKnowledgeListChanged();
                 navigate(isImport
                     ? `/filelib/upload/${res.id}`
                     : `/filelib/${res.id}`
@@ -177,6 +198,7 @@ function CreateModal({ datalist, open, onOpenChange, onLoadEnd, mode = 'create',
                     variant: "success",
                     description: t('updateSuccess')
                 })
+                notifyKnowledgeListChanged();
                 onOpenChange(false);
                 onLoadEnd()
             }).catch(error => {
@@ -368,6 +390,7 @@ export default function KnowledgeFile() {
             onOk(next) {
                 captureAndAlertRequestErrorHoc(deleteFileLib(id).then(res => {
                     reload();
+                    notifyKnowledgeListChanged();
                 }));
                 next()
             },

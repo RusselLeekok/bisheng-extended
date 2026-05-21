@@ -13,6 +13,27 @@ import { getEndpointField, getIconEndpoint, getIconKey } from '~/utils';
 import { Button } from '../ui';
 import AppsIcon from '../ui/icon/Apps';
 
+const getIconPreviewUrl = (url?: string) => {
+  if (!url) return '';
+  if (/^(https?:)?\/\//.test(url) && !url.includes('/bisheng/icon/')) return url;
+  if (url.startsWith('data:')) return url;
+  const baseUrl = __APP_ENV__.BASE_URL === '/' ? '' : (__APP_ENV__.BASE_URL || '').replace(/\/$/, '');
+  
+  if (url.startsWith('icon/')) {
+    return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(url)}`;
+  }
+  
+  const match = url.match(/(icon\/[^?#]+)/);
+  if (match) {
+    return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(match[1])}`;
+  }
+  
+  if (url.startsWith('/')) {
+    return baseUrl && !url.startsWith(baseUrl) ? `${baseUrl}${url}` : url;
+  }
+  return `${baseUrl}/${url}`;
+};
+
 const NewChatButtonIcon = ({ conversation }: { conversation: TConversation | null }) => {
   const searchQuery = useRecoilValue(store.searchQuery);
   const { data: endpointsConfig } = useGetEndpointsQuery();
@@ -73,7 +94,6 @@ export default function NewChat({
   isSmallScreen: boolean;
 }) {
   const queryClient = useQueryClient();
-  /** Note: this component needs an explicit index passed if using more than one */
   const { newConversation: newConvo } = useNewConvo(index);
   const { data: bsConfig } = useGetBsConfig()
 
@@ -100,7 +120,7 @@ export default function NewChat({
       <div className="pb-0.5 last:pb-0" style={{ transform: 'none' }}>
         <div className="mb-3 flex justify-between gap-3 px-3 py-2">
           <div className="flex items-center gap-2">
-            {bsConfig?.sidebarIcon.image && <img className='w-10 overflow' src={__APP_ENV__.BASE_URL + bsConfig?.sidebarIcon.image} />}
+            {bsConfig?.sidebarIcon.image && <img className='w-10 overflow' src={getIconPreviewUrl(bsConfig.sidebarIcon.image)} />}
             <div className='dark:text-gray-50'>{bsConfig?.sidebarSlogan}</div>
           </div>
           <div className="cursor-pointer rounded-md p-1 hover:bg-slate-100">

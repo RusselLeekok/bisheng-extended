@@ -44,9 +44,9 @@ const usesContentStream = (endpoint: EModelEndpoint | undefined, endpointType?: 
 
 const PERSONAL_KB_ID = 'personal_knowledge_base';
 const PERSONAL_KB_PREFIX = 'personal_knowledge_';
-const isPersonalKnowledgeItem = (id: string) => id.startsWith(PERSONAL_KB_PREFIX);
-const getPersonalKnowledgeRawId = (id: string) => id.replace(PERSONAL_KB_PREFIX, '');
-const getPersonalKnowledgeId = (id: string) => {
+const isPersonalKnowledgeItem = (id: string | number) => String(id).startsWith(PERSONAL_KB_PREFIX);
+const getPersonalKnowledgeRawId = (id: string | number) => String(id).replace(PERSONAL_KB_PREFIX, '');
+const getPersonalKnowledgeId = (id: string | number) => {
   const value = Number(getPersonalKnowledgeRawId(id));
   return Number.isFinite(value) ? value : null;
 };

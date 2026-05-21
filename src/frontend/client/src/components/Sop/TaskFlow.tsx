@@ -14,6 +14,27 @@ import { formatTime } from '~/utils';
 import { useAutoScroll } from '~/hooks/useAutoScroll';
 import { ShareSameSopControls } from '.';
 
+const getIconPreviewUrl = (url?: string) => {
+    if (!url) return '';
+    if (/^(https?:)?\/\//.test(url) && !url.includes('/bisheng/icon/')) return url;
+    if (url.startsWith('data:')) return url;
+    const baseUrl = __APP_ENV__.BASE_URL === '/' ? '' : (__APP_ENV__.BASE_URL || '').replace(/\/$/, '');
+    
+    if (url.startsWith('icon/')) {
+        return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(url)}`;
+    }
+    
+    const match = url.match(/(icon\/[^?#]+)/);
+    if (match) {
+        return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(match[1])}`;
+    }
+    
+    if (url.startsWith('/')) {
+        return baseUrl && !url.startsWith(baseUrl) ? `${baseUrl}${url}` : url;
+    }
+    return `${baseUrl}/${url}`;
+};
+
 export const TaskFlow = ({ versionId, isSharePage, setVersions, setVersionId }) => {
     const { data: bsConfig } = useGetBsConfig();
     const { createLinsight, getLinsight, updateLinsight } = useLinsightManager()
@@ -119,11 +140,13 @@ export const TaskFlow = ({ versionId, isSharePage, setVersions, setVersionId }) 
                 {!showTask && (
                     <div className='flex flex-col h-full justify-center text-center bg-gradient-to-b from-[#F4F8FF] to-white'>
                         <div className='size-10 mx-auto'>
-                            <img
-                                className='size-full grayscale opacity-20'
-                                src={__APP_ENV__.BASE_URL + bsConfig?.sidebarIcon.image}
-                                alt="Loading"
-                            />
+                            {bsConfig?.sidebarIcon.image && (
+                                <img
+                                    className='size-full grayscale opacity-20'
+                                    src={getIconPreviewUrl(bsConfig.sidebarIcon.image)}
+                                    alt="Loading"
+                                />
+                            )}
                         </div>
                         <p className='text-sm text-gray-400 mt-7'>{localize('com_sop_waiting_message')}</p>
                     </div>

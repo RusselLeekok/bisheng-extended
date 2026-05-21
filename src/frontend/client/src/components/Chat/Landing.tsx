@@ -15,6 +15,27 @@ import { useInterruptAudio } from '../Voice/textToSpeechStore';
 import ConvoStarter from './ConvoStarter';
 import SegmentSelector from './SegmentSelector';
 
+const getIconPreviewUrl = (url?: string) => {
+  if (!url) return '';
+  if (/^(https?:)?\/\//.test(url) && !url.includes('/bisheng/icon/')) return url;
+  if (url.startsWith('data:')) return url;
+  const baseUrl = __APP_ENV__.BASE_URL === '/' ? '' : (__APP_ENV__.BASE_URL || '').replace(/\/$/, '');
+  
+  if (url.startsWith('icon/')) {
+    return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(url)}`;
+  }
+  
+  const match = url.match(/(icon\/[^?#]+)/);
+  if (match) {
+    return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(match[1])}`;
+  }
+  
+  if (url.startsWith('/')) {
+    return baseUrl && !url.startsWith(baseUrl) ? `${baseUrl}${url}` : url;
+  }
+  return `${baseUrl}/${url}`;
+};
+
 export default function Landing({ Header, isNew, lingsi, lingsiEntry, setLingsi }: { Header?: ReactNode; isNew?: boolean, lingsi: boolean }) {
   const { conversation } = useChatContext();
   const agentsMap = useAgentsMapContext();
@@ -100,7 +121,7 @@ export default function Landing({ Header, isNew, lingsi, lingsiEntry, setLingsi 
       <div className="absolute left-0 right-0">{Header != null ? Header : null}</div>
       <div className="flex h-full flex-col items-center justify-center">
         <div className='flex items-center gap-4'>
-          {bsConfig?.assistantIcon.image && <img className="overflow w-[52px]" src={__APP_ENV__.BASE_URL + bsConfig?.assistantIcon.image} />}
+          {bsConfig?.assistantIcon.image && <img className="overflow w-[52px]" src={getIconPreviewUrl(bsConfig.assistantIcon.image)} />}
           <h2 className="max-w-[75vh] px-12 text-center text-lg font-medium dark:text-white md:px-0 md:text-2xl">
             {bsConfig?.welcomeMessage}
           </h2>

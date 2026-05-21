@@ -7,6 +7,31 @@ import Compressor from "compressorjs";
 import { Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
+const getIconPreviewUrl = (url?: string) => {
+    if (!url) return '';
+    if (/^(https?:)?\/\//.test(url) && !url.includes('/bisheng/icon/')) {
+        return url;
+    }
+    if (url.startsWith('data:')) {
+        return url;
+    }
+    const baseUrl = __APP_ENV__.BASE_URL === '/' ? '' : (__APP_ENV__.BASE_URL || '').replace(/\/$/, "");
+    
+    if (url.startsWith('icon/')) {
+        return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(url)}`;
+    }
+    
+    const match = url.match(/(icon\/[^?#]+)/);
+    if (match) {
+        return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(match[1])}`;
+    }
+    
+    if (url.startsWith('/')) {
+        return baseUrl && !url.startsWith(baseUrl) ? `${baseUrl}${url}` : url;
+    }
+    return `${baseUrl}/${url}`;
+};
+
 const MaxFileSize = 999 * 1024 * 1024; // 999MB
 export const IconUploadSection = ({
     label,
@@ -56,12 +81,13 @@ export const IconUploadSection = ({
             {/* <Switch checked={enabled} onCheckedChange={onToggle} /> */}
         </div>
         <Avator
-            value={__APP_ENV__.BASE_URL + image}
+            value={image ? getIconPreviewUrl(image) : ''}
             size={MaxFileSize}
             close
             className="mt-3"
             onChange={handleFileChange}
             accept="image/png,image/jpeg"
+            imgClassName="size-28 rounded-sm object-cover border"
         >
             <div className="size-28 rounded-sm border flex items-center justify-center">
                 <Plus />

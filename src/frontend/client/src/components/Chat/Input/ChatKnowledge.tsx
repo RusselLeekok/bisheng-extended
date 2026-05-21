@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Check,
   BookOpen,
@@ -29,7 +30,7 @@ function useDebounce<T>(value: T, delay: number): T {
   return debouncedValue;
 }
 const PERSONAL_KB_PREFIX = "personal_knowledge_";
-const isPersonalKnowledgeItem = (id: string) => id.startsWith(PERSONAL_KB_PREFIX);
+const isPersonalKnowledgeItem = (id: string | number) => String(id).startsWith(PERSONAL_KB_PREFIX);
 const toPersonalKnowledgeId = (id: string | number) => `${PERSONAL_KB_PREFIX}${id}`;
 
 export const ChatKnowledge = ({
@@ -48,9 +49,9 @@ export const ChatKnowledge = ({
   setSearchType: React.Dispatch<React.SetStateAction<string>>;
   enableOrgKb: boolean;
   setEnableOrgKb: (v: boolean) => void;
-  selectedOrgKbs: { id: string; name: string }[];
+  selectedOrgKbs: { id: string | number; name: string }[];
   setSelectedOrgKbs: React.Dispatch<
-    React.SetStateAction<{ id: string; name: string }[]>
+    React.SetStateAction<{ id: string | number; name: string }[]>
   >;
 }) => {
   const [building] = useModelBuilding();
@@ -70,14 +71,19 @@ export const ChatKnowledge = ({
   const [allPersonalKbs, setAllPersonalKbs] = useState<any[]>([]);
   const [personalHasMore, setPersonalHasMore] = useState(true);
   const { showToast } = useToastContext();
+  const queryClient = useQueryClient();
 
   // Fetch Data
-  const { data: currentPageData, isFetching } = useGetOrgToolList({
+  const { data: currentPageData, isFetching, refetch: refetchOrgKnowledgeList } = useGetOrgToolList({
     page,
     page_size: PAGE_SIZE,
     name: debouncedKeyword,
   });
-  const { data: currentPersonalPageData, isFetching: isFetchingPersonal } = useGetPersonalKnowledgeList({
+  const {
+    data: currentPersonalPageData,
+    isFetching: isFetchingPersonal,
+    refetch: refetchPersonalKnowledgeList,
+  } = useGetPersonalKnowledgeList({
     page: personalPage,
     page_size: PAGE_SIZE,
     name: debouncedPersonalKeyword,
@@ -95,6 +101,58 @@ export const ChatKnowledge = ({
     setAllPersonalKbs([]);
     setPersonalHasMore(true);
   }, [debouncedPersonalKeyword]);
+
+  useEffect(() => {
+    const refreshOrgKnowledgeList = () => {
+      setPage(1);
+      setAllOrgKbs([]);
+      setHasMore(true);
+      queryClient.invalidateQueries(["OrgTools"]);
+      refetchOrgKnowledgeList();
+    };
+
+    const refreshPersonalKnowledgeList = () => {
+      setPersonalPage(1);
+      setAllPersonalKbs([]);
+      setPersonalHasMore(true);
+      queryClient.invalidateQueries(["PersonalKnowledgeList"]);
+      refetchPersonalKnowledgeList();
+    };
+
+    const handlePayload = (payload: any) => {
+      if (payload?.type !== "knowledge-list:changed") return;
+      if (payload.scope === "organization") refreshOrgKnowledgeList();
+      if (payload.scope === "personal") refreshPersonalKnowledgeList();
+    };
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      handlePayload(event.data);
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== "knowledge-list:changed" || !event.newValue) return;
+      try {
+        handlePayload(JSON.parse(event.newValue));
+      } catch (error) {
+        console.error("Failed to parse knowledge list change event:", error);
+      }
+    };
+
+    const handleCustomEvent = (event: Event) => {
+      handlePayload((event as CustomEvent).detail);
+    };
+
+    window.addEventListener("message", handleMessage);
+    window.addEventListener("storage", handleStorage);
+    window.addEventListener("knowledge-list:changed", handleCustomEvent);
+
+    return () => {
+      window.removeEventListener("message", handleMessage);
+      window.removeEventListener("storage", handleStorage);
+      window.removeEventListener("knowledge-list:changed", handleCustomEvent);
+    };
+  }, [queryClient, refetchOrgKnowledgeList, refetchPersonalKnowledgeList]);
 
   // Accumulate data when page or response changes
   useEffect(() => {
@@ -146,7 +204,7 @@ export const ChatKnowledge = ({
     }
   };
 
-  const toggleOrgKb = (kb: { id: string; name: string }) => {
+  const toggleOrgKb = (kb: { id: string | number; name: string }) => {
     setSelectedOrgKbs((prev) => {
       const exists = prev.some((i) => i.id === kb.id);
       if (exists) return prev.filter((i) => i.id !== kb.id);

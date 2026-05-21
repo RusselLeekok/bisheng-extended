@@ -36,6 +36,26 @@ import { ModelSelect } from "../ModelPage/manage/tabs/WorkbenchModel";
 const PERSONAL_KNOWLEDGE_TYPE = 2;
 const PAGE_SIZE = 20;
 
+const notifyKnowledgeListChanged = () => {
+    const payload = {
+        type: "knowledge-list:changed",
+        scope: "personal",
+        time: Date.now(),
+    };
+
+    window.dispatchEvent(new CustomEvent("knowledge-list:changed", { detail: payload }));
+
+    if (window.parent && window.parent !== window) {
+        window.parent.postMessage(payload, window.location.origin);
+    }
+
+    if (window.opener) {
+        window.opener.postMessage(payload, window.location.origin);
+    }
+
+    localStorage.setItem("knowledge-list:changed", JSON.stringify(payload));
+};
+
 function PersonalKnowledgeDialog({
     datalist,
     open,
@@ -142,6 +162,7 @@ function PersonalKnowledgeDialog({
                 window.libname = [name, description];
                 onOpenChange(false);
                 onLoadEnd();
+                notifyKnowledgeListChanged();
                 navigate(isImport ? `/personal-knowledge/upload/${res.id}` : `/personal-knowledge/${res.id}`);
             })).finally(() => setIsSubmitting(false));
             return;
@@ -157,6 +178,7 @@ function PersonalKnowledgeDialog({
             showToast({ variant: "success", description: t("updateSuccess") });
             onOpenChange(false);
             onLoadEnd();
+            notifyKnowledgeListChanged();
         }).catch((error) => {
             showToast({ variant: "error", description: error || t("updateFailed") });
             onOpenChange(false);
@@ -321,6 +343,7 @@ export default function PersonalKnowledgePage() {
                 captureAndAlertRequestErrorHoc(deleteFileLib(id).then(() => {
                     message({ variant: "success", description: "删除成功" });
                     loadList();
+                    notifyKnowledgeListChanged();
                 })).finally(() => next());
             },
         });

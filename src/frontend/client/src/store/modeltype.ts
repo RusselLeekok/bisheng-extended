@@ -2,7 +2,7 @@ import { atomWithLocalStorage } from '~/store/utils';
 import { atom } from 'recoil';
 
 export type SelectedOrgKb = {
-  id: string;
+  id: string | number;
   name: string;
 };
 const modelType = atomWithLocalStorage('modelType', '');

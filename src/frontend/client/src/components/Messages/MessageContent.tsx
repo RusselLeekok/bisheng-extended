@@ -26,6 +26,27 @@ const MessageContainer = React.memo(
   },
 );
 
+const getIconPreviewUrl = (url?: string) => {
+  if (!url) return '';
+  if (/^(https?:)?\/\//.test(url) && !url.includes('/bisheng/icon/')) return url;
+  if (url.startsWith('data:')) return url;
+  const baseUrl = __APP_ENV__.BASE_URL === '/' ? '' : (__APP_ENV__.BASE_URL || '').replace(/\/$/, '');
+  
+  if (url.startsWith('icon/')) {
+    return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(url)}`;
+  }
+  
+  const match = url.match(/(icon\/[^?#]+)/);
+  if (match) {
+    return `${baseUrl}/api/v1/upload/icon/preview?path=${encodeURIComponent(match[1])}`;
+  }
+  
+  if (url.startsWith('/')) {
+    return baseUrl && !url.startsWith(baseUrl) ? `${baseUrl}${url}` : url;
+  }
+  return `${baseUrl}/${url}`;
+};
+
 export default function MessageContent(props: TMessageProps) {
   const {
     showSibling,
@@ -67,7 +88,7 @@ export default function MessageContent(props: TMessageProps) {
           </div>
         ) : (
           <div className="m-auto justify-center p-4 py-2 md:gap-6 ">
-            <ContentRender iconURL={bsConfig?.assistantIcon.image ? __APP_ENV__.BASE_URL + bsConfig?.assistantIcon.image : ''} {...props} />
+            <ContentRender iconURL={getIconPreviewUrl(bsConfig?.assistantIcon.image)} {...props} />
           </div>
         )}
       </MessageContainer>
