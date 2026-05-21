@@ -126,7 +126,7 @@ def replace_image_url(
     """
     from bisheng.api.services.knowledge_imp import KnowledgeUtils
 
-    minio_bucket = get_minio_storage_sync().bucket
+    minio_image_path = f"/{get_minio_storage_sync().bucket}/{KnowledgeUtils.get_knowledge_file_image_dir(doc_id, knowledge_id)}"
     url_for_replacement = local_image_dir
     if not include_cache_dir:
         url_for_replacement = doc_id
@@ -134,14 +134,7 @@ def replace_image_url(
     if md_file_name and local_image_dir and doc_id:
         with open(md_file_name, "r", encoding="utf-8") as f:
             content = f.read()
-        for file_name in os.listdir(local_image_dir):
-            local_file_name = os.path.join(local_image_dir, file_name)
-            if not os.path.isfile(local_file_name):
-                continue
-            object_name = KnowledgeUtils.get_hashed_image_object_name(local_file_name, knowledge_id)
-            minio_image_url = f"/{minio_bucket}/{object_name}"
-            content = content.replace(f"{url_for_replacement}/{file_name}", minio_image_url)
-            content = content.replace(f"{url_for_replacement}\\{file_name}", minio_image_url)
+        content = content.replace(url_for_replacement, minio_image_path)
 
         with open(md_file_name, "w", encoding="utf-8") as f:
             f.write(content)
