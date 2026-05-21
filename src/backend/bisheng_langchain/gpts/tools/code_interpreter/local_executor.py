@@ -1,4 +1,5 @@
 import glob
+import json
 import os
 import re
 import shutil
@@ -25,6 +26,7 @@ PATH_SEPARATOR = WIN32 and '\\' or '/'
 WORKING_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), 'extensions')
 TIMEOUT_MSG = 'Timeout'
 UNKNOWN = "unknown"
+UPLOAD_ERROR_EXIT_CODE = 2
 
 LOCAL_DESCRIPTION = """Evaluates Python code in the native environment.
 Use this tool when you need to calculate, analyze data, or generate charts/plots.
@@ -285,12 +287,34 @@ class LocalExecutor(BaseExecutor):
             for name in files:
                 file_name = os.path.join(root, name)
                 file_ext = os.path.splitext(name)[-1]
-                file_list.append(self.upload_minio(f"{uuid.uuid4().hex}{file_ext}", file_name))
+                try:
+                    file_list.append(self.upload_minio(f"{uuid.uuid4().hex}{file_ext}", file_name))
+                except Exception as exc:
+                    error = self._format_upload_error(exc, file_name)
+                    logger.exception("code interpreter output upload failed: {}", error)
+                    return UPLOAD_ERROR_EXIT_CODE, logs + "\n" + error, file_list
         # 同步执行结果文件到本地同步目录
         if self.local_sync_path and os.path.exists(self.local_sync_path):
             files_info = list(os.scandir(dir_path))
             self.sync_files_to_local(files_info, dir_path)
         return exitcode, logs, file_list
+
+    def _format_upload_error(self, exc: Exception, file_name: str) -> str:
+        error_text = str(exc)
+        error_text = re.sub(r'<[^>]+>', ' ', error_text)
+        error_text = re.sub(r'\s+', ' ', error_text).strip()
+        if len(error_text) > 500:
+            error_text = error_text[:500] + '...'
+        return json.dumps({
+            "error_type": "code_interpreter_upload_failed",
+            "message": "Python code executed successfully, but generated files could not be uploaded or signed.",
+            "file": os.path.basename(file_name),
+            "minio_endpoint": self.minio.get('endpoint') if self.minio else None,
+            "minio_sharepoint": self.minio.get('sharepoint') if self.minio else None,
+            "minio_share_schema": self.minio.get('share_schema') if self.minio else None,
+            "detail": error_text,
+            "retryable": False,
+        }, ensure_ascii=False)
 
     def run(self, code: str) -> Any:
         code_blocks = self.extract_code(code)
@@ -306,7 +330,12 @@ class LocalExecutor(BaseExecutor):
                 with tempfile.TemporaryDirectory() as temp_dir:
                     exit_code, logs, file_list = self.run_with_dir(code, dir_path=temp_dir, lang=lang)
             if exit_code != 0:
-                return {'exitcode': exit_code, 'log': logs_all}
+                return {
+                    'exitcode': exit_code,
+                    'log': logs,
+                    'file_list': all_file_list,
+                    'image_markdown_list': self.build_image_markdown_list(all_file_list),
+                }
             logs_all += "\n" + logs
             all_file_list += file_list
 

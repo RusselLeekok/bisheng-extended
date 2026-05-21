@@ -183,12 +183,63 @@ def create_agent_executor(agent_runnable, tools, input_schema=None) -> CompiledS
         else:
             return 'continue'
 
+    def _action_signature(action: AgentAction) -> tuple[str, str]:
+        return action.tool, str(action.tool_input)
+
+    def _is_failed_observation(observation: str) -> bool:
+        return (
+            'invoke tool ' in observation
+            or '"error_type"' in observation
+            or "'exitcode': 2" in observation
+            or '"exitcode": 2' in observation
+        )
+
+    def _has_recent_same_failed_action(data, action: AgentAction, max_failures: int = 1) -> bool:
+        signature = _action_signature(action)
+        failures = 0
+        for previous_action, observation in reversed(data.get('intermediate_steps') or []):
+            if not isinstance(previous_action, AgentAction):
+                continue
+            if _action_signature(previous_action) != signature:
+                continue
+            if _is_failed_observation(str(observation)):
+                failures += 1
+                if failures >= max_failures:
+                    return True
+        return False
+
+    def _tool_failure_finish(action: AgentAction) -> AgentFinish:
+        message = (
+            f"工具 {action.tool} 连续执行失败，已停止重复调用以避免死循环。"
+            "这通常不是用户问题，而是工具服务或对象存储/反向代理配置异常。"
+            "请检查代码执行器服务、MinIO endpoint/sharepoint、HTTPS 反向代理和容器内配置后再重试。"
+        )
+        return AgentFinish({"output": message}, message)
+
+    def _format_tool_exception(tool_name: str, exc: Exception) -> str:
+        error_text = str(exc)
+        error_text = re.sub(r'<[^>]+>', ' ', error_text)
+        error_text = re.sub(r'\s+', ' ', error_text).strip()
+        if len(error_text) > 800:
+            error_text = error_text[:800] + '...'
+        return json.dumps({
+            "error_type": "tool_invoke_failed",
+            "tool": tool_name,
+            "message": f"invoke tool {tool_name} failed",
+            "detail": error_text,
+            "retryable": False,
+        }, ensure_ascii=False)
+
     def run_agent(data, config):
         agent_outcome = agent_runnable.invoke(data, config)
+        if isinstance(agent_outcome, AgentAction) and _has_recent_same_failed_action(data, agent_outcome):
+            agent_outcome = _tool_failure_finish(agent_outcome)
         return {'agent_outcome': agent_outcome}
 
     async def arun_agent(data, config):
         agent_outcome = await agent_runnable.ainvoke(data, config)
+        if isinstance(agent_outcome, AgentAction) and _has_recent_same_failed_action(data, agent_outcome):
+            agent_outcome = _tool_failure_finish(agent_outcome)
         return {'agent_outcome': agent_outcome}
 
     # Define the function to execute tools
@@ -207,7 +258,7 @@ def create_agent_executor(agent_runnable, tools, input_schema=None) -> CompiledS
                 result = tool_executor[action.tool].invoke(action.tool_input, config)
                 output.append(result)
             except Exception as e:
-                output.append(f"invoke tool {action.tool} failed: {str(e)[-50:]}")
+                output.append(_format_tool_exception(action.tool, e))
 
         return {
             'intermediate_steps': [(action, str(out)) for action, out in zip(agent_action, output)]
@@ -227,7 +278,7 @@ def create_agent_executor(agent_runnable, tools, input_schema=None) -> CompiledS
                 result = await tool_executor[action.tool].ainvoke(action.tool_input, config)
                 output.append(result)
             except Exception as e:
-                output.append(f"invoke tool {action.tool} failed: {str(e)[-50:]}")
+                output.append(_format_tool_exception(action.tool, e))
 
         return {
             'intermediate_steps': [(action, str(out)) for action, out in zip(agent_action, output)]
