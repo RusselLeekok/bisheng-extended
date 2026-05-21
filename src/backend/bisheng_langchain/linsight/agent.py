@@ -49,7 +49,7 @@ class LinsightAgent(BaseModel):
             knowledge_list_str = f"<知识库列表>\n{knowledge_list_str}\n</知识库列表>"
         return knowledge_list_str
 
-    async def _parse_sop_content(self, sop_prompt: str) -> AsyncIterator[ChatGenerationChunk]:
+    async def _parse_sop_content(self, sop_prompt: str, enable_thinking: bool = False) -> AsyncIterator[ChatGenerationChunk]:
         # Add logic to process the SOP string
         start_time = time.time()
         one = None
@@ -57,7 +57,7 @@ class LinsightAgent(BaseModel):
         sop_content = ""
         answer = ""
         split_tags = ["<Thought_END>", "</Thought_END>"]
-        async for one in self.llm.astream(sop_prompt):
+        async for one in self.llm.astream(sop_prompt, enable_thinking_override=enable_thinking):
             answer += f"{one.content}"
             if sop_flag:
                 yield one
@@ -79,7 +79,8 @@ class LinsightAgent(BaseModel):
             record_llm_prompt(self.llm, sop_prompt, answer, one,
                               time.time() - start_time, self.exec_config.debug_id)
 
-    async def generate_sop(self, sop: str, file_list: list[str] = None, knowledge_list: list[str] = None) \
+    async def generate_sop(self, sop: str, file_list: list[str] = None, knowledge_list: list[str] = None,
+                           enable_thinking: bool = False) \
             -> AsyncIterator[ChatGenerationChunk]:
         """
         Generate a Standard Operating Procedure (SOP) based on the provided SOP string.
@@ -94,14 +95,16 @@ class LinsightAgent(BaseModel):
         file_list_str = await self.parse_file_list_str(file_list)
         knowledge_list_str = await self.parse_knowledge_list_str(knowledge_list)
 
-        sop_prompt = SopPrompt.format(query=self.query, sop=sop, tools_str=tools_str, file_list_str=file_list_str,
-                                      knowledge_list_str=knowledge_list_str)
+        current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        sop_prompt = SopPrompt.format(query=self.query, sop=sop, current_time=current_time, tools_str=tools_str,
+                                      file_list_str=file_list_str, knowledge_list_str=knowledge_list_str)
         # Add logic to process the SOP string
-        async for one in self._parse_sop_content(sop_prompt):
+        async for one in self._parse_sop_content(sop_prompt, enable_thinking=enable_thinking):
             yield one
 
     async def feedback_sop(self, sop: str, feedback: str, history_summary: list[str] = None,
-                           file_list: list[str] = None, knowledge_list: list[str] = None) \
+                           file_list: list[str] = None, knowledge_list: list[str] = None,
+                           enable_thinking: bool = False) \
             -> AsyncIterator[ChatGenerationChunk]:
         """
         Provide feedback on the generated SOP.
@@ -123,10 +126,12 @@ class LinsightAgent(BaseModel):
         file_list_str = await self.parse_file_list_str(file_list)
         knowledge_list_str = await self.parse_knowledge_list_str(knowledge_list)
 
-        sop_prompt = FeedBackSopPrompt.format(query=self.query, sop=sop, feedback=feedback, tools_str=tools_str,
+        current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        sop_prompt = FeedBackSopPrompt.format(query=self.query, sop=sop, feedback=feedback,
+                                              current_time=current_time, tools_str=tools_str,
                                               history_summary=history_summary, file_list_str=file_list_str,
                                               knowledge_list_str=knowledge_list_str)
-        async for one in self._parse_sop_content(sop_prompt):
+        async for one in self._parse_sop_content(sop_prompt, enable_thinking=enable_thinking):
             yield one
 
     async def generate_task(self, sop: str) -> list[dict]:

@@ -74,6 +74,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
   const [isSearch, setIsSearch] = useRecoilState(store.isSearch);
   const [chatModel, setChatModel] = useRecoilState(store.chatModel);
   const [enableThinking, setEnableThinking] = useRecoilState(store.enableThinking);
+  const prevIsLingsiRef = useRef(false);
   // 组织知识库选中（多选）
   const [selectedOrgKbs, setSelectedOrgKbs] = useRecoilState(
     store.selectedOrgKbs
@@ -217,6 +218,13 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
       textAreaRef.current.focus();
     }
   }, [isSearching, disableInputs]);
+
+  useEffect(() => {
+    if (isLingsi && !prevIsLingsiRef.current) {
+      setEnableThinking(true);
+    }
+    prevIsLingsiRef.current = isLingsi;
+  }, [isLingsi, setEnableThinking]);
 
   useEffect(() => {
     if (textAreaRef.current) {

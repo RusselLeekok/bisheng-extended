@@ -194,9 +194,10 @@ export const useGenerateSop = (versionId, setVersionId, setVersions) => {
 
     // 生成会话
     const generateSop = (_versionId, sameSopId, linsightSubmission?: any) => {
-        const payload = {
+        const payload: any = {
             linsight_session_version_id: _versionId,
             feedback_content: linsightSubmission?.feedback,
+            enable_thinking: linsightSubmission?.enableThinking ?? false,
             reexecute: false
         }
         if (linsightSubmission) {
@@ -365,7 +366,7 @@ export const useGenerateSop = (versionId, setVersionId, setVersions) => {
                         });
                     });
                     // 开启生成sop
-                    generateSop(versionId, linsightSubmission.sameSopId)
+                    generateSop(versionId, linsightSubmission.sameSopId, linsightSubmission)
                 })
 
                 sse.addEventListener('open', () => {

@@ -53,6 +53,7 @@ export default function useSubmitMessage(helpers?: { clearDraft?: () => void }) 
           tools: data.tools,
           model: 'gpt-4',
           enableWebSearch: false,
+          enableThinking: data.enableThinking,
           useKnowledgeBase: true,
           orgKnowledgeBaseIds: data.knowledge?.orgKbIds ?? [],
         });

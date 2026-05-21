@@ -361,7 +361,8 @@ class LinsightWorkbenchImpl:
                            reexecute: bool = False,
                            login_user: Optional[UserPayload] = None,
                            knowledge_list: List[KnowledgeRead] = None,
-                           example_sop: Optional[str] = None) -> AsyncGenerator[Dict, None]:
+                           example_sop: Optional[str] = None,
+                           enable_thinking: bool = False) -> AsyncGenerator[Dict, None]:
         """
         BuatSOPContents
 
@@ -407,7 +408,7 @@ class LinsightWorkbenchImpl:
             content = ""
             async for res in cls._generate_sop_content(
                     agent, session_version, feedback_content, history_summary, knowledge_list, example_sop=example_sop,
-                    login_user=login_user
+                    login_user=login_user, enable_thinking=enable_thinking
             ):
                 if isinstance(res, cls.SearchSOPError):
                     yield res.error_class.to_sse_event(event="search_sop_error")
@@ -545,13 +546,15 @@ class LinsightWorkbenchImpl:
                                     history_summary: List[str],
                                     knowledge_list: List[KnowledgeRead] = None,
                                     example_sop: str = None,
-                                    login_user: Optional[UserPayload] = None
+                                    login_user: Optional[UserPayload] = None,
+                                    enable_thinking: bool = False
                                     ) -> AsyncGenerator:
         """BuatSOPContents"""
         file_list = await cls.prepare_file_list(session_version)
         knowledge_list = await cls.prepare_knowledge_list(knowledge_list)
         if example_sop:
-            async for res in agent.generate_sop(sop=example_sop, file_list=file_list, knowledge_list=knowledge_list):
+            async for res in agent.generate_sop(sop=example_sop, file_list=file_list, knowledge_list=knowledge_list,
+                                                enable_thinking=enable_thinking):
                 yield res
         elif feedback_content is None:
             # RetrieveSOPTemplates
@@ -570,7 +573,8 @@ class LinsightWorkbenchImpl:
                 for sop in sop_template if sop.page_content
             ])
 
-            async for res in agent.generate_sop(sop=sop_template, file_list=file_list, knowledge_list=knowledge_list):
+            async for res in agent.generate_sop(sop=sop_template, file_list=file_list, knowledge_list=knowledge_list,
+                                                enable_thinking=enable_thinking):
                 yield res
         else:
 
@@ -581,7 +585,8 @@ class LinsightWorkbenchImpl:
                     feedback=feedback_content,
                     history_summary=history_summary if history_summary else None,
                     file_list=file_list,
-                    knowledge_list=knowledge_list
+                    knowledge_list=knowledge_list,
+                    enable_thinking=enable_thinking
             ):
                 yield res
 

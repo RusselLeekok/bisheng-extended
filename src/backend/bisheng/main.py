@@ -22,9 +22,13 @@ from bisheng.utils.http_middleware import CustomMiddleware, WebSocketLoggingMidd
 from bisheng.utils.threadpool import thread_pool
 
 _celery_worker_process: subprocess.Popen | None = None
+_linsight_worker_process: subprocess.Popen | None = None
 _BACKEND_ROOT = Path(__file__).resolve().parents[1]
 _CELERY_WORKER_ALIVE_KEY = 'celery_worker_alive_queues'
 _CELERY_WORKER_ALIVE_TIMEOUT = 30
+_LINSIGHT_WORKER_HEARTBEAT_PATTERN = 'linsight:node:heartbeat:*'
+_LINSIGHT_WORKER_NUM = 1
+_LINSIGHT_WORKER_MAX_CONCURRENCY = 1
 
 
 def _is_celery_worker_alive(queue: str = 'knowledge_celery') -> bool:
@@ -68,6 +72,59 @@ def _stop_celery_worker(process: subprocess.Popen | None):
         process.wait(timeout=5)
 
 
+def _is_linsight_worker_alive() -> bool:
+    try:
+        from bisheng.core.cache.redis_manager import get_redis_client_sync
+
+        redis_client = get_redis_client_sync()
+        redis_connection = getattr(redis_client, 'connection', None)
+        if redis_connection is None:
+            return False
+        heartbeat_keys = redis_connection.keys(_LINSIGHT_WORKER_HEARTBEAT_PATTERN)
+        return bool(heartbeat_keys)
+    except Exception as exc:
+        logger.warning('check_linsight_worker_alive_failed error={}', exc)
+        return False
+
+
+def _start_linsight_worker() -> subprocess.Popen | None:
+    if _is_linsight_worker_alive():
+        logger.info('linsight worker already alive, skip auto start')
+        return None
+
+    logger.info(
+        'auto_start_linsight_worker cwd={} worker_num={} max_concurrency={}',
+        _BACKEND_ROOT,
+        _LINSIGHT_WORKER_NUM,
+        _LINSIGHT_WORKER_MAX_CONCURRENCY,
+    )
+    return subprocess.Popen(
+        [
+            sys.executable,
+            '-m',
+            'bisheng.linsight.worker',
+            '--worker_num',
+            str(_LINSIGHT_WORKER_NUM),
+            '--max_concurrency',
+            str(_LINSIGHT_WORKER_MAX_CONCURRENCY),
+        ],
+        cwd=str(_BACKEND_ROOT),
+    )
+
+
+def _stop_linsight_worker(process: subprocess.Popen | None):
+    if not process or process.poll() is not None:
+        return
+    logger.info('auto_stop_linsight_worker pid={}', process.pid)
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        logger.warning('linsight worker did not stop in time, killing pid={}', process.pid)
+        process.kill()
+        process.wait(timeout=5)
+
+
 def handle_http_exception(req: Request, exc: Exception) -> ORJSONResponse:
     if isinstance(exc, HTTPException):
         msg = {
@@ -101,15 +158,17 @@ _EXCEPTION_HANDLERS = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _celery_worker_process
+    global _celery_worker_process, _linsight_worker_process
     await initialize_app_context(config=settings)
     initialize_services()
     await init_default_data()
     _celery_worker_process = _start_celery_worker()
+    _linsight_worker_process = _start_linsight_worker()
     # LangfuseInstance.update()
     try:
         yield
     finally:
+        _stop_linsight_worker(_linsight_worker_process)
         _stop_celery_worker(_celery_worker_process)
         teardown_services()
         thread_pool.tear_down()

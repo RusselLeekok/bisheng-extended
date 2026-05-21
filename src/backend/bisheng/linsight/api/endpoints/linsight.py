@@ -210,6 +210,7 @@ async def generate_sop(
         previous_session_version_id: str = Body(None, description="Previous Invisible Conversation VersionID"),
         feedback_content: str = Body(None, description="User feedback content"),
         reexecute: bool = Body(False, description="Whether to rerun the buildSOP"),
+        enable_thinking: bool = Body(False, description="Whether to enable deep thinking for SOP generation"),
         sop_id: int = Body(None, description="Featured Cases'ID"),
         example_session_version_id: str = Body(default=None, description="Reference Cases'linsight_version_id"),
         login_user: UserPayload = Depends(UserPayload.get_login_user)) -> EventSourceResponse:
@@ -264,7 +265,8 @@ async def generate_sop(
             reexecute=reexecute,
             login_user=login_user,
             knowledge_list=res,
-            example_sop=example_sop
+            example_sop=example_sop,
+            enable_thinking=enable_thinking
         )
 
         async for event in sop_generate:
@@ -979,6 +981,7 @@ class IntegratedExecuteRequestBody(BaseModel):
     tool_ids: List[int] = Body(None, description="Selected ToolsIDVertical")
     org_knowledge_enabled: bool = Body(False, description="Whether to enable organization knowledge base")
     personal_knowledge_enabled: bool = Body(False, description="Whether or not to enable Personal Knowledge Base")
+    enable_thinking: bool = Body(False, description="Whether to enable deep thinking for SOP generation")
     # Generate Inspiration OnlySOPNo
     only_generate_sop: bool = Body(False, description="Whether to generate onlySOPNo")
 
@@ -1246,7 +1249,8 @@ async def integrated_execute(
                         feedback_content=None,
                         reexecute=False,
                         login_user=login_user,
-                        knowledge_list=knowledge_res
+                        knowledge_list=knowledge_res,
+                        enable_thinking=body_param.enable_thinking
                     )
 
                     async for event in sop_generate:

@@ -677,7 +677,76 @@ class LLMService:
         config = await ConfigDao.aget_config(ConfigKeyEnum.LINSIGHT_LLM)
         if config:
             ret = json.loads(config.value)
-        return WorkbenchModelConfig(**ret)
+        workbench_config = WorkbenchModelConfig(**ret)
+        await cls._apply_daily_model_config(workbench_config)
+        return workbench_config
+
+    @classmethod
+    async def _apply_daily_model_config(cls, workbench_config: WorkbenchModelConfig) -> None:
+        daily_model = await cls._get_daily_workstation_model()
+        if daily_model:
+            workbench_config.task_model = daily_model
+
+        knowledge_llm = cls.get_knowledge_llm()
+        workbench_config.embedding_model = await cls._get_ws_model_by_id(knowledge_llm.embedding_model_id)
+
+        config = await ConfigDao.aget_config(ConfigKeyEnum.WORKSTATION)
+        workstation_config = cls._parse_workstation_config(config)
+        voice_input = workstation_config.get("voiceInput") or {}
+        if isinstance(voice_input, dict):
+            workbench_config.asr_model = await cls._get_ws_model_by_id(voice_input.get("model"))
+        else:
+            workbench_config.asr_model = None
+
+        workbench_config.tts_model = await cls._get_daily_tts_model(workstation_config)
+
+    @classmethod
+    async def _get_daily_workstation_model(cls) -> Optional[WSModel]:
+        config = await ConfigDao.aget_config(ConfigKeyEnum.WORKSTATION)
+        workstation_config = cls._parse_workstation_config(config)
+
+        models = workstation_config.get("models")
+        if isinstance(models, list) and models:
+            model = models[0]
+            if isinstance(model, dict) and model.get("id"):
+                return WSModel(
+                    key=model.get("key"),
+                    id=str(model["id"]),
+                    name=model.get("name"),
+                    displayName=model.get("displayName")
+                )
+        if isinstance(models, str) and models.strip():
+            return await cls._get_ws_model_by_id(models.strip()) or WSModel(id=models.strip())
+        return None
+
+    @classmethod
+    def _parse_workstation_config(cls, config: Optional[Config]) -> Dict:
+        if not config:
+            return {}
+        try:
+            return json.loads(config.value)
+        except json.JSONDecodeError:
+            return {}
+
+    @classmethod
+    async def _get_ws_model_by_id(cls, model_id: Optional[int | str]) -> Optional[WSModel]:
+        if not model_id:
+            return None
+        model = await LLMDao.aget_model_by_id(int(model_id))
+        if not model:
+            return WSModel(id=str(model_id))
+        return WSModel(
+            id=str(model.id),
+            name=model.name,
+            displayName=model.model_name
+        )
+
+    @classmethod
+    async def _get_daily_tts_model(cls, workstation_config: Dict) -> Optional[WSModel]:
+        tts_config = workstation_config.get("tts") or workstation_config.get("textToSpeech")
+        if isinstance(tts_config, dict):
+            return await cls._get_ws_model_by_id(tts_config.get("model"))
+        return None
 
     @classmethod
     async def invoke_workbench_asr(cls, login_user: UserPayload, file: UploadFile) -> str:
