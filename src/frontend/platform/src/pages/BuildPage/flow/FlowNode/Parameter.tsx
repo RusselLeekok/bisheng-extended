@@ -30,6 +30,7 @@ import VarSelectItem, { VarSelectSingleItem } from "./component/VarSelectItem";
 import VarTextareaItem from "./component/VarTextareaItem";
 import VarTextareaUploadItem from "./component/VarTextareaUploadItem";
 import GlobalVarItem from "./component/GlobalVarItem";
+import HttpConfigItem from "./component/HttpConfigItem";
 
 export default function Parameter({
     node,
@@ -257,6 +258,17 @@ export default function Parameter({
                 i18nPrefix={i18nPrefix}
             />
         );
+        case 'http_request_config':
+            return (
+                <HttpConfigItem
+                    nodeId={nodeId}
+                    data={item}
+                    onChange={handleOnNewValue}
+                    onValidate={bindValidate}
+                    onVarEvent={bindVarValidate}
+                    i18nPrefix={i18nPrefix}
+                />
+            );
         default:
             return <div>Unsupported parameter type,{item.type}</div>;
     }

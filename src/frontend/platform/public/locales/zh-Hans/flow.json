@@ -276,8 +276,9 @@
   "sqlAgentToolIntro": "## sqlagent 数据库工具介绍\n1. 使用自然语言精确的描述用户查询需求，将该描述作为参数 query 的值，调用 sqlagent 工具；\n2. 如果用户有多条查询需求，多次调用sqlagent。",
   "node": {
     "custom_api_tool": {
-      "name": "自定义 API 工具",
-      "description": "创建临时使用的 API 工具，支持可视化表单或 OpenAPI Schema 规范。",
+      "name": "HTTP请求",
+      "description": "支持类似 Postman 的全面 HTTP 请求配置，支持 Headers、Params、Body、鉴权、重试及异常忽略等。",
+      "HTTP请求设置": "HTTP请求设置",
       "基础设置": "基础设置",
       "鉴权设置": "鉴权设置",
       "出参": "出参",

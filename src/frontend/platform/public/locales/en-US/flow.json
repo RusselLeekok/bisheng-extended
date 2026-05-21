@@ -275,8 +275,9 @@
   "sqlAgentToolIntro": "## SQLAgent Database Tool Intro\n1. Use natural language to accurately describe the user's query needs, and use this description as the value for the 'query' parameter to invoke the sqlagent tool;\n2. If the user has multiple query requirements, invoke sqlagent multiple times separately.",
   "node": {
     "custom_api_tool": {
-      "name": "Custom API Tool",
-      "description": "Create temporary API tools, supporting visual form configuration or importing OpenAPI Schema.",
+      "name": "HTTP Request",
+      "description": "Create a custom HTTP request node, supporting visual configuration of URL, headers, body, auth, and retry settings.",
+      "HTTP请求设置": "HTTP Request Settings",
       "基础设置": "Basic Settings",
       "鉴权设置": "Auth Settings",
       "出参": "Output Parameters",

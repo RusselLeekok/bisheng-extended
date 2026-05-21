@@ -274,8 +274,9 @@
   "sqlAgentToolIntro": "## sqlagent データベースツール紹介\n1. 自然言語でユーザーのクエリ要件を正確に記述し、その記述をパラメータ query の値として使用して sqlagent ツールを呼び出してください。\n2. ユーザーのクエリ要件が複数ある場合は、sqlagent を数回に分けて呼び出してください。",
   "node": {
     "custom_api_tool": {
-      "name": "カスタム API ツール",
-      "description": "一時的な API ツールを作成し、ビジュアルフォーム構成または OpenAPI Schema のインポートをサポートします。",
+      "name": "HTTP リクエスト",
+      "description": "PostmanライクなHTTPリクエスト設定をサポートし、Headers、Params、Body、認証、リトライ、例外処理などの設定が可能です。",
+      "HTTP请求设置": "HTTPリクエスト設定",
       "基础设置": "基本設定",
       "鉴权设置": "認証設定",
       "出参": "出力パラメータ",

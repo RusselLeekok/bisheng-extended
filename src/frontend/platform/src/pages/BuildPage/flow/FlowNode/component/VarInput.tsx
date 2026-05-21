@@ -423,7 +423,7 @@ export default function VarInput({
                 }}
                 onKeyDown={(e) => {
                     // 唤起插入变量
-                    if (e.key === '{') {
+                    if (e.key === '{' || e.key === '/') {
                         requestAnimationFrame(() => {
                             selectVarRef.current.open(true);
                         });
