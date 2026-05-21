@@ -8,6 +8,13 @@ import { LoadingIcon } from "~/components/ui/icon/Loading";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "~/components/ui/Tooltip2";
 import { downloadFile } from "~/utils";
 
+const resolveAssetUrl = (url?: string) => {
+    if (!url) return '';
+    if (/^https?:\/\//i.test(url)) return url;
+    const baseUrl = (__APP_ENV__.BASE_URL || '').replace(/\/$/, '');
+    return `${baseUrl}${url.startsWith('/') ? url : `/${url}`}`;
+};
+
 // 顶部答案区
 const Anwser = ({ id, msg, onInit, onAdd, fullScreen = false }) => {
     const [html, setHtml] = useState('')
@@ -224,6 +231,7 @@ const ResultPanne = ({ chatId, words, data, onClose, onAdd, children, fullScreen
 export const ResouceContent = ({ data, setOpen, fullScreen = false }) => {
 
     const { t } = useTranslation()
+    const loadingIconUrl = resolveAssetUrl((window as any).BRAND_CONFIG?.loadingIcon || '/assets/loading.gif')
 
     const [keywords, setKeywords] = useState([])
     const handleAddWord = (word: string) => {
@@ -247,7 +255,11 @@ export const ResouceContent = ({ data, setOpen, fullScreen = false }) => {
     return <div className="relative">
         {
             loading && <div className="absolute w-full h-full top-0 left-0 flex justify-center items-center z-10 bg-[rgba(255,255,255,0.6)] dark:bg-blur-shared">
-                <LoadingIcon />
+                {loadingIconUrl ? (
+                    <img src={loadingIconUrl} className="h-20 w-20 object-contain" alt="" />
+                ) : (
+                    <LoadingIcon />
+                )}
             </div>
         }
         <Anwser
