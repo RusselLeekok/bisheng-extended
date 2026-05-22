@@ -123,7 +123,6 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
         return { ...defaultVal, ...data.value };
     });
 
-    const [activeTab, setActiveTab] = useState<"headers" | "params" | "body">("headers");
     const [curlInput, setCurlInput] = useState("");
     const [isCurlOpen, setIsCurlOpen] = useState(false);
     const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -414,264 +413,262 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
                 </div>
             </div>
 
-            {/* 2. 选项卡：HEADERS / PARAMS / BODY */}
-            <div className="flex flex-col gap-2 mt-2">
-                <div className="flex border-b border-gray-200 dark:border-gray-800 gap-1 pb-1">
-                    {(["headers", "params", "body"] as const).map((tab) => (
-                        <button
-                            key={tab}
-                            onClick={() => setActiveTab(tab)}
-                            className={`px-3 py-1 text-xs font-semibold rounded-md transition-all ${
-                                activeTab === tab
-                                    ? "bg-primary/10 text-primary border border-primary/20"
-                                    : "text-muted-foreground hover:bg-muted/50"
-                            }`}
+            {/* 2. HEADERS / PARAMS / BODY 竖向排列同时显示 */}
+            <div className="flex flex-col gap-4 mt-2">
+                {/* Headers 面板 */}
+                <div className="flex flex-col gap-2 border border-gray-200 dark:border-gray-800 rounded-lg p-3 bg-muted/5">
+                    <div className="text-xs font-bold text-muted-foreground flex items-center gap-1.5 pb-2 border-b border-gray-100 dark:border-gray-850">
+                        <span>HEADERS</span>
+                        {config.headers.length > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-semibold">
+                                {config.headers.length}
+                            </span>
+                        )}
+                    </div>
+                    <div className="flex flex-col gap-2 pt-1">
+                        <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-muted-foreground px-1">
+                            <div className="col-span-5">键</div>
+                            <div className="col-span-6">值</div>
+                            <div className="col-span-1"></div>
+                        </div>
+                        {config.headers.map((item, index) => (
+                            <div key={index} className="grid grid-cols-12 gap-2 items-center">
+                                <div className="col-span-5">
+                                    <Input
+                                        value={item.key}
+                                        placeholder="键"
+                                        onChange={(e) => updateHeader(index, "key", e.target.value)}
+                                        className="h-8"
+                                    />
+                                </div>
+                                <div className="col-span-6">
+                                    <VarInput
+                                        nodeId={nodeId}
+                                        itemKey={`headers.${index}.value`}
+                                        placeholder="键入 '/' 键快速插入变量"
+                                        paramItem={data}
+                                        mini={true}
+                                        value={item.value}
+                                        onChange={(val) => updateHeader(index, "value", val)}
+                                    />
+                                </div>
+                                <div className="col-span-1 flex justify-center">
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        onClick={() => deleteHeader(index)}
+                                        className="h-8 w-8 hover:text-red-500"
+                                    >
+                                        <Trash2 size={14} />
+                                    </Button>
+                                </div>
+                            </div>
+                        ))}
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={addHeader}
+                            className="h-8 text-xs border-dashed w-fit mt-1 gap-1"
                         >
-                            {tab.toUpperCase()}
-                            {tab === "headers" && config.headers.length > 0 && ` (${config.headers.length})`}
-                            {tab === "params" && config.params.length > 0 && ` (${config.params.length})`}
-                        </button>
-                    ))}
+                            <Plus size={12} /> 添加 Header
+                        </Button>
+                    </div>
                 </div>
 
-                {/* Tab 内容区 */}
-                <div className="min-h-36 max-h-72 overflow-y-auto pr-1">
-                    {/* Headers 面板 */}
-                    {activeTab === "headers" && (
-                        <div className="flex flex-col gap-2">
-                            <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-muted-foreground px-1">
-                                <div className="col-span-5">键</div>
-                                <div className="col-span-6">值</div>
-                                <div className="col-span-1"></div>
-                            </div>
-                            {config.headers.map((item, index) => (
-                                <div key={index} className="grid grid-cols-12 gap-2 items-center">
-                                    <div className="col-span-5">
-                                        <Input
-                                            value={item.key}
-                                            placeholder="键"
-                                            onChange={(e) => updateHeader(index, "key", e.target.value)}
-                                            className="h-8"
-                                        />
-                                    </div>
-                                    <div className="col-span-6">
-                                        <VarInput
-                                            nodeId={nodeId}
-                                            itemKey={`headers.${index}.value`}
-                                            placeholder="键入 '/' 键快速插入变量"
-                                            paramItem={data}
-                                            mini={true}
-                                            value={item.value}
-                                            onChange={(val) => updateHeader(index, "value", val)}
-                                        />
-                                    </div>
-                                    <div className="col-span-1 flex justify-center">
-                                        <Button
-                                            size="icon"
-                                            variant="ghost"
-                                            onClick={() => deleteHeader(index)}
-                                            className="h-8 w-8 hover:text-red-500"
-                                        >
-                                            <Trash2 size={14} />
-                                        </Button>
-                                    </div>
-                                </div>
-                            ))}
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={addHeader}
-                                className="h-8 text-xs border-dashed w-fit mt-1 gap-1"
-                            >
-                                <Plus size={12} /> 添加 Header
-                            </Button>
+                {/* Params 面板 */}
+                <div className="flex flex-col gap-2 border border-gray-200 dark:border-gray-800 rounded-lg p-3 bg-muted/5">
+                    <div className="text-xs font-bold text-muted-foreground flex items-center gap-1.5 pb-2 border-b border-gray-100 dark:border-gray-850">
+                        <span>PARAMS</span>
+                        {config.params.length > 0 && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-semibold">
+                                {config.params.length}
+                            </span>
+                        )}
+                    </div>
+                    <div className="flex flex-col gap-2 pt-1">
+                        <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-muted-foreground px-1">
+                            <div className="col-span-5">键</div>
+                            <div className="col-span-6">值</div>
+                            <div className="col-span-1"></div>
                         </div>
-                    )}
-
-                    {/* Params 面板 */}
-                    {activeTab === "params" && (
-                        <div className="flex flex-col gap-2">
-                            <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-muted-foreground px-1">
-                                <div className="col-span-5">键</div>
-                                <div className="col-span-6">值</div>
-                                <div className="col-span-1"></div>
-                            </div>
-                            {config.params.map((item, index) => (
-                                <div key={index} className="grid grid-cols-12 gap-2 items-center">
-                                    <div className="col-span-5">
-                                        <Input
-                                            value={item.key}
-                                            placeholder="键"
-                                            onChange={(e) => updateParam(index, "key", e.target.value)}
-                                            className="h-8"
-                                        />
-                                    </div>
-                                    <div className="col-span-6">
-                                        <VarInput
-                                            nodeId={nodeId}
-                                            itemKey={`params.${index}.value`}
-                                            placeholder="键入 '/' 键快速插入变量"
-                                            paramItem={data}
-                                            mini={true}
-                                            value={item.value}
-                                            onChange={(val) => updateParam(index, "value", val)}
-                                        />
-                                    </div>
-                                    <div className="col-span-1 flex justify-center">
-                                        <Button
-                                            size="icon"
-                                            variant="ghost"
-                                            onClick={() => deleteParam(index)}
-                                            className="h-8 w-8 hover:text-red-500"
-                                        >
-                                            <Trash2 size={14} />
-                                        </Button>
-                                    </div>
+                        {config.params.map((item, index) => (
+                            <div key={index} className="grid grid-cols-12 gap-2 items-center">
+                                <div className="col-span-5">
+                                    <Input
+                                        value={item.key}
+                                        placeholder="键"
+                                        onChange={(e) => updateParam(index, "key", e.target.value)}
+                                        className="h-8"
+                                    />
                                 </div>
-                            ))}
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={addParam}
-                                className="h-8 text-xs border-dashed w-fit mt-1 gap-1"
-                            >
-                                <Plus size={12} /> 添加 Query 参数
-                            </Button>
-                        </div>
-                    )}
-
-                    {/* Body 面板 */}
-                    {activeTab === "body" && (
-                        <div className="flex flex-col gap-3">
-                            {/* Body 类型单选配置 */}
-                            <div className="flex flex-wrap gap-2 p-1 bg-muted/30 rounded-md border border-gray-100 dark:border-gray-800 w-fit">
-                                {["none", "form-data", "x-www-form-urlencoded", "JSON", "raw", "binary"].map((bt) => (
-                                    <label
-                                        key={bt}
-                                        className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-xs cursor-pointer select-none border transition-all ${
-                                            config.body_type === bt
-                                                ? "bg-background text-primary border-primary/20 font-medium shadow-sm"
-                                                : "border-transparent text-muted-foreground hover:text-foreground"
-                                        }`}
+                                <div className="col-span-6">
+                                    <VarInput
+                                        nodeId={nodeId}
+                                        itemKey={`params.${index}.value`}
+                                        placeholder="键入 '/' 键快速插入变量"
+                                        paramItem={data}
+                                        mini={true}
+                                        value={item.value}
+                                        onChange={(val) => updateParam(index, "value", val)}
+                                    />
+                                </div>
+                                <div className="col-span-1 flex justify-center">
+                                    <Button
+                                        size="icon"
+                                        variant="ghost"
+                                        onClick={() => deleteParam(index)}
+                                        className="h-8 w-8 hover:text-red-500"
                                     >
-                                        <input
-                                            type="radio"
-                                            name="body_type"
-                                            checked={config.body_type === bt}
-                                            onChange={() => handleConfigChange("body_type", bt)}
-                                            className="hidden"
-                                        />
-                                        {bt}
-                                    </label>
-                                ))}
+                                        <Trash2 size={14} />
+                                    </Button>
+                                </div>
                             </div>
+                        ))}
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={addParam}
+                            className="h-8 text-xs border-dashed w-fit mt-1 gap-1"
+                        >
+                            <Plus size={12} /> 添加 Query 参数
+                        </Button>
+                    </div>
+                </div>
 
-                            {/* Body 具体编辑面板 */}
-                            <div className="mt-1">
-                                {config.body_type === "none" && (
-                                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground py-4 justify-center">
-                                        <Info size={14} /> 该请求没有 Body 请求体
-                                    </div>
-                                )}
-
-                                {config.body_type === "JSON" && (
-                                    <div className="flex flex-col gap-1">
-                                        <Label className="text-xs text-muted-foreground font-semibold mb-1">
-                                            JSON 请求体 <span className="text-red-500">*</span>
-                                        </Label>
-                                        <VarInput
-                                            nodeId={nodeId}
-                                            itemKey="body_json"
-                                            placeholder="在此编写 JSON 格式参数，支持 '{' 插入变量..."
-                                            paramItem={data}
-                                            value={config.body_json}
-                                            onChange={(val) => handleConfigChange("body_json", val)}
-                                        />
-                                    </div>
-                                )}
-
-                                {config.body_type === "raw" && (
-                                    <div className="flex flex-col gap-1">
-                                        <Label className="text-xs text-muted-foreground font-semibold mb-1">Raw 请求文本</Label>
-                                        <VarInput
-                                            nodeId={nodeId}
-                                            itemKey="body_raw"
-                                            placeholder="在此编写 raw 文本请求体，支持 '{' 插入变量..."
-                                            paramItem={data}
-                                            value={config.body_raw}
-                                            onChange={(val) => handleConfigChange("body_raw", val)}
-                                        />
-                                    </div>
-                                )}
-
-                                {config.body_type === "binary" && (
-                                    <div className="flex flex-col gap-1.5">
-                                        <Label className="text-xs text-muted-foreground font-semibold">二进制文件路径 / 变量引用</Label>
-                                        <VarInput
-                                            nodeId={nodeId}
-                                            itemKey="body_binary"
-                                            placeholder="输入文件引用变量，或二进制文件来源"
-                                            paramItem={data}
-                                            mini={true}
-                                            value={config.body_binary}
-                                            onChange={(val) => handleConfigChange("body_binary", val)}
-                                        />
-                                    </div>
-                                )}
-
-                                {(config.body_type === "form-data" || config.body_type === "x-www-form-urlencoded") && (
-                                    <div className="flex flex-col gap-2">
-                                        <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-muted-foreground px-1">
-                                            <div className="col-span-5">键</div>
-                                            <div className="col-span-6">值</div>
-                                            <div className="col-span-1"></div>
-                                        </div>
-                                        {(config.body_type === "form-data" ? (config.body_form_data || []) : (config.body_urlencoded || [])).map((item, index) => (
-                                            <div key={index} className="grid grid-cols-12 gap-2 items-center">
-                                                <div className="col-span-5">
-                                                    <Input
-                                                        value={item.key}
-                                                        placeholder="键"
-                                                        onChange={(e) => updateBodyParam(config.body_type === "form-data" ? "body_form_data" : "body_urlencoded", index, "key", e.target.value)}
-                                                        className="h-8"
-                                                    />
-                                                </div>
-                                                <div className="col-span-6">
-                                                    <VarInput
-                                                        nodeId={nodeId}
-                                                        itemKey={`${config.body_type}.${index}.value`}
-                                                        placeholder="键入 '/' 键快速插入变量"
-                                                        paramItem={data}
-                                                        mini={true}
-                                                        value={item.value}
-                                                        onChange={(val) => updateBodyParam(config.body_type === "form-data" ? "body_form_data" : "body_urlencoded", index, "value", val)}
-                                                    />
-                                                </div>
-                                                <div className="col-span-1 flex justify-center">
-                                                    <Button
-                                                        size="icon"
-                                                        variant="ghost"
-                                                        onClick={() => deleteBodyParam(config.body_type === "form-data" ? "body_form_data" : "body_urlencoded", index)}
-                                                        className="h-8 w-8 hover:text-red-500"
-                                                    >
-                                                        <Trash2 size={14} />
-                                                    </Button>
-                                                </div>
-                                            </div>
-                                        ))}
-                                        <Button
-                                            size="sm"
-                                            variant="outline"
-                                            onClick={() => addBodyParam(config.body_type === "form-data" ? "body_form_data" : "body_urlencoded")}
-                                            className="h-8 text-xs border-dashed w-fit mt-1 gap-1"
-                                        >
-                                            <Plus size={12} /> 添加 Parameter
-                                        </Button>
-                                    </div>
-                                )}
-                            </div>
+                {/* Body 面板 */}
+                <div className="flex flex-col gap-2 border border-gray-200 dark:border-gray-800 rounded-lg p-3 bg-muted/5">
+                    <div className="text-xs font-bold text-muted-foreground flex items-center gap-1.5 pb-2 border-b border-gray-100 dark:border-gray-850 mb-1">
+                        <span>BODY</span>
+                    </div>
+                    <div className="flex flex-col gap-3">
+                        {/* Body 类型单选配置 */}
+                        <div className="flex flex-wrap gap-2 p-1 bg-muted/30 rounded-md border border-gray-100 dark:border-gray-800 w-fit">
+                            {["none", "form-data", "x-www-form-urlencoded", "JSON", "raw", "binary"].map((bt) => (
+                                <label
+                                    key={bt}
+                                    className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-xs cursor-pointer select-none border transition-all ${
+                                        config.body_type === bt
+                                            ? "bg-background text-primary border-primary/20 font-medium shadow-sm"
+                                            : "border-transparent text-muted-foreground hover:text-foreground"
+                                    }`}
+                                >
+                                    <input
+                                        type="radio"
+                                        name="body_type"
+                                        checked={config.body_type === bt}
+                                        onChange={() => handleConfigChange("body_type", bt)}
+                                        className="hidden"
+                                    />
+                                    {bt}
+                                </label>
+                            ))}
                         </div>
-                    )}
+
+                        {/* Body 具体编辑面板 */}
+                        <div className="mt-1">
+                            {config.body_type === "none" && (
+                                <div className="flex items-center gap-1.5 text-xs text-muted-foreground py-4 justify-center">
+                                    <Info size={14} /> 该请求没有 Body 请求体
+                                </div>
+                            )}
+
+                            {config.body_type === "JSON" && (
+                                <div className="flex flex-col gap-1">
+                                    <Label className="text-xs text-muted-foreground font-semibold mb-1">
+                                        JSON 请求体 <span className="text-red-500">*</span>
+                                    </Label>
+                                    <VarInput
+                                        nodeId={nodeId}
+                                        itemKey="body_json"
+                                        placeholder="在此编写 JSON 格式参数，支持 '{' 插入变量..."
+                                        paramItem={data}
+                                        value={config.body_json}
+                                        onChange={(val) => handleConfigChange("body_json", val)}
+                                    />
+                                </div>
+                            )}
+
+                            {config.body_type === "raw" && (
+                                <div className="flex flex-col gap-1">
+                                    <Label className="text-xs text-muted-foreground font-semibold mb-1">Raw 请求文本</Label>
+                                    <VarInput
+                                        nodeId={nodeId}
+                                        itemKey="body_raw"
+                                        placeholder="在此编写 raw 文本请求体，支持 '{' 插入变量..."
+                                        paramItem={data}
+                                        value={config.body_raw}
+                                        onChange={(val) => handleConfigChange("body_raw", val)}
+                                    />
+                                </div>
+                            )}
+
+                            {config.body_type === "binary" && (
+                                <div className="flex flex-col gap-1.5">
+                                    <Label className="text-xs text-muted-foreground font-semibold">二进制文件路径 / 变量引用</Label>
+                                    <VarInput
+                                        nodeId={nodeId}
+                                        itemKey="body_binary"
+                                        placeholder="输入文件引用变量，或二进制文件来源"
+                                        paramItem={data}
+                                        mini={true}
+                                        value={config.body_binary}
+                                        onChange={(val) => handleConfigChange("body_binary", val)}
+                                    />
+                                </div>
+                            )}
+
+                            {(config.body_type === "form-data" || config.body_type === "x-www-form-urlencoded") && (
+                                <div className="flex flex-col gap-2">
+                                    <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-muted-foreground px-1">
+                                        <div className="col-span-5">键</div>
+                                        <div className="col-span-6">值</div>
+                                        <div className="col-span-1"></div>
+                                    </div>
+                                    {(config.body_type === "form-data" ? (config.body_form_data || []) : (config.body_urlencoded || [])).map((item, index) => (
+                                        <div key={index} className="grid grid-cols-12 gap-2 items-center">
+                                            <div className="col-span-5">
+                                                <Input
+                                                    value={item.key}
+                                                    placeholder="键"
+                                                    onChange={(e) => updateBodyParam(config.body_type === "form-data" ? "body_form_data" : "body_urlencoded", index, "key", e.target.value)}
+                                                    className="h-8"
+                                                />
+                                            </div>
+                                            <div className="col-span-6">
+                                                <VarInput
+                                                    nodeId={nodeId}
+                                                    itemKey={`${config.body_type}.${index}.value`}
+                                                    placeholder="键入 '/' 键快速插入变量"
+                                                    paramItem={data}
+                                                    mini={true}
+                                                    value={item.value}
+                                                    onChange={(val) => updateBodyParam(config.body_type === "form-data" ? "body_form_data" : "body_urlencoded", index, "value", val)}
+                                                />
+                                            </div>
+                                            <div className="col-span-1 flex justify-center">
+                                                <Button
+                                                    size="icon"
+                                                    variant="ghost"
+                                                    onClick={() => deleteBodyParam(config.body_type === "form-data" ? "body_form_data" : "body_urlencoded", index)}
+                                                    className="h-8 w-8 hover:text-red-500"
+                                                >
+                                                    <Trash2 size={14} />
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    ))}
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => addBodyParam(config.body_type === "form-data" ? "body_form_data" : "body_urlencoded")}
+                                        className="h-8 text-xs border-dashed w-fit mt-1 gap-1"
+                                    >
+                                        <Plus size={12} /> 添加 Parameter
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -690,14 +687,14 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
 
                 {/* 超时设置 */}
                 <div className="flex justify-between items-center h-8">
-                    <Label className="text-xs font-semibold">超时设置 (秒)</Label>
+                    <Label className="text-xs font-semibold whitespace-nowrap">超时设置 (秒)</Label>
                     <Input
                         type="number"
                         min={1}
                         max={600}
                         value={config.timeout}
                         onChange={(e) => handleConfigChange("timeout", parseInt(e.target.value) || 60)}
-                        className="w-24 h-8 text-center"
+                        className="w-24 h-8 text-center ml-auto"
                     />
                 </div>
 

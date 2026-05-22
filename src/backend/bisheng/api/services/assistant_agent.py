@@ -23,6 +23,7 @@ from bisheng.common.errcode.llm import ToolCallingNotEnabledError
 from bisheng.common.services.config_service import settings as bisheng_settings
 from bisheng.database.models.assistant import Assistant, AssistantLink, AssistantLinkDao
 from bisheng.database.models.flow import FlowDao, FlowStatus
+from bisheng.llm.domain.system_prompt import append_current_time_to_prompt, messages_contain_current_time_prompt
 from bisheng.llm.domain.services import LLMService
 from bisheng.tool.domain.services.executor import ToolExecutor
 from bisheng_langchain.gpts.assistant import ConfigurableAssistant
@@ -328,17 +329,23 @@ class AssistantAgent(AssistantUtils):
 
         return get_finally_message(messages)
 
+    @staticmethod
+    def _build_inputs_with_current_time(query: str, chat_history: List = None) -> List[BaseMessage]:
+        chat_history = chat_history or []
+        should_append_current_time = not chat_history and not messages_contain_current_time_prompt(chat_history)
+        human_content = append_current_time_to_prompt(query) if should_append_current_time else query
+        if chat_history:
+            chat_history.append(HumanMessage(content=human_content))
+            return chat_history
+        return [HumanMessage(content=human_content)]
+
     async def run(self, query: str, chat_history: List = None, callback: Callbacks = None) -> List[BaseMessage]:
         """
         Run Agent Conversation
         """
         await self.fake_callback(callback)
 
-        if chat_history:
-            chat_history.append(HumanMessage(content=query))
-            inputs = chat_history
-        else:
-            inputs = [HumanMessage(content=query)]
+        inputs = self._build_inputs_with_current_time(query, chat_history)
 
         # trim message
         inputs = await self.trim_messages(inputs)
@@ -360,11 +367,7 @@ class AssistantAgent(AssistantUtils):
         """
         await self.fake_callback(callback)
 
-        if chat_history:
-            chat_history.append(HumanMessage(content=query))
-            inputs = chat_history
-        else:
-            inputs = [HumanMessage(content=query)]
+        inputs = self._build_inputs_with_current_time(query, chat_history)
 
         # trim message
         inputs = await self.trim_messages(inputs)

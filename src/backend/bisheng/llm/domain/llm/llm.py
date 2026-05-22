@@ -321,13 +321,6 @@ class BishengLLM(BishengBase, BaseChatModel):
         return self.llm._llm_type
 
     def parse_kwargs(self, messages: List[BaseMessage], kwargs: Dict[str, Any]) -> (List[BaseMessage], Dict[str, Any]):
-        enable_thinking_override = kwargs.pop('enable_thinking_override', None)
-        if enable_thinking_override is not None:
-            if self.server_info.type == LLMServerType.QWEN.value:
-                kwargs['enable_thinking'] = bool(enable_thinking_override)
-            else:
-                kwargs = _apply_thinking_override(kwargs, bool(enable_thinking_override))
-
         if self.server_info.type == LLMServerType.MINIMAX.value:
             if self.get_model_info_config().get('enable_web_search'):
                 if 'tools' not in kwargs:
@@ -492,7 +485,6 @@ class BishengLLM(BishengBase, BaseChatModel):
             run_manager: Optional[CallbackManagerForLLMRun] = None,
             **kwargs: Any,
     ) -> Iterator[ChatGenerationChunk]:
-        messages, kwargs = self.parse_kwargs(messages, kwargs)
         for one in self.llm._stream(messages, stop=stop, run_manager=run_manager, **kwargs):
             if self.server_info.type == LLMServerType.QWEN.value:
                 one.message = self.convert_qwen_result(one.message)
@@ -506,7 +498,6 @@ class BishengLLM(BishengBase, BaseChatModel):
             run_manager: Optional[AsyncCallbackManagerForLLMRun] = None,
             **kwargs: Any,
     ) -> AsyncIterator[ChatGenerationChunk]:
-        messages, kwargs = self.parse_kwargs(messages, kwargs)
         async for one in self.llm._astream(messages, stop=stop, run_manager=run_manager, **kwargs):
             if self.server_info.type == LLMServerType.QWEN.value:
                 one.message = self.convert_qwen_result(one.message)

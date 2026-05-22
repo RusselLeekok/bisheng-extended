@@ -46,5 +46,16 @@ def test_parse_batch_variable_items(value, expected):
     assert LLMNode._parse_batch_variable_items(value) == expected
 
 
+def test_structured_output_prompt_keeps_json_instruction_last():
+    node = object.__new__(LLMNode)
+    node._output_format = "json"
+
+    system = node._append_json_output_prompt("当前时间：2026-05-22 09:02:03 Asia/Shanghai\n\n业务规则")
+
+    assert system.startswith("当前时间：")
+    assert "业务规则" in system
+    assert system.endswith(LLMNode.JSON_OUTPUT_PROMPT)
+
+
 def test_format_batch_variable_preserves_json_object_shape():
     assert LLMNode._format_batch_variable({"name": "毕昇"}) == '{"name": "毕昇"}'

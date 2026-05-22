@@ -12,6 +12,12 @@ from langchain_core.messages import (
 )
 from pydantic import BaseModel, Field
 
+from bisheng.llm.domain.system_prompt import (
+    build_current_time_system_prompt,
+    contains_current_time_prompt_text,
+    messages_contain_current_time_prompt,
+)
+
 
 class GraphState(BaseModel):
     """ All nodes Global State Management """
@@ -24,6 +30,9 @@ class GraphState(BaseModel):
 
     # Global Variable Type Pool
     variable_type_pool: Dict[str, str] = Field(default_factory=dict, description='Global Variable Type Pool: {node_id.key#index: type}')
+
+    # Current-time prompt should be injected only once per conversation history.
+    current_time_prompt_consumed: bool = False
 
     def dump_runtime_state(self) -> Dict[str, Any]:
         """Dump picklable graph state for workflow resume."""
@@ -39,12 +48,14 @@ class GraphState(BaseModel):
             'variables_pool': self.variables_pool,
             'variable_type_pool': self.variable_type_pool,
             'history_memory': history_state,
+            'current_time_prompt_consumed': self.current_time_prompt_consumed,
         }
 
     def restore_runtime_state(self, state: Dict[str, Any]):
         """Restore graph state dumped by dump_runtime_state."""
         self.variables_pool = state.get('variables_pool') or {}
         self.variable_type_pool = state.get('variable_type_pool') or {}
+        self.current_time_prompt_consumed = state.get('current_time_prompt_consumed', False)
         history_state = state.get('history_memory')
         if not history_state:
             return
@@ -73,6 +84,28 @@ class GraphState(BaseModel):
     def get_history_list(self, count: int) -> List[BaseMessage]:
         return self.history_memory.buffer_as_messages[-count:]
 
+    def consume_current_time_prompt(self) -> str:
+        history_messages = self.history_memory.buffer_as_messages if self.history_memory else []
+        if self.current_time_prompt_consumed or messages_contain_current_time_prompt(history_messages):
+            self.current_time_prompt_consumed = True
+            return ''
+        self.current_time_prompt_consumed = True
+        current_time_prompt = build_current_time_system_prompt()
+        self._append_current_time_to_latest_human_message(current_time_prompt)
+        return current_time_prompt
+
+    def _append_current_time_to_latest_human_message(self, current_time_prompt: str) -> None:
+        if not self.history_memory:
+            return
+        messages = self.history_memory.chat_memory.messages
+        for index in range(len(messages) - 1, -1, -1):
+            if isinstance(messages[index], HumanMessage):
+                content = messages[index].content or ''
+                if contains_current_time_prompt_text(content):
+                    return
+                messages[index].content = f"{current_time_prompt}\n\n{content}" if content else current_time_prompt
+                return
+        self.history_memory.chat_memory.add_messages([HumanMessage(content=current_time_prompt)])
 
     def save_context(self, content: str, msg_sender: str) -> None:
         """  Save chat

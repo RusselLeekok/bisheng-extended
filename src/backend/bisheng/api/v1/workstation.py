@@ -48,6 +48,11 @@ from bisheng.database.models.session import MessageSession, MessageSessionDao
 from bisheng.llm.domain import LLMService
 from bisheng.llm.domain.const import LLMServerType
 from bisheng.llm.domain.llm import BishengLLM
+from bisheng.llm.domain.system_prompt import (
+    append_current_time_to_prompt,
+    build_current_time_system_prompt,
+    messages_contain_current_time_prompt,
+)
 from bisheng.share_link.api.dependencies import header_share_token_parser
 from bisheng.share_link.domain.models.share_link import ShareLink
 from bisheng.tool.domain.models.gpts_tools import GptsToolsDao
@@ -1598,23 +1603,8 @@ async def chat_completions(
                     file_content=context,
                     question=data.text)
 
-            prompt, final_context_text = _fit_context_prompt(
-                llm=bishengllm,
-                system_content=system_content,
-                user_question=data.text,
-                context_text=context_text,
-                render_prompt=render_prompt,
-                max_input_tokens=max_input_tokens,
-            )
-
-            # Update message with the generated prompt if it changed
-            if prompt != data.text and not data.search_enabled:
-                extra = json.loads(message.extra) if message.extra else {}
-                extra['prompt'] = prompt
-                message.extra = json.dumps(extra, ensure_ascii=False)
-                await ChatMessageDao.ainsert_one(message)
-
-            # Prepare message history and call LLM
+            # Prepare message history before prompt rendering so the current-time prompt
+            # is injected only when this conversation has not recorded one yet.
             if data.overrideParentMessageId:
                 history_messages = await _get_regenerate_chat_history(
                     conversation_id=conversationId,
@@ -1629,6 +1619,39 @@ async def chat_completions(
                         WorkStationService.CHAT_HISTORY_SIZE,
                     )
                 )[:-1]
+
+            current_time_prompt = ''
+            should_append_current_time = is_new_conv and not messages_contain_current_time_prompt(history_messages)
+            if should_append_current_time:
+                current_time_prompt = build_current_time_system_prompt()
+                base_render_prompt = render_prompt
+                render_prompt = lambda context: append_current_time_to_prompt(
+                    base_render_prompt(context),
+                    current_time_prompt,
+                )
+
+            prompt, final_context_text = _fit_context_prompt(
+                llm=bishengllm,
+                system_content=system_content,
+                user_question=data.text,
+                context_text=context_text,
+                render_prompt=render_prompt,
+                max_input_tokens=max_input_tokens,
+            )
+
+            # Update message with the generated prompt if it changed
+            if prompt != data.text:
+                extra = json.loads(message.extra) if message.extra else {}
+                if data.search_enabled:
+                    extra['prompt'] = (
+                        append_current_time_to_prompt(data.text, current_time_prompt)
+                        if current_time_prompt else data.text
+                    )
+                else:
+                    extra['prompt'] = prompt
+                message.extra = json.dumps(extra, ensure_ascii=False)
+                await ChatMessageDao.ainsert_one(message)
+
             if max_input_tokens > 0:
                 history_messages = _fit_history_messages(
                     llm=bishengllm,

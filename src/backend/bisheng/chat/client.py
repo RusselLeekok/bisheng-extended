@@ -27,6 +27,7 @@ from bisheng.database.models.assistant import AssistantDao, AssistantStatus
 from bisheng.database.models.flow import FlowType
 from bisheng.database.models.message import ChatMessageDao, ChatMessage as ChatMessageModel
 from bisheng.database.models.session import MessageSession, MessageSessionDao
+from bisheng.llm.domain.system_prompt import append_current_time_to_prompt, contains_current_time_prompt_text
 from bisheng.utils import get_request_ip
 from bisheng.utils.threadpool import thread_pool
 from bisheng_langchain.gpts.message_types import LiberalToolMessage
@@ -155,6 +156,26 @@ class ChatClient:
                                               )
             AuditLogService.create_chat_assistant(self.login_user, get_request_ip(self.request), self.client_id)
         return msg
+
+    def _assistant_history_has_current_time_prompt(self) -> bool:
+        for one in self.chat_history:
+            if one.get('category') != 'question':
+                continue
+            content = self._parse_tool_json_content(one.get('message') or '')
+            if not isinstance(content, dict):
+                continue
+            if contains_current_time_prompt_text(content.get('prompt') or content.get('input') or ''):
+                return True
+        return False
+
+    def _assistant_has_question_history(self) -> bool:
+        return any(one.get('category') == 'question' for one in self.chat_history)
+
+    def _build_question_message_for_db(self, inputs: Dict[any, any]) -> str:
+        message_inputs = dict(inputs)
+        if not self._assistant_has_question_history() and not self._assistant_history_has_current_time_prompt():
+            message_inputs['prompt'] = append_current_time_to_prompt(message_inputs.get('input') or '')
+        return json.dumps(message_inputs, ensure_ascii=False)
 
     @staticmethod
     def _parse_tool_json_content(content: str):
@@ -302,7 +323,8 @@ class ChatClient:
                 tmp.insert(0, AIMessage(content=one_item['message']))
                 is_answer = False
             elif one_item['category'] == 'question' and not is_answer:
-                tmp.insert(0, HumanMessage(content=json.loads(one_item['message'])['input']))
+                question_data = json.loads(one_item['message'])
+                tmp.insert(0, HumanMessage(content=question_data.get('prompt') or question_data['input']))
                 is_answer = True
                 find_i += 1
             elif one_item['category'] == 'tool_call':
@@ -383,7 +405,7 @@ class ChatClient:
             await self.init_gpts_agent()
 
             # Write user issue to database
-            await self.add_message('human', json.dumps(inputs, ensure_ascii=False), 'question')
+            await self.add_message('human', self._build_question_message_for_db(inputs), 'question')
 
             # Get callback history
             chat_history = await self.get_latest_history()

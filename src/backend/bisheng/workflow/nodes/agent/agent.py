@@ -13,6 +13,7 @@ from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum
 from bisheng.common.errcode.llm import ToolCallingNotEnabledError
 from bisheng.common.services.config_service import settings as bisheng_settings
 from bisheng.knowledge.domain.knowledge_rag import KnowledgeRag
+from bisheng.llm.domain.system_prompt import append_current_time_to_prompt
 from bisheng.llm.domain.services import LLMService
 from bisheng.tool.domain.services.executor import ToolExecutor
 from bisheng.workflow.callback.event import StreamMsgOverData
@@ -389,11 +390,14 @@ class AgentNode(BaseNode):
                 continue
             variable_map[one] = self.get_other_node_variable(one)
         user = self._user_prompt.format(variable_map)
-        self._user_prompt_list.append(user)
 
         chat_history = []
+        current_time_prompt = self.graph_state.consume_current_time_prompt()
         if self._chat_history_flag:
             chat_history = self.graph_state.get_history_list(self._chat_history_num)
+        if current_time_prompt and not chat_history:
+            user = append_current_time_to_prompt(user, current_time_prompt)
+        self._user_prompt_list.append(user)
 
         llm_callback = LLMNodeCallbackHandler(callback=self.callback_manager,
                                               unique_id=unique_id,

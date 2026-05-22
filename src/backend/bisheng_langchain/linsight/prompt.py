@@ -1,14 +1,10 @@
 from pydantic import BaseModel
 
-# 生成sop的prompt模板, variables -> query: 用户问题；sop：参考sop; current_time: 当前时间；tools_str: 已有工具字符串；file_list_str: 用户上传的文件名列表
+# 生成sop的prompt模板, variables -> query: 用户问题；sop：参考sop; tools_str: 已有工具字符串；file_list_str: 用户上传的文件名列表
 # knowledge_list_str: 用户有权限的知识库列表
 SopPrompt = """<背景>
 你需要根据用户需求创建一个指导手册(SOP)，指导手册指的是通过标准步骤指导大模型解决用户的需求。
 </背景>
-
-<标准信息>
-当前时间：{current_time}
-</标准信息>
 
 <指导手册包含内容>
 1. 问题概述 - 简要描述问题和目标，需要体现本指导手册的适用范围
@@ -60,13 +56,9 @@ SopPrompt = """<背景>
 你需要先一步一步的思考，然后再输出指导手册。思考需要被包含在<Thought_START>和<Thought_END>
 思考过程："""
 
-# 调整sop时的反馈prompt模板, variables -> query: 用户问题；sop：参考sop；feedback：用户反馈; current_time: 当前时间; history_summary: 历史执行过程
+# 调整sop时的反馈prompt模板, variables -> query: 用户问题；sop：参考sop；feedback：用户反馈; history_summary: 历史执行过程
 # variables -> tools_str: 已有工具字符串; file_list_str: 用户上传的文件名列表; knowledge_list_str: 用户有权限的知识库列表
 FeedBackSopPrompt = """基于以下信息创建一个指导手册(SOP):
-
-<标准信息>
-当前时间：{current_time}
-</标准信息>
 
 {file_list_str}
 
