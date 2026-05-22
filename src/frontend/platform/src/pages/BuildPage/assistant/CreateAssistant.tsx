@@ -1,3 +1,4 @@
+import { getAvatorUrl } from "@/components/bs-comp/cardComponent/avatar";
 import { AssistantIcon } from "@/components/bs-icons";
 import Avator from "@/components/bs-ui/input/avator";
 import { uploadFileWithProgress } from "@/modals/UploadModal/upload";
@@ -104,7 +105,7 @@ ${t('build.exampleTwo')}
         <div className="flex flex-col gap-8 py-6">
             <div className="">
                 <label htmlFor="name" className="bisheng-label">{t('build.assistantAvatar')}</label>
-                <Avator value={formData.url} className="mt-2" onChange={uploadAvator}><AssistantIcon className="bg-primary w-9 h-9 rounded-sm" /></Avator>
+                <Avator value={getAvatorUrl(formData.url)} className="mt-2" onChange={uploadAvator}><AssistantIcon className="bg-primary w-9 h-9 rounded-sm" /></Avator>
                 {/* {errors.name && <p className="bisheng-tip mt-1">{errors.name}</p>} */}
             </div>
             <div className="">

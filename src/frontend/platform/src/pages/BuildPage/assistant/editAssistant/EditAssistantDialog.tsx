@@ -1,4 +1,4 @@
-import AppAvator from "@/components/bs-comp/cardComponent/avatar";
+import AppAvator, { getAvatorUrl } from "@/components/bs-comp/cardComponent/avatar";
 import { Button } from "@/components/bs-ui/button";
 import { DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/bs-ui/dialog";
 import { Input, Textarea } from "@/components/bs-ui/input";
@@ -85,8 +85,8 @@ export default function EditAssistantDialog({ logo, viewLogo, name, desc, onSave
     }
 
     const previewAvatar = useMemo(() =>
-        formData.logo ? __APP_ENV__.BASE_URL + (formData.viewLogo || formData.logo) : '',
-        [formData.logo])
+        getAvatorUrl(formData.viewLogo || formData.logo),
+        [formData.logo, formData.viewLogo])
 
     return <DialogContent className="sm:max-w-[625px] bg-background-login">
         <DialogHeader>

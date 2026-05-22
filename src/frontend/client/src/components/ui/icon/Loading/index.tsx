@@ -1,10 +1,30 @@
 import React, { forwardRef } from "react";
 import { cn } from "~/utils";
 
+type BrandConfig = {
+    loadingIcon?: string;
+    loadingAnimation?: string;
+};
+
 export const LoadingIcon = forwardRef<
     SVGSVGElement & { className: any },
     React.PropsWithChildren<{ className?: string }>
 >(({ className, ...props }, ref) => {
+    const brandConfig = (window as Window & { BRAND_CONFIG?: BrandConfig }).BRAND_CONFIG;
+    const loadingIcon = brandConfig?.loadingIcon;
+    const loadingAnimation = brandConfig?.loadingAnimation;
+
+    if (loadingIcon) {
+        return (
+            <img
+                src={loadingIcon}
+                {...props}
+                className={cn('text-primary max-w-14', className, loadingAnimation)}
+                alt=""
+            />
+        );
+    }
+
     return <svg ref={ref} {...props} className={cn('text-primary', className)} viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg" width="80" height="80">
         <rect x="10" y="8" width="3" height="2" rx="1" fill="currentColor"></rect>
         <rect x="14" y="8" width="10" height="2" rx="1" fill="currentColor">

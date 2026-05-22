@@ -401,7 +401,7 @@ async def preview_icon(path: str):
 
     if (
             not path
-            or not path.startswith('icon/')
+            or not (path.startswith('icon/') or path.startswith('workflow/'))
             or path.startswith('/')
             or '\\' in path
             or '..' in path_parts

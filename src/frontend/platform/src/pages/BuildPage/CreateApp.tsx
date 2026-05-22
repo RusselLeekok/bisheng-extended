@@ -1,4 +1,4 @@
-import AppAvator from "@/components/bs-comp/cardComponent/avatar";
+import AppAvator, { getAvatorUrl } from "@/components/bs-comp/cardComponent/avatar";
 import { LoadIcon } from "@/components/bs-icons/loading";
 import { Accordion } from "@/components/bs-ui/accordion";
 import { Button } from "@/components/bs-ui/button";
@@ -217,8 +217,8 @@ ${t('build.exampleTwo', { ns: 'bs' })}
         };
 
         const previewAvatar = useMemo(() =>
-            formData.url ? __APP_ENV__.BASE_URL + (formData.viewUrl || formData.url) : '',
-            [formData.url]);
+            getAvatorUrl(formData.viewUrl || formData.url),
+            [formData.url, formData.viewUrl]);
 
         return (
             <Dialog open={open} onOpenChange={setOpen}>

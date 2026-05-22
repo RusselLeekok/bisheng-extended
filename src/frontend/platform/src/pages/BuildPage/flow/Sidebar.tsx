@@ -165,7 +165,7 @@ export default function Sidebar({ dropdown = false, disabledNodes = [], onInitSt
                     </Button>}
                 </div>
                 {/* base */}
-                <TabsContent value="base">
+                <TabsContent value="base" className="nowheel overflow-y-auto h-[calc(100vh-10rem)] max-w-44 relative">
                     <TooltipProvider delayDuration={100}>
                         {
                             nodeTemps.map((item, index) =>

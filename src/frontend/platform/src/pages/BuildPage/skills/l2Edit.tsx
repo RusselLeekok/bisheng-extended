@@ -1,7 +1,7 @@
 import L2ParameterComponent from "@/CustomNodes/GenericNode/components/parameterComponent/l2Index";
 import FlowSetting from "@/components/Pro/security/FlowSetting";
 import ShadTooltip from "@/components/ShadTooltipComponent";
-import AppAvator from "@/components/bs-comp/cardComponent/avatar";
+import AppAvator, { getAvatorUrl } from "@/components/bs-comp/cardComponent/avatar";
 import { Button } from "@/components/bs-ui/button";
 import { Input, Textarea } from "@/components/bs-ui/input";
 import Avator from "@/components/bs-ui/input/avator";
@@ -158,7 +158,7 @@ export default function l2Edit() {
     }
 
     const previewAvatar = useMemo(() =>
-        (viewLogo || logo) ? __APP_ENV__.BASE_URL + (viewLogo || logo) : '',
+        getAvatorUrl(viewLogo || logo),
         [logo, viewLogo])
 
     if (checking) return null
