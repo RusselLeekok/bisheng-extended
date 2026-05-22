@@ -74,7 +74,6 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
   const [isSearch, setIsSearch] = useRecoilState(store.isSearch);
   const [chatModel, setChatModel] = useRecoilState(store.chatModel);
   const [enableThinking, setEnableThinking] = useRecoilState(store.enableThinking);
-  const prevIsLingsiRef = useRef(false);
   // 组织知识库选中（多选）
   const [selectedOrgKbs, setSelectedOrgKbs] = useRecoilState(
     store.selectedOrgKbs
@@ -218,13 +217,6 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
       textAreaRef.current.focus();
     }
   }, [isSearching, disableInputs]);
-
-  useEffect(() => {
-    if (isLingsi && !prevIsLingsiRef.current) {
-      setEnableThinking(true);
-    }
-    prevIsLingsiRef.current = isLingsi;
-  }, [isLingsi, setEnableThinking]);
 
   useEffect(() => {
     if (textAreaRef.current) {
@@ -695,13 +687,37 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
                   <BrainCircuit size="16" className="shrink-0" />
                   <span>深度思考</span>
                 </span>
-                <Switch
-                  className="shrink-0 data-[state=checked]:bg-blue-600"
-                  disabled={readOnly}
-                  checked={enableThinking}
-                  onCheckedChange={setEnableThinking}
-                  onClick={(event) => event.stopPropagation()}
-                />
+                {isLingsi ? (
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    aria-pressed={enableThinking}
+                    className={cn(
+                      "relative h-5 w-10 shrink-0 rounded-full transition-colors",
+                      enableThinking ? "bg-blue-600" : "bg-switch-unchecked",
+                      readOnly && "cursor-not-allowed opacity-50"
+                    )}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setEnableThinking((value) => !value);
+                    }}
+                  >
+                    <span
+                      className={cn(
+                        "absolute left-0.5 top-0.5 block h-4 w-[22px] rounded-full bg-background shadow-lg transition-transform",
+                        enableThinking && "translate-x-3.5"
+                      )}
+                    />
+                  </button>
+                ) : (
+                  <Switch
+                    className="shrink-0 data-[state=checked]:bg-blue-600"
+                    disabled={readOnly}
+                    checked={enableThinking}
+                    onCheckedChange={setEnableThinking}
+                    onClick={(event) => event.stopPropagation()}
+                  />
+                )}
               </div>
             )}
           </div>

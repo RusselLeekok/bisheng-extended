@@ -7,6 +7,7 @@ from langchain_core.runnables import RunnableConfig
 from loguru import logger
 
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum
+from bisheng.llm.domain.system_prompt import append_current_time_to_prompt
 from bisheng.llm.domain.services import LLMService
 from bisheng.workflow.callback.llm_callback import LLMNodeCallbackHandler
 from bisheng.workflow.nodes.base import BaseNode
@@ -131,6 +132,9 @@ class LLMNode(BaseNode):
                 continue
             variable_map[one] = self.get_other_node_variable(one)
         user = self._user_prompt.format(variable_map)
+        current_time_prompt = self.graph_state.consume_current_time_prompt()
+        if current_time_prompt:
+            user = append_current_time_to_prompt(user, current_time_prompt)
         self._user_prompt_list.append(user)
 
         logger.debug(

@@ -12,6 +12,7 @@ from loguru import logger
 from bisheng.chat.types import IgnoreException
 from bisheng.common.constants.enums.telemetry import ApplicationTypeEnum
 from bisheng.core.storage.minio.minio_manager import get_minio_storage_sync
+from bisheng.llm.domain.system_prompt import append_current_time_to_prompt
 from bisheng.llm.domain.services import LLMService
 from bisheng.workflow.callback.event import OutputMsgData, StreamMsgOverData
 from bisheng.workflow.callback.llm_callback import LLMNodeCallbackHandler
@@ -176,6 +177,9 @@ class RagNode(RagUtils):
         if variable_map.get(f'{self.id}.retrieved_result') is None:
             raise IgnoreException('User prompts must contain retrieved_result Variables')
         user_prompt = self._user_prompt.format(variable_map)
+        current_time_prompt = self.graph_state.consume_current_time_prompt()
+        if current_time_prompt:
+            user_prompt = append_current_time_to_prompt(user_prompt, current_time_prompt)
         log_user_prompt = user_prompt.replace('$$question$$', '{user_question}').replace('$$context$$',
                                                                                          '{retrieved_result}')
         user_prompt = (user_prompt.replace('{', '{{').replace('}', '}}')

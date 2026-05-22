@@ -63,9 +63,9 @@ export const useLinsightManager = () => {
     }, [setLinsightMap]);
 
     // 获取会话信息
-    const getLinsight = (versionId: string) => {
+    const getLinsight = useCallback((versionId: string) => {
         return linsightMap.get(versionId) || null;
-    };
+    }, [linsightMap]);
 
     // 切换当前会话
     const switchSession = useCallback((versionId: string) => {
@@ -114,7 +114,7 @@ export const useLinsightManager = () => {
         }
 
         createLinsight(versionId, data);
-    }, [linsightMap])
+    }, [getLinsight, updateLinsight, createLinsight])
 
     return {
         createLinsight,
@@ -194,10 +194,9 @@ export const useGenerateSop = (versionId, setVersionId, setVersions) => {
 
     // 生成会话
     const generateSop = (_versionId, sameSopId, linsightSubmission?: any) => {
-        const payload: any = {
+        const payload = {
             linsight_session_version_id: _versionId,
             feedback_content: linsightSubmission?.feedback,
-            enable_thinking: linsightSubmission?.enableThinking ?? false,
             reexecute: false
         }
         if (linsightSubmission) {
@@ -366,7 +365,7 @@ export const useGenerateSop = (versionId, setVersionId, setVersions) => {
                         });
                     });
                     // 开启生成sop
-                    generateSop(versionId, linsightSubmission.sameSopId, linsightSubmission)
+                    generateSop(versionId, linsightSubmission.sameSopId)
                 })
 
                 sse.addEventListener('open', () => {
