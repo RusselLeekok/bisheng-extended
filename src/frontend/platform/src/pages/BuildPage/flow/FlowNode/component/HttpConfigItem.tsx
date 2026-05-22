@@ -389,7 +389,7 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
                         value={config.method}
                         onValueChange={(val) => handleConfigChange("method", val)}
                     >
-                        <SelectTrigger className={`w-28 h-9 font-semibold text-center border rounded-md shadow-sm ${methodColors[config.method] || ""}`}>
+                        <SelectTrigger className={`w-24 h-9 font-semibold text-center border rounded-md shadow-sm ${methodColors[config.method] || ""}`}>
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -399,7 +399,7 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
                             <SelectItem value="DELETE" className="text-rose-600 font-semibold">DELETE</SelectItem>
                         </SelectContent>
                     </Select>
-                    <div className="flex-1">
+                    <div className="flex-1 min-w-0">
                         <VarInput
                             nodeId={nodeId}
                             itemKey="url"
@@ -426,14 +426,14 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
                         )}
                     </div>
                     <div className="flex flex-col gap-2 pt-1">
-                        <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-muted-foreground px-1">
-                            <div className="col-span-5">键</div>
-                            <div className="col-span-6">值</div>
-                            <div className="col-span-1"></div>
+                        <div className="grid grid-cols-[minmax(0,4fr)_minmax(0,7fr)_2rem] gap-2 text-xs font-semibold text-muted-foreground px-1">
+                            <div>键</div>
+                            <div>值</div>
+                            <div></div>
                         </div>
                         {config.headers.map((item, index) => (
-                            <div key={index} className="grid grid-cols-12 gap-2 items-center">
-                                <div className="col-span-5">
+                            <div key={index} className="grid grid-cols-[minmax(0,4fr)_minmax(0,7fr)_2rem] gap-2 items-center">
+                                <div className="min-w-0">
                                     <Input
                                         value={item.key}
                                         placeholder="键"
@@ -441,7 +441,7 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
                                         className="h-8"
                                     />
                                 </div>
-                                <div className="col-span-6">
+                                <div className="min-w-0">
                                     <VarInput
                                         nodeId={nodeId}
                                         itemKey={`headers.${index}.value`}
@@ -452,7 +452,7 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
                                         onChange={(val) => updateHeader(index, "value", val)}
                                     />
                                 </div>
-                                <div className="col-span-1 flex justify-center">
+                                <div className="flex justify-center">
                                     <Button
                                         size="icon"
                                         variant="ghost"
@@ -486,14 +486,14 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
                         )}
                     </div>
                     <div className="flex flex-col gap-2 pt-1">
-                        <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-muted-foreground px-1">
-                            <div className="col-span-5">键</div>
-                            <div className="col-span-6">值</div>
-                            <div className="col-span-1"></div>
+                        <div className="grid grid-cols-[minmax(0,4fr)_minmax(0,7fr)_2rem] gap-2 text-xs font-semibold text-muted-foreground px-1">
+                            <div>键</div>
+                            <div>值</div>
+                            <div></div>
                         </div>
                         {config.params.map((item, index) => (
-                            <div key={index} className="grid grid-cols-12 gap-2 items-center">
-                                <div className="col-span-5">
+                            <div key={index} className="grid grid-cols-[minmax(0,4fr)_minmax(0,7fr)_2rem] gap-2 items-center">
+                                <div className="min-w-0">
                                     <Input
                                         value={item.key}
                                         placeholder="键"
@@ -501,7 +501,7 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
                                         className="h-8"
                                     />
                                 </div>
-                                <div className="col-span-6">
+                                <div className="min-w-0">
                                     <VarInput
                                         nodeId={nodeId}
                                         itemKey={`params.${index}.value`}
@@ -512,7 +512,7 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
                                         onChange={(val) => updateParam(index, "value", val)}
                                     />
                                 </div>
-                                <div className="col-span-1 flex justify-center">
+                                <div className="flex justify-center">
                                     <Button
                                         size="icon"
                                         variant="ghost"

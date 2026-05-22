@@ -134,8 +134,17 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
             baseClasses.push('rag');
             baseClasses.push('knowledge_retriever');
         }
+        if (node.type === 'custom_api_tool') {
+            return 'w-[420px] max-w-[420px]';
+        }
+
         return baseClasses.includes(node.type) ? 'w-auto min-w-80' : '';
     }, [node.type, hasKnowledgeSearchEnabled]);
+
+    const nodeStyle = useMemo(() => {
+        if (node.type !== 'custom_api_tool') return undefined;
+        return { width: 420, maxWidth: 420 };
+    }, [node.type]);
 
     const handleUpdate = () => {
         // 创建并触发自定义事件，传递需要更新的节点 id 和数据
@@ -244,6 +253,7 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
 
             <div
                 className={cname(`bisheng-node hover:border-primary/10 max-w-[35rem] ${nodeWidthClass} ${selected ? 'border-primary/10' : ' border-transparent'}`, nodeError && 'border-red-500')}
+                style={nodeStyle}
                 data-id={node.id}
             >
                 {/* top */}
