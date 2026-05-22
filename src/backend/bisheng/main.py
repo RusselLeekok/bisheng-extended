@@ -158,17 +158,15 @@ _EXCEPTION_HANDLERS = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global _celery_worker_process, _linsight_worker_process
+    global _celery_worker_process
     await initialize_app_context(config=settings)
     initialize_services()
     await init_default_data()
     _celery_worker_process = _start_celery_worker()
-    _linsight_worker_process = _start_linsight_worker()
     # LangfuseInstance.update()
     try:
         yield
     finally:
-        _stop_linsight_worker(_linsight_worker_process)
         _stop_celery_worker(_celery_worker_process)
         teardown_services()
         thread_pool.tear_down()
