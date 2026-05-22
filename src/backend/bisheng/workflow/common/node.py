@@ -23,6 +23,7 @@ class NodeType(Enum):
     TOOL = "tool"
     KNOWLEDGE_RETRIEVER = "knowledge_retriever"
     CUSTOM_API_TOOL = "custom_api_tool"
+    WORKFLOW_CALL = "workflow_call"
 
     NOTE = 'note'  # Notes node Knowledge is used to display annotations, not actual execution nodes
 

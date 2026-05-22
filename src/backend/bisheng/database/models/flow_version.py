@@ -147,6 +147,16 @@ class FlowVersionDao(FlowVersionBase):
             return session.exec(statement).first()
 
     @classmethod
+    def get_latest_version_by_flow(cls, flow_id: str) -> Optional[FlowVersion]:
+        """
+        获取该工作流最新的任意版本（无论是否为当前上线版）
+        """
+        with get_sync_db_session() as session:
+            statement = select(FlowVersion).where(FlowVersion.flow_id == flow_id,
+                                                  FlowVersion.is_delete == 0).order_by(FlowVersion.id.desc())
+            return session.exec(statement).first()
+
+    @classmethod
     def get_list_by_ids(cls, ids: List[int]) -> List[FlowVersion]:
         """
         accordingIDList for all version details

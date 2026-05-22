@@ -694,6 +694,25 @@
       "output": {
         "label": "Output Variable"
       }
+    },
+    "workflow_call": {
+      "name": "Call Workflow",
+      "description": "Invoke the specified workflow and pass parameters for synchronous execution (if the target workflow is not online, the latest version will be called by default).",
+      "工作流设置": "Workflow Settings",
+      "输出": "Output",
+      "sub_flow_id": {
+        "label": "Target Workflow",
+        "placeholder": "Please select the workflow to call"
+      },
+      "sub_flow_params": {
+        "label": "Parameter List",
+        "placeholder": "Please enter input parameters required by the sub-workflow",
+        "help": "Define the variable parameter values to be passed when calling the sub-workflow."
+      },
+      "output": {
+        "label": "Output Variable",
+        "help": "The execution result of the sub-workflow will be output to this variable"
+      }
     }
   }
 }

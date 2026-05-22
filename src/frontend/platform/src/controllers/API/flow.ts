@@ -316,6 +316,10 @@ export async function getVersionDetails(versionId: string) {
     return await axios.get(`/api/v1/flows/versions/${versionId}`);
 }
 
+export async function getWorkflowVersionDetails(versionId: string | number) {
+    return await axios.get(`/api/v1/workflow/versions/${versionId}`);
+}
+
 /**
  * 更新版本信息.
  *

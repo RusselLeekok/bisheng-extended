@@ -1,3 +1,4 @@
+import contextvars
 import json
 import time
 from typing import Dict
@@ -5,6 +6,8 @@ from typing import Dict
 from bisheng.workflow.callback.base_callback import BaseCallback
 from bisheng.workflow.common.workflow import WorkflowStatus
 from bisheng.workflow.graph.graph_engine import GraphEngine
+
+active_workflow_ids = contextvars.ContextVar('active_workflow_ids', default=())
 
 
 class Workflow:
@@ -55,16 +58,23 @@ class Workflow:
             input_data: user input data If not empty, executecontinue
         return: workflow_status, reason
         """
-        # Implementationworkflow
-        if input_data is not None:
-            self.graph_engine.continue_run(input_data)
-        else:
-            # First run time
-            self.current_time = time.time()
-            self.graph_engine.run()
-        while self.graph_engine.status == WorkflowStatus.RUNNING.value:
-            self.graph_engine.continue_run()
-        return self.graph_engine.status, self.graph_engine.reason
+        current_stack = active_workflow_ids.get()
+        if self.workflow_id in current_stack:
+            raise Exception(f"检测到工作流循环/递归调用：工作流 {self.workflow_id} 已在调用栈中。")
+        token = active_workflow_ids.set(current_stack + (self.workflow_id,))
+        try:
+            # Implementationworkflow
+            if input_data is not None:
+                self.graph_engine.continue_run(input_data)
+            else:
+                # First run time
+                self.current_time = time.time()
+                self.graph_engine.run()
+            while self.graph_engine.status == WorkflowStatus.RUNNING.value:
+                self.graph_engine.continue_run()
+            return self.graph_engine.status, self.graph_engine.reason
+        finally:
+            active_workflow_ids.reset(token)
 
     async def arun(self, input_data: dict = None) -> (str, str):
         """
@@ -72,16 +82,23 @@ class Workflow:
             input_data: user input data If not empty, executecontinue
         return: workflow_status, reason
         """
-        # Implementationworkflow
-        if input_data is not None:
-            await self.graph_engine.acontinue_run(input_data)
-        else:
-            # First run time
-            self.current_time = time.time()
-            await self.graph_engine.arun()
-        while self.graph_engine.status == WorkflowStatus.RUNNING.value:
-            await self.graph_engine.acontinue_run()
-        return self.graph_engine.status, self.graph_engine.reason
+        current_stack = active_workflow_ids.get()
+        if self.workflow_id in current_stack:
+            raise Exception(f"检测到工作流循环/递归调用：工作流 {self.workflow_id} 已在调用栈中。")
+        token = active_workflow_ids.set(current_stack + (self.workflow_id,))
+        try:
+            # Implementationworkflow
+            if input_data is not None:
+                await self.graph_engine.acontinue_run(input_data)
+            else:
+                # First run time
+                self.current_time = time.time()
+                await self.graph_engine.arun()
+            while self.graph_engine.status == WorkflowStatus.RUNNING.value:
+                await self.graph_engine.acontinue_run()
+            return self.graph_engine.status, self.graph_engine.reason
+        finally:
+            active_workflow_ids.reset(token)
 
     def stop(self):
         self.graph_engine.stop()

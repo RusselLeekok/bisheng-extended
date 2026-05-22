@@ -1181,6 +1181,49 @@ const workflowTemplate = [
         ]
     },
     {
+        "id": "workflow_call_xxx",
+        "name": "true",
+        "description": "true",
+        "type": "workflow_call",
+        "v": "1",
+        "group_params": [
+            {
+                "name": "工作流设置",
+                "params": [
+                    {
+                        "key": "sub_flow_id",
+                        "label": "true",
+                        "type": "workflow_select",
+                        "required": true,
+                        "value": "",
+                        "placeholder": "true"
+                    },
+                    {
+                        "key": "sub_flow_params",
+                        "label": "true",
+                        "type": "workflow_params",
+                        "value": [],
+                        "placeholder": "true",
+                        "help": "true"
+                    }
+                ]
+            },
+            {
+                "name": "输出",
+                "params": [
+                    {
+                        "key": "output",
+                        "global": "key",
+                        "label": "true",
+                        "type": "var",
+                        "value": "",
+                        "help": "true"
+                    }
+                ]
+            }
+        ]
+    },
+    {
         "id": "end_xxx",
         "name": "true",
         "description": "true",

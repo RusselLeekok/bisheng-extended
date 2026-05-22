@@ -31,6 +31,8 @@ import VarTextareaItem from "./component/VarTextareaItem";
 import VarTextareaUploadItem from "./component/VarTextareaUploadItem";
 import GlobalVarItem from "./component/GlobalVarItem";
 import HttpConfigItem from "./component/HttpConfigItem";
+import WorkflowSelectItem from "./component/WorkflowSelectItem";
+import WorkflowParamsItem from "./component/WorkflowParamsItem";
 
 export default function Parameter({
     node,
@@ -71,6 +73,31 @@ export default function Parameter({
         }
     }
 
+    const findSiblingParam = (key: string) => {
+        for (const group of node.group_params || []) {
+            const matched = group.params?.find((param) => param.key === key);
+            if (matched) return matched;
+        }
+        return null;
+    };
+
+    const handleWorkflowSelect = (option: any) => {
+        const versionId = option?.runnable_version?.id;
+        const subFlowParams = findSiblingParam('sub_flow_params');
+        if (subFlowParams) {
+            subFlowParams.target_flow_id = option?.key || '';
+            subFlowParams.target_version_id = versionId || '';
+            subFlowParams.target_flow_name = option?.label || '';
+        }
+        window.dispatchEvent(new CustomEvent('workflow-call-target-change', {
+            detail: {
+                nodeId,
+                flowId: option?.key || '',
+                versionId: versionId || '',
+            }
+        }));
+    };
+
     const i18nPrefix = `node.${node.type}.${item.key}.`
 
     if (item.hidden) return null;
@@ -84,6 +111,17 @@ export default function Parameter({
             return <InputItem data={item} onChange={handleOnNewValue} i18nPrefix={i18nPrefix} />;
         case 'input_list':
             return <InputListItem node={node} data={item} preset={item.key === "preset_question"} onChange={handleOnNewValue} i18nPrefix={i18nPrefix} />;
+        case 'workflow_params':
+            return <WorkflowParamsItem
+                nodeId={nodeId}
+                data={item}
+                targetFlowId={item.target_flow_id || findSiblingParam('sub_flow_id')?.value}
+                targetVersionId={item.target_version_id}
+                onChange={handleOnNewValue}
+                onValidate={bindValidate}
+                onVarEvent={bindVarValidate}
+                i18nPrefix={i18nPrefix}
+            />;
         case 'var':
             return <VarItem node={node} data={item} i18nPrefix={i18nPrefix} />
         case 'chat_history_num':
@@ -145,6 +183,8 @@ export default function Parameter({
         case 'select':
             return <SelectItem data={item} onChange={handleOnNewValue} i18nPrefix={i18nPrefix}
             />;
+        case 'workflow_select':
+            return <WorkflowSelectItem data={item} onChange={handleOnNewValue} onSelect={handleWorkflowSelect} i18nPrefix={i18nPrefix} />;
         case 'var_select':
             return <VarSelectSingleItem
                 nodeId={nodeId}
