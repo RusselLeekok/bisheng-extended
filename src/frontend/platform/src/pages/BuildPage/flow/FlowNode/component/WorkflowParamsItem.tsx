@@ -1,4 +1,5 @@
 import { Button } from "@/components/bs-ui/button";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/bs-ui/dialog";
 import { Input, Textarea } from "@/components/bs-ui/input";
 import { Label } from "@/components/bs-ui/label";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/bs-ui/select";
@@ -7,7 +8,7 @@ import Tip from "@/components/bs-ui/tooltip/tip";
 import { generateUUID } from "@/components/bs-ui/utils";
 import { getAppsApi, getWorkflowVersionDetails } from "@/controllers/API/flow";
 import { isVarInFlow } from "@/util/flowUtils";
-import { ChevronDown, Trash2 } from "lucide-react";
+import { ChevronDown, Expand, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useFlowStore from "../../flowStore";
@@ -183,15 +184,36 @@ const ParamRow = ({ nodeId, item, index, validate, sameKey, varError, onUpdateIt
                     </Tip>
                 </SelectVar>
             ) : (
-                <Textarea
-                    value={item.value}
-                    placeholder={t("value")}
-                    onChange={(event) => onUpdateItem(index, { ...item, value: event.target.value })}
-                    showCount={false}
-                    rows={1}
-                    boxClassName="nodrag no-drag nowheel"
-                    className={`${valueError && "border-red-500"} nodrag no-drag nowheel min-h-8 resize-y py-1`}
-                />
+                <div className="relative w-full nodrag no-drag nowheel">
+                    <Textarea
+                        value={item.value}
+                        placeholder={t("value")}
+                        onChange={(event) => onUpdateItem(index, { ...item, value: event.target.value })}
+                        showCount={false}
+                        rows={1}
+                        boxClassName="w-full"
+                        className={`${valueError && "border-red-500"} pr-7 min-h-8 resize-y py-1`}
+                    />
+                    <Dialog>
+                        <DialogTrigger asChild>
+                            <Button className="text-muted-foreground absolute right-1.5 top-1.5 size-5 h-5 w-5 p-0 hover:text-gray-800" size="icon" variant="ghost">
+                                <Expand size={14} />
+                            </Button>
+                        </DialogTrigger>
+                        <DialogContent className="lg:max-w-[620px] translate-x-[-50%]">
+                            <div className="flex flex-col gap-2 p-4">
+                                <Label className="bisheng-label text-sm">{item.key ? `${t("parameterName")}: ${item.key}` : t("value")}</Label>
+                                <Textarea
+                                    value={item.value}
+                                    placeholder={t("value")}
+                                    onChange={(event) => onUpdateItem(index, { ...item, value: event.target.value })}
+                                    showCount={false}
+                                    className="min-h-[256px] w-full resize-y p-2"
+                                />
+                            </div>
+                        </DialogContent>
+                    </Dialog>
+                </div>
             )}
 
             {item.required ? (
