@@ -12,7 +12,7 @@ IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg')
 
 class BaseExecutor(ABC):
     def __init__(self, minio: dict, **kwargs):
-        self.minio = minio
+        self.minio = self._normalize_minio_config(minio)
         # 将代码生成的文件同步到本地的路径
         self.local_sync_path = kwargs.get('local_sync_path', None)
 
@@ -26,8 +26,7 @@ class BaseExecutor(ABC):
             file_path,
     ) -> str:
         # 初始化minio
-        if not self.minio:
-            return ""
+        self._validate_minio_config()
 
         minio_client = Minio(
             endpoint=self.minio.get('endpoint'),
@@ -62,6 +61,38 @@ class BaseExecutor(ABC):
             object_name=object_name,
             expires=timedelta(days=7),
         )
+
+    @staticmethod
+    def _normalize_minio_config(minio: dict | None) -> dict:
+        if not minio:
+            return {}
+
+        alias_map = {
+            'MINIO_ENDPOINT': 'endpoint',
+            'MINIO_SHAREPOINT': 'sharepoint',
+            'MINIO_ACCESS_KEY': 'access_key',
+            'MINIO_SECRET_KEY': 'secret_key',
+            'SCHEMA': 'schema',
+            'SECURE': 'secure',
+            'CERT_CHECK': 'cert_check',
+            'SHARE_SCHEMA': 'share_schema',
+            'SHARE_CERT_CHECK': 'share_cert_check',
+            'TMP_BUCKET': 'tmp_bucket',
+        }
+        normalized = dict(minio)
+        for old_key, new_key in alias_map.items():
+            if old_key in normalized and new_key not in normalized:
+                normalized[new_key] = normalized[old_key]
+        return normalized
+
+    def _validate_minio_config(self) -> None:
+        if not self.minio:
+            raise ValueError('MinIO config is empty; generated files cannot be uploaded or signed.')
+
+        required_keys = ('endpoint', 'sharepoint', 'access_key', 'secret_key')
+        missing_keys = [key for key in required_keys if not self.minio.get(key)]
+        if missing_keys:
+            raise ValueError(f'MinIO config missing required keys: {", ".join(missing_keys)}')
 
     @staticmethod
     def build_image_markdown_list(file_list: list[str]) -> list[str]:

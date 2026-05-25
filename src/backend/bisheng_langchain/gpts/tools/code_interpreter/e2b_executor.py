@@ -18,7 +18,6 @@ class E2bCodeExecutor(BaseExecutor):
             timeout: Create sandbox with and keep it running for 300 seconds
         """
         super().__init__(minio, **kwargs)
-        self.minio = minio
         self.api_key = api_key
         self.domain = domain
         self.timeout = timeout

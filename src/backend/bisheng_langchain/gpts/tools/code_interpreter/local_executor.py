@@ -51,7 +51,6 @@ immediately."""  # noqa: T201
 class LocalExecutor(BaseExecutor):
     def __init__(self, minio: dict = None, **kwargs):
         super().__init__(minio, **kwargs)
-        self.minio = minio
 
     @property
     def description(self) -> str:
