@@ -11,6 +11,7 @@ import { SettingIcon } from "@/components/bs-icons/setting";
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 import { Badge } from "@/components/bs-ui/badge";
 import { Button } from "@/components/bs-ui/button";
+import { Checkbox } from "@/components/bs-ui/checkBox";
 import { SearchInput } from "@/components/bs-ui/input";
 import AutoPagination from "@/components/bs-ui/pagination/autoPagination";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/bs-ui/select";
@@ -21,14 +22,15 @@ import { useToast } from "@/components/bs-ui/toast/use-toast";
 import { userContext } from "@/contexts/userContext";
 import { readTempsDatabase } from "@/controllers/API";
 import { changeAssistantStatusApi, deleteAssistantApi } from "@/controllers/API/assistant";
-import { deleteFlowFromDatabase, getAppsApi, saveFlowToDatabase, updataOnlineState } from "@/controllers/API/flow";
-import { onlineWorkflow } from "@/controllers/API/workflow";
+import { deleteFlowFromDatabase, getAppsApi, getFlowApi, saveFlowToDatabase, updataOnlineState } from "@/controllers/API/flow";
+import { createWorkflowApi, onlineWorkflow } from "@/controllers/API/workflow";
 import { captureAndAlertRequestErrorHoc } from "@/controllers/request";
 import { AppNumType, AppType } from "@/types/app";
 import { FlowType } from "@/types/flow";
+import { normalizeImportedWorkflow } from "@/util/flowUtils";
 import { useTable } from "@/util/hook";
 import { copyText, generateUUID } from "@/utils";
-import { Copy, LayoutGrid, List } from "lucide-react";
+import { Copy, Download, LayoutGrid, List, Upload, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -99,8 +101,25 @@ export default function apps() {
         getAppsApi(param)
     )
     const [viewMode, setViewMode] = useState<AppViewMode>(getInitialViewMode)
+    const [batchSelectMode, setBatchSelectMode] = useState(false)
+    const [selectedWorkflowMap, setSelectedWorkflowMap] = useState<Record<string, any>>({})
+    const [batchImporting, setBatchImporting] = useState(false)
+    const [batchExporting, setBatchExporting] = useState(false)
+    const selectedWorkflows = Object.values(selectedWorkflowMap)
 
     const { open: tempOpen, tempType, flowRef, toggleTempModal } = useCreateTemp()
+
+    const toggleWorkflowSelected = (item: any, checked: boolean | string) => {
+        setSelectedWorkflowMap((prev) => {
+            const next = { ...prev }
+            if (checked) {
+                next[item.id] = item
+            } else {
+                delete next[item.id]
+            }
+            return next
+        })
+    }
 
     const handleViewModeChange = (mode: AppViewMode) => {
         setViewMode(mode)
@@ -226,7 +245,19 @@ export default function apps() {
             key={item.id}
             data={item}
             id={item.id}
-            logo={<AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />}
+            logo={(
+                <div className="relative">
+                    {batchSelectMode && item.flow_type === AppNumType.FLOW && (
+                        <Checkbox
+                            className="absolute -left-1 -top-1 z-10 bg-background"
+                            checked={!!selectedWorkflowMap[item.id]}
+                            onClick={(e) => e.stopPropagation()}
+                            onCheckedChange={(checked) => toggleWorkflowSelected(item, checked)}
+                        />
+                    )}
+                    <AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />
+                </div>
+            )}
             type={TypeNames[item.flow_type]}
             edit
             // edit={item.write}
@@ -297,11 +328,123 @@ export default function apps() {
         })
     }
 
+    const handleBatchExport = async () => {
+        if (!selectedWorkflows.length) {
+            return toast({ variant: 'warning', description: '请先选择工作流' })
+        }
+
+        setBatchExporting(true)
+        try {
+            const results = await Promise.allSettled(selectedWorkflows.map(async (item: any) => {
+                const detail = await getFlowApi(item.id)
+                return {
+                    id: detail.id,
+                    name: detail.name,
+                    description: detail.description,
+                    logo: detail.logo,
+                    source: location.host,
+                    data: detail.data || {
+                        nodes: detail['nodes'] || [],
+                        edges: detail['edges'] || [],
+                        viewport: detail['viewport'] || { x: 0, y: 0, zoom: 1 }
+                    }
+                }
+            }))
+
+            const workflows = results
+                .filter((result): result is PromiseFulfilledResult<any> => result.status === 'fulfilled')
+                .map((result) => result.value)
+
+            if (!workflows.length) {
+                return toast({ variant: 'warning', description: '没有可导出的工作流' })
+            }
+
+            const jsonString = `data:text/json;charset=utf-8,${encodeURIComponent(JSON.stringify({
+                type: 'bisheng.workflow.batch',
+                version: 1,
+                source: location.host,
+                exported_at: new Date().toISOString(),
+                workflows
+            }, null, 2))}`
+            const link = document.createElement('a')
+            link.href = jsonString
+            link.download = `bisheng-workflows-${Date.now()}.json`
+            link.click()
+
+            const failedCount = results.length - workflows.length
+            toast({ description: failedCount ? `已导出 ${workflows.length} 个工作流，失败 ${failedCount} 个` : `已导出 ${workflows.length} 个工作流` })
+            setSelectedWorkflowMap({})
+            setBatchSelectMode(false)
+        } finally {
+            setBatchExporting(false)
+        }
+    }
+
+    const handleBatchImport = () => {
+        const input = document.createElement('input')
+        input.type = 'file'
+        input.accept = '.json'
+        input.multiple = true
+
+        input.onchange = async (e: Event) => {
+            const files = Array.from((e.target as HTMLInputElement).files || [])
+            if (!files.length) return
+
+            setBatchImporting(true)
+            let successCount = 0
+            let failCount = 0
+            let flowIndex = 0
+
+            try {
+                for (const file of files) {
+                    try {
+                        const raw = JSON.parse(await file.text())
+                        const workflows = raw?.type === 'bisheng.workflow.batch' ? raw.workflows : [raw]
+                        if (!Array.isArray(workflows)) {
+                            throw new Error('Invalid workflow batch file')
+                        }
+
+                        for (const workflow of workflows) {
+                            try {
+                                flowIndex += 1
+                                const workflowData = workflow.data?.nodes ? workflow.data : workflow
+                                const normalized = await normalizeImportedWorkflow({
+                                    ...workflowData,
+                                    source: workflow.source || raw.source
+                                })
+                                const baseName = workflow.name || workflowData.name || '工作流'
+                                const importName = `${baseName}-${Date.now().toString().slice(-6)}-${flowIndex}`
+                                await createWorkflowApi(importName, workflow.description || workflowData.description || '', workflow.logo || '', {
+                                    data: normalized
+                                })
+                                successCount += 1
+                            } catch (error) {
+                                failCount += 1
+                                console.error('Batch import workflow failed:', error)
+                            }
+                        }
+                    } catch (error) {
+                        failCount += 1
+                        console.error('Batch import file failed:', error)
+                    }
+                }
+
+                toast({ description: `批量导入完成：成功 ${successCount} 个，失败 ${failCount} 个` })
+                reload()
+            } finally {
+                setBatchImporting(false)
+            }
+        }
+
+        input.click()
+    }
+
     const renderAppList = () => (
         <div className="mt-6 pb-20 min-w-[980px]">
             <Table>
                 <TableHeader>
                     <TableRow>
+                        {batchSelectMode && <TableHead className="w-[44px]"></TableHead>}
                         <TableHead className="w-[280px]">名称</TableHead>
                         <TableHead className="w-[100px]">类型</TableHead>
                         <TableHead className="w-[260px]">{t('build.workflow')}ID/{t('build.assistant')}ID</TableHead>
@@ -314,7 +457,7 @@ export default function apps() {
                 </TableHeader>
                 <TableBody>
                     <TableRow>
-                        <TableCell colSpan={8}>
+                        <TableCell colSpan={batchSelectMode ? 9 : 8}>
                             <AppTempSheet onSelect={handleCreateApp} onCustomCreate={handleCreateApp}>
                                 <Button variant="ghost" className="gap-2">
                                     <PlusIcon />
@@ -325,6 +468,16 @@ export default function apps() {
                     </TableRow>
                     {dataSource.map((item: any) => (
                         <TableRow key={item.id} className="cursor-pointer" onClick={() => handleSetting(item)}>
+                            {batchSelectMode && (
+                                <TableCell onClick={(e) => e.stopPropagation()}>
+                                    {item.flow_type === AppNumType.FLOW && (
+                                        <Checkbox
+                                            checked={!!selectedWorkflowMap[item.id]}
+                                            onCheckedChange={(checked) => toggleWorkflowSelected(item, checked)}
+                                        />
+                                    )}
+                                </TableCell>
+                            )}
                             <TableCell className="font-medium">
                                 <div className="flex items-center gap-3">
                                     <AppAvator id={item.name} flowType={item.flow_type} url={item.logo} />
@@ -417,6 +570,36 @@ export default function apps() {
                     onValueChange={handleLabelSearch}>
                 </SelectSearch>
                 <div className="ml-auto flex items-center gap-3">
+                    <Button variant="outline" className="gap-2" disabled={batchImporting} onClick={handleBatchImport}>
+                        <Upload className="h-4 w-4" />
+                        {batchImporting ? '导入中' : '批量导入'}
+                    </Button>
+                    {batchSelectMode ? (
+                        <>
+                            <span className="text-sm text-muted-foreground whitespace-nowrap">已选 {selectedWorkflows.length} 个</span>
+                            <Button className="gap-2" disabled={batchExporting || !selectedWorkflows.length} onClick={handleBatchExport}>
+                                <Download className="h-4 w-4" />
+                                {batchExporting ? '导出中' : '导出选中'}
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                title="取消选择"
+                                aria-label="取消选择"
+                                onClick={() => {
+                                    setBatchSelectMode(false)
+                                    setSelectedWorkflowMap({})
+                                }}
+                            >
+                                <X className="h-4 w-4" />
+                            </Button>
+                        </>
+                    ) : (
+                        <Button variant="outline" className="gap-2" onClick={() => setBatchSelectMode(true)}>
+                            <Download className="h-4 w-4" />
+                            批量导出
+                        </Button>
+                    )}
                     <div className="flex items-center rounded-md bg-background-new p-1">
                         {renderViewModeButton('card', 'Card view', <LayoutGrid className="h-4 w-4" />)}
                         {renderViewModeButton('list', 'List view', <List className="h-4 w-4" />)}
