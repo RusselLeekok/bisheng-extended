@@ -1,6 +1,13 @@
-import AutoPagination from "@/components/bs-ui/pagination/autoPagination";
+import { Button } from "@/components/bs-ui/button";
 import { DatePicker } from "@/components/bs-ui/calendar/datePicker";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/bs-ui/dialog";
 import { Input } from "@/components/bs-ui/input";
+import AutoPagination from "@/components/bs-ui/pagination/autoPagination";
 import {
   Table,
   TableBody,
@@ -10,13 +17,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/bs-ui/table";
-import { Button } from "@/components/bs-ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/bs-ui/dialog";
 import {
   ApiInvokeRecord,
   getApiInvokeHistoryApi,
@@ -25,6 +25,7 @@ import {
 import { useTable } from "@/util/hook";
 import { formatDate } from "@/util/utils";
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 function formatTime(value?: string) {
   if (!value) return "-";
@@ -95,27 +96,13 @@ function formatFiltersForRequest(filters: FilterState) {
   };
 }
 
-function getCategoryLabel(category?: string) {
-  const map: Record<string, string> = {
-    question: "用户输入",
-    answer: "助手输出",
-    output: "工作流输出",
-    stream_msg: "流式输出",
-    input: "等待输入",
-    user_input: "等待输入",
-    guide_word: "引导语",
-    guide_question: "引导问题",
-    output_with_input: "输出并等待输入",
-    output_with_choose: "输出并等待选择",
-    error: "错误",
-    processing: "处理状态",
-  };
-  return map[category || ""] || category || "-";
-}
-
 function MessageItem({ message }: { message: any }) {
+  const { t } = useTranslation();
   const isUser = message.category === "question" || message.is_bot === false;
   const content = stringifyMessage(message.message || message.intermediate_steps);
+  const categoryLabel = message.category
+    ? t(`system.apiInvokeCategory.${message.category}`, { defaultValue: message.category })
+    : "-";
 
   return (
     <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
@@ -125,7 +112,7 @@ function MessageItem({ message }: { message: any }) {
         }`}
       >
         <div className={`mb-2 text-xs ${isUser ? "text-primary-foreground/80" : "text-muted-foreground"}`}>
-          {getCategoryLabel(message.category)} · {formatTime(message.create_time)}
+          {categoryLabel} | {formatTime(message.create_time)}
         </div>
         <pre className="whitespace-pre-wrap break-words font-sans leading-6">{content || "-"}</pre>
       </div>
@@ -134,6 +121,7 @@ function MessageItem({ message }: { message: any }) {
 }
 
 function ApiInvokeDetail({ record }: { record: ApiInvokeRecord }) {
+  const { t } = useTranslation();
   const [messages, setMessages] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -153,30 +141,30 @@ function ApiInvokeDetail({ record }: { record: ApiInvokeRecord }) {
     <div className="space-y-4">
       <div className="grid grid-cols-1 gap-3 rounded-md border bg-muted/20 p-4 md:grid-cols-2">
         <div>
-          <div className="text-xs text-muted-foreground">应用</div>
+          <div className="text-xs text-muted-foreground">{t("system.apiInvokeApplication")}</div>
           <div className="mt-1 truncate text-sm font-medium">{record.flow_name || "-"}</div>
         </div>
         <div>
-          <div className="text-xs text-muted-foreground">API 名称</div>
+          <div className="text-xs text-muted-foreground">{t("system.apiInvokeApiName")}</div>
           <div className="mt-1 truncate text-sm font-medium">{record.api_key_name || "-"}</div>
         </div>
         <div>
-          <div className="text-xs text-muted-foreground">会话 ID</div>
+          <div className="text-xs text-muted-foreground">{t("system.apiInvokeChatId")}</div>
           <div className="mt-1 truncate text-sm font-medium">{record.chat_id}</div>
         </div>
         <div>
-          <div className="text-xs text-muted-foreground">调用时间</div>
+          <div className="text-xs text-muted-foreground">{t("system.apiInvokeTime")}</div>
           <div className="mt-1 text-sm font-medium">{formatTime(record.create_time)}</div>
         </div>
       </div>
 
       <div className="max-h-[58vh] space-y-4 overflow-y-auto rounded-md border bg-background p-4">
         {loading ? (
-          <div className="py-16 text-center text-sm text-muted-foreground">加载中...</div>
+          <div className="py-16 text-center text-sm text-muted-foreground">{t("system.apiKeyLoading")}</div>
         ) : messages.length ? (
           messages.map((message) => <MessageItem key={message.id} message={message} />)
         ) : (
-          <div className="py-16 text-center text-sm text-muted-foreground">暂无消息</div>
+          <div className="py-16 text-center text-sm text-muted-foreground">{t("system.apiInvokeNoMessages")}</div>
         )}
       </div>
     </div>
@@ -184,6 +172,7 @@ function ApiInvokeDetail({ record }: { record: ApiInvokeRecord }) {
 }
 
 export default function ApiInvokeRecords() {
+  const { t } = useTranslation();
   const defaultFilters = useMemo(() => createTodayFilters(), []);
   const { page, pageSize, data, total, setPage, filterData } = useTable(
     { pageSize: 20, ...formatFiltersForRequest(defaultFilters) },
@@ -217,29 +206,28 @@ export default function ApiInvokeRecords() {
     <div className="relative">
       <div className="h-[calc(100vh-168px)] overflow-y-auto px-2 py-4 pb-10">
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          {/* 这两个固定在同一排 */}
           <div className="flex gap-3">
             <Input
               className="w-[200px]"
-              placeholder="应用"
+              placeholder={t("system.apiInvokeApplication")}
               value={filters.flow_name}
               onChange={(e) => setFilters({ ...filters, flow_name: e.target.value })}
             />
             <Input
               className="w-[200px]"
-              placeholder="API Key 名称"
+              placeholder={t("system.apiKeyName")}
               value={filters.api_key_name}
               onChange={(e) => setFilters({ ...filters, api_key_name: e.target.value })}
             />
           </div>
-          
+
           <div className="w-[180px]">
             <DatePicker
               value={filters.start_time}
               showTime
               panelMode="datetime-wheel"
               dateFormat="yyyy-MM-dd HH:mm:ss"
-              placeholder="开始时间"
+              placeholder={t("system.apiInvokeStartTime")}
               onChange={(value) => setFilters({ ...filters, start_time: value })}
             />
           </div>
@@ -249,25 +237,25 @@ export default function ApiInvokeRecords() {
               showTime
               panelMode="datetime-wheel"
               dateFormat="yyyy-MM-dd HH:mm:ss"
-              placeholder="结束时间"
+              placeholder={t("system.apiInvokeEndTime")}
               onChange={(value) => setFilters({ ...filters, end_time: value })}
             />
           </div>
           <Button className="px-6" onClick={handleFilter}>
-            过滤
+            {t("system.apiInvokeFilter")}
           </Button>
           <Button variant="outline" className="px-6" onClick={handleReset}>
-            重置
+            {t("system.reset")}
           </Button>
         </div>
         <Table className="mb-[50px]">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[220px]">应用</TableHead>
-              <TableHead className="w-[180px]">API 名称</TableHead>
-              <TableHead>最新消息</TableHead>
-              <TableHead className="w-[180px]">调用时间</TableHead>
-              <TableHead className="w-[100px] text-right">操作</TableHead>
+              <TableHead className="w-[220px]">{t("system.apiInvokeApplication")}</TableHead>
+              <TableHead className="w-[180px]">{t("system.apiInvokeApiName")}</TableHead>
+              <TableHead>{t("system.apiInvokeLatestMessage")}</TableHead>
+              <TableHead className="w-[180px]">{t("system.apiInvokeTime")}</TableHead>
+              <TableHead className="w-[100px] text-right">{t("operations")}</TableHead>
             </TableRow>
           </TableHeader>
 
@@ -286,7 +274,7 @@ export default function ApiInvokeRecords() {
                 <TableCell>{formatTime(item.create_time)}</TableCell>
                 <TableCell className="text-right">
                   <Button variant="link" className="px-0" onClick={() => setCurrent(item)}>
-                    查看
+                    {t("system.apiKeyView")}
                   </Button>
                 </TableCell>
               </TableRow>
@@ -297,7 +285,7 @@ export default function ApiInvokeRecords() {
             {!tableData.length && (
               <TableRow>
                 <TableCell colSpan={5} className="text-center text-gray-400">
-                  暂无调用记录
+                  {t("system.apiInvokeNoRecords")}
                 </TableCell>
               </TableRow>
             )}
@@ -306,7 +294,7 @@ export default function ApiInvokeRecords() {
       </div>
 
       <div className="bisheng-table-footer bg-background-login">
-        <p className="desc">API 调用记录</p>
+        <p className="desc">{t("system.apiInvokeRecords")}</p>
         <AutoPagination
           className="float-right mr-6 w-full justify-end"
           page={page}
@@ -324,7 +312,7 @@ export default function ApiInvokeRecords() {
       >
         <DialogContent className="sm:max-w-[980px]">
           <DialogHeader>
-            <DialogTitle>调用详情</DialogTitle>
+            <DialogTitle>{t("system.apiInvokeDetail")}</DialogTitle>
           </DialogHeader>
           {current && <ApiInvokeDetail record={current} />}
         </DialogContent>

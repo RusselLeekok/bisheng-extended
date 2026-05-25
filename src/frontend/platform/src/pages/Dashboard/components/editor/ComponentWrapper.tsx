@@ -12,6 +12,7 @@ import "./index.css"
 import { cn } from "@/utils"
 import { useTranslation } from "react-i18next"
 import Tip from "@/components/bs-ui/tooltip/tip"
+import { translateDashboardLabel } from "../../utils/translate"
 
 interface ComponentWrapperProps {
     component: DashboardComponent
@@ -39,6 +40,7 @@ export const ComponentWrapper = memo(({
     const { hasChange, copyFromDashboard, editingComponent, updateEditingComponent } = useComponentEditorStore();
     const isSelected = editingComponent?.id === component.id
     const componentData = isSelected ? editingComponent : component
+    const displayTitle = translateDashboardLabel(title || componentData.title, t)
 
     useEffect(() => {
         console.log('componentData :>> ', componentData);
@@ -264,7 +266,7 @@ export const ComponentWrapper = memo(({
                                 )}
                                 style={{ textAlign: componentData.style_config?.titleAlign }}
                                 onDoubleClick={() => setIsEditing(true)}>
-                                <span className="no-drag cursor-pointer truncate" style={createTitleStyle(componentData.style_config)}>{title}</span>
+                                <span className="no-drag cursor-pointer truncate" style={createTitleStyle(componentData.style_config)}>{displayTitle}</span>
                             </h3>
                         )}
                         {!isPreviewMode && <GripHorizontalIcon
@@ -301,5 +303,3 @@ export const ComponentWrapper = memo(({
         </div>
     )
 });
-
-

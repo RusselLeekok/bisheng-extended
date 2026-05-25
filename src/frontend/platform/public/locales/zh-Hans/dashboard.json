@@ -388,6 +388,8 @@
         "metricCard": "指标卡"
     },
 
+    "defaultDashboardTitle": "统计看板",
+    "total_knowledge_base_count": "总知识库数",
     "mid_user_increment": "用户规模统计",
     "timestamp": {
         "year": "时间(年)",

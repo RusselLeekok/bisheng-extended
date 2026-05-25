@@ -23,7 +23,7 @@ import PreviewParagraph from './PreviewParagraph';
 // Import metadata components
 import { MainMetadataDialog, MetadataSideDialog } from './MetadataDialog';
 
-export default function Paragraphs({ fileId, onBack }) {
+export default function Paragraphs({ fileId, onBack, personalMode = false }) {
     console.log('Props fileId:', fileId);
 
     const { t } = useTranslation('knowledge');
@@ -539,7 +539,8 @@ export default function Paragraphs({ fileId, onBack }) {
         const currentFileUrl = latestOriginalUrlRef.current;
         const currentPreviewUrl = latestPreviewUrlRef.current;
 
-        navigate(`/filelib/adjust/${id}`, {
+        const adjustPath = personalMode ? `/personal-knowledge/adjust/${id}` : `/filelib/adjust/${id}`;
+        navigate(adjustPath, {
             state: {
                 skipToStep: 2,
                 fileId: selectedFileId,

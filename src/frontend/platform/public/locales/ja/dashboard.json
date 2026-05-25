@@ -411,6 +411,8 @@
     "others": "その他",
     "metricCard": "指標カード"
   },
+  "defaultDashboardTitle": "ダッシュボード",
+  "total_knowledge_base_count": "総ナレッジベース数",
   "mid_user_increment": "ユーザースケール統計",
   "timestamp": {
     "year": "時間(年)",
