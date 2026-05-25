@@ -1,5 +1,5 @@
 import { Label } from "@/components/bs-ui/label";
-import { Select, SelectContent, SelectGroup, SelectItem as BsSelectItem, SelectTrigger, SelectValue } from "@/components/bs-ui/select";
+import MultiSelect from "@/components/bs-ui/select/multi";
 import { QuestionTooltip } from "@/components/bs-ui/tooltip";
 import { getAppsApi } from "@/controllers/API/flow";
 import { useEffect, useState } from "react";
@@ -48,31 +48,35 @@ export default function WorkflowSelectItem({ data, onChange, onSelect, i18nPrefi
         });
     }, [currentFlowId]);
 
+    const formattedOptions = options.map(option => ({
+        label: option.label,
+        value: String(option.key)
+    }));
+
     return (
         <div className="node-item mb-4" data-key={data.key}>
-            <Label className="flex items-center bisheng-label">
+            <Label className="flex items-center bisheng-label mb-2">
                 {data.required && <span className="text-red-500 mr-1">*</span>}
                 {data.label && t(`${i18nPrefix}label`)}
                 {data.help && <QuestionTooltip content={t(`${i18nPrefix}help`)} />}
             </Label>
-            <Select value={value} onValueChange={(newValue) => {
-                setValue(newValue);
-                onChange(newValue);
-                onSelect && onSelect(options.find((option) => String(option.key) === String(newValue)));
-            }}>
-                <SelectTrigger className="mt-2 nodrag">
-                    <SelectValue placeholder={(data.placeholder && t(`${i18nPrefix}placeholder`)) || '请选择工作流'} />
-                </SelectTrigger>
-                <SelectContent className="nodrag">
-                    <SelectGroup>
-                        {options.map(option => (
-                            <BsSelectItem key={option.key} value={option.key}>
-                                {option.label}
-                            </BsSelectItem>
-                        ))}
-                    </SelectGroup>
-                </SelectContent>
-            </Select>
+            <MultiSelect
+                className="nodrag"
+                contentClassName="nodrag"
+                multiple={false}
+                value={value ? [value] : []}
+                options={formattedOptions}
+                placeholder={(data.placeholder && t(`${i18nPrefix}placeholder`)) || '请选择工作流'}
+                searchPlaceholder={t('search')}
+                onChange={(newValues: string[]) => {
+                    const newValue = newValues[0] || '';
+                    setValue(newValue);
+                    onChange(newValue);
+                    onSelect && onSelect(options.find((option) => String(option.key) === String(newValue)));
+                }}
+            />
         </div>
     );
 }
+
+

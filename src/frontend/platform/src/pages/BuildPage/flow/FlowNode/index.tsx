@@ -137,13 +137,21 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
         if (node.type === 'custom_api_tool') {
             return 'w-[420px] max-w-[420px]';
         }
+        if (node.type === 'workflow_call') {
+            return 'w-[450px] max-w-[450px]';
+        }
 
         return baseClasses.includes(node.type) ? 'w-auto min-w-80' : '';
     }, [node.type, hasKnowledgeSearchEnabled]);
 
     const nodeStyle = useMemo(() => {
-        if (node.type !== 'custom_api_tool') return undefined;
-        return { width: 420, maxWidth: 420 };
+        if (node.type === 'custom_api_tool') {
+            return { width: 420, maxWidth: 420 };
+        }
+        if (node.type === 'workflow_call') {
+            return { width: 450, maxWidth: 450 };
+        }
+        return undefined;
     }, [node.type]);
 
     const handleUpdate = () => {

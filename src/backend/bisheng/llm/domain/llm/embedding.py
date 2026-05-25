@@ -1,4 +1,5 @@
 import json
+import re
 from typing import Optional, Dict, List
 
 import numpy as np
@@ -162,17 +163,95 @@ class BishengEmbedding(BishengBase, Embeddings):
     def embed_documents(self, texts: List[str]) -> List[List[float]]:
         """embedding"""
         ret = self.embeddings.embed_documents(texts)
-        # Whether the disc single vector is normalized
-        if ret:
-            vector = ret[0]
-            if np.linalg.norm(vector) != 1:
-                ret = [(np.array(doc) / np.linalg.norm(doc)).tolist() for doc in ret]
-        return ret
+        return self._normalize_embeddings(ret, texts, retry_invalid=True)
 
     @wrapper_bisheng_model_limit_check
     def embed_query(self, text: str) -> List[float]:
         """embedding"""
         ret = self.embeddings.embed_query(text)
-        if np.linalg.norm(ret) != 1:
-            ret = (np.array(ret) / np.linalg.norm(ret)).tolist()
-        return ret
+        normalized = self._normalize_embeddings([ret], [text])
+        return normalized[0] if normalized else []
+
+    def _normalize_embeddings(
+        self,
+        embeddings: List[List[float]],
+        texts: Optional[List[str]] = None,
+        retry_invalid: bool = False,
+    ) -> List[List[float]]:
+        if not embeddings:
+            return embeddings
+        if texts and len(embeddings) != len(texts):
+            raise ValueError(f"embedding result size mismatch: vectors={len(embeddings)}, texts={len(texts)}")
+
+        normalized = []
+        for index, embedding in enumerate(embeddings):
+            vector = np.array(embedding, dtype=float)
+            text_preview = self._get_text_preview(texts, index)
+            if not np.all(np.isfinite(vector)):
+                if retry_invalid and texts and index < len(texts):
+                    vector = self._retry_embed_text(texts[index], index)
+                else:
+                    raise ValueError(
+                        f"embedding vector contains NaN or infinity at index {index}, text_preview={text_preview}"
+                    )
+
+            norm = np.linalg.norm(vector)
+            if not np.isfinite(norm) or norm == 0:
+                if retry_invalid and texts and index < len(texts):
+                    vector = self._retry_embed_text(texts[index], index)
+                    norm = np.linalg.norm(vector)
+                else:
+                    raise ValueError(
+                        f"embedding vector norm is invalid at index {index}: {norm}, text_preview={text_preview}"
+                    )
+
+            if norm != 1:
+                vector = vector / norm
+            normalized.append(vector.tolist())
+        return normalized
+
+    @staticmethod
+    def _get_text_preview(texts: Optional[List[str]], index: int) -> str:
+        if not texts or index >= len(texts):
+            return ""
+        return texts[index][:200].replace("\n", "\\n")
+
+    def _retry_embed_text(self, text: str, index: int) -> np.ndarray:
+        candidates = [
+            text,
+            self._clean_embedding_text(text),
+            self._clean_embedding_text(text)[:2000],
+            self._clean_embedding_text(text)[:1000],
+        ]
+        last_error = ""
+        for candidate_index, candidate in enumerate(candidates):
+            if not candidate.strip():
+                continue
+            try:
+                retry_ret = self.embeddings.embed_documents([candidate])
+                if not retry_ret:
+                    last_error = "empty embedding result"
+                    continue
+                vector = np.array(retry_ret[0], dtype=float)
+                norm = np.linalg.norm(vector)
+                if np.all(np.isfinite(vector)) and np.isfinite(norm) and norm != 0:
+                    if candidate_index > 0:
+                        logger.warning(
+                            f"embedding_invalid_retry_success index={index} candidate={candidate_index}"
+                        )
+                    return vector
+                last_error = f"invalid vector norm={norm}"
+            except Exception as exc:
+                last_error = str(exc)
+
+        text_preview = text[:200].replace("\n", "\\n")
+        raise ValueError(
+            f"embedding vector remains invalid after retry at index {index}, "
+            f"last_error={last_error}, text_preview={text_preview}"
+        )
+
+    @staticmethod
+    def _clean_embedding_text(text: str) -> str:
+        text = re.sub(r"</?[^>]+>", " ", text)
+        text = text.replace("\x00", " ")
+        return re.sub(r"\s+", " ", text).strip()
