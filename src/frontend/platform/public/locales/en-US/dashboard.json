@@ -410,6 +410,8 @@
     "others": "Others",
     "metricCard": "Metric"
   },
+  "defaultDashboardTitle": "Dashboard",
+  "total_knowledge_base_count": "Total Knowledge Bases",
   "mid_user_increment": "User Scale Statistics",
   "timestamp": {
     "year": "Time(Year)",

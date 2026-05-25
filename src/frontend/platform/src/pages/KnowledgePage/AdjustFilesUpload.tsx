@@ -20,7 +20,7 @@ const getAdjustStepLabels = (t) => [
   t('dataProcessing')
 ];
 
-export default function AdjustFilesUpload() {
+export default function AdjustFilesUpload({ personalMode = false }: { personalMode?: boolean }) {
   const { t } = useTranslation('knowledge');
   const navigate = useNavigate();
   const location = useLocation();
@@ -30,13 +30,12 @@ export default function AdjustFilesUpload() {
   // Get initial data for adjustment mode from route state (must pass file data)
   const initFileData = location.state?.fileData;
   useEffect(() => {
-    // If no initialization data, it means direct access, redirect to /filelib
+    // If no initialization data, redirect to the corresponding knowledge list.
     if (!initFileData) {
-      navigate('/filelib', { replace: true });
+      navigate(personalMode ? '/personal-knowledge' : '/filelib', { replace: true });
     }
-  }, [initFileData, navigate]);
+  }, [initFileData, navigate, personalMode]);
   if (!initFileData) {
-    navigate(-1); // Roll back when no data
     return null;
   }
   // Adjustment mode exclusive state
@@ -374,7 +373,13 @@ export default function AdjustFilesUpload() {
             )}
             {/* Step 3: Data processing */}
             {currentStep === 3 && (
-              <FileUploadStep4 data={resultFiles} kId={knowledgeId} isAdjustMode />
+              <FileUploadStep4
+                data={resultFiles}
+                kId={knowledgeId}
+                isAdjustMode
+                showCreateAgentCard={!personalMode}
+                returnPath={personalMode ? `/personal-knowledge/${knowledgeId}` : undefined}
+              />
             )}
           </div>
         </div>

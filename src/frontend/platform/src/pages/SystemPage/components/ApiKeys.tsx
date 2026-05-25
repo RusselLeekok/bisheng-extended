@@ -39,6 +39,7 @@ import { copyText } from "@/utils";
 import { useTable } from "@/util/hook";
 import { Check, Clipboard, Eye, EyeOff } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import ApiInvokeRecords from "./ApiInvokeRecords";
 import CreateApiKey from "./CreateApiKey";
 
@@ -54,13 +55,14 @@ function maskApiKey(value: string) {
 
 function ApiKeyValue({ value }: { value: string }) {
   const { message } = useToast();
+  const { t } = useTranslation();
   const [visible, setVisible] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
     copyText(value).then(() => {
       setCopied(true);
-      message({ variant: "success", description: "已复制" });
+      message({ variant: "success", description: t("system.apiKeyCopied") });
       setTimeout(() => setCopied(false), 1200);
     });
   };
@@ -75,7 +77,7 @@ function ApiKeyValue({ value }: { value: string }) {
         size="icon"
         className="size-8"
         onClick={() => setVisible(!visible)}
-        title={visible ? "隐藏" : "显示"}
+        title={visible ? t("system.apiKeyHide") : t("system.apiKeyShow")}
       >
         {visible ? <EyeOff size={16} /> : <Eye size={16} />}
       </Button>
@@ -84,7 +86,7 @@ function ApiKeyValue({ value }: { value: string }) {
         size="icon"
         className="size-8"
         onClick={handleCopy}
-        title="复制"
+        title={t("system.apiKeyCopy")}
       >
         {copied ? <Check size={16} /> : <Clipboard size={16} />}
       </Button>
@@ -94,12 +96,13 @@ function ApiKeyValue({ value }: { value: string }) {
 
 function PlainApiKeyValue({ value }: { value: string }) {
   const { message } = useToast();
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
     copyText(value).then(() => {
       setCopied(true);
-      message({ variant: "success", description: "复制成功" });
+      message({ variant: "success", description: t("system.apiKeyCopySuccess") });
       setTimeout(() => setCopied(false), 1200);
     });
   };
@@ -114,7 +117,7 @@ function PlainApiKeyValue({ value }: { value: string }) {
         size="icon"
         className="size-8 shrink-0"
         onClick={handleCopy}
-        title="复制"
+        title={t("system.apiKeyCopy")}
       >
         {copied ? <Check size={16} /> : <Clipboard size={16} />}
       </Button>
@@ -123,10 +126,11 @@ function PlainApiKeyValue({ value }: { value: string }) {
 }
 
 function ResourceSummary({ item }: { item: ApiKey }) {
+  const { t } = useTranslation();
   const resources = item.resources || [];
 
   if (!resources.length) {
-    return <span className="text-gray-400">未授权功能</span>;
+    return <span className="text-gray-400">{t("system.apiKeyUnauthorizedResources")}</span>;
   }
 
   return (
@@ -136,7 +140,10 @@ function ResourceSummary({ item }: { item: ApiKey }) {
           key={`${resource.resource_type}-${resource.resource_id}`}
           className="rounded bg-muted px-2 py-1 text-xs"
         >
-          {resource.resource_type === "assistant" ? "助手" : "工作流"}：
+          {resource.resource_type === "assistant"
+            ? t("system.apiKeyAssistant")
+            : t("system.apiKeyWorkflow")}
+          ：
           {resource.resource_name || resource.resource_id}
         </span>
       ))}
@@ -145,6 +152,7 @@ function ResourceSummary({ item }: { item: ApiKey }) {
 }
 
 function ResourceDetail({ item }: { item: ApiKey }) {
+  const { t } = useTranslation();
   const resources = item.resources || [];
 
   return (
@@ -156,7 +164,7 @@ function ResourceDetail({ item }: { item: ApiKey }) {
         </div>
 
         <div className="rounded-md border bg-muted/30 p-4">
-          <div className="mb-2 text-xs text-muted-foreground">过期时间</div>
+          <div className="mb-2 text-xs text-muted-foreground">{t("system.apiKeyExpireTime")}</div>
           <div className="text-sm font-medium">
             {formatTime(item.expire_time)}
           </div>
@@ -165,9 +173,9 @@ function ResourceDetail({ item }: { item: ApiKey }) {
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <div className="text-sm font-medium">可调用功能</div>
+          <div className="text-sm font-medium">{t("system.apiKeyCallableResources")}</div>
           <div className="text-xs text-muted-foreground">
-            共 {resources.length} 个
+            {t("system.apiKeyResourceCount", { count: resources.length })}
           </div>
         </div>
 
@@ -183,7 +191,9 @@ function ResourceDetail({ item }: { item: ApiKey }) {
                     {resource.resource_name || resource.resource_id}
                   </span>
                   <span className="shrink-0 rounded bg-muted px-2 py-1 text-xs text-muted-foreground">
-                    {resource.resource_type === "assistant" ? "助手" : "工作流"}
+                    {resource.resource_type === "assistant"
+                      ? t("system.apiKeyAssistant")
+                      : t("system.apiKeyWorkflow")}
                   </span>
                 </div>
 
@@ -195,7 +205,7 @@ function ResourceDetail({ item }: { item: ApiKey }) {
           </div>
         ) : (
           <div className="flex h-[160px] items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
-            暂无可调用功能
+            {t("system.apiKeyNoCallableResources")}
           </div>
         )}
       </div>
@@ -204,6 +214,7 @@ function ResourceDetail({ item }: { item: ApiKey }) {
 }
 
 export default function ApiKeys() {
+  const { t } = useTranslation();
   const { page, pageSize, data, total, setPage, search, reload } = useTable(
     { pageSize: 20 },
     (param) =>
@@ -232,9 +243,9 @@ export default function ApiKeys() {
 
   const handleDelete = (item: ApiKey) => {
     bsConfirm({
-      title: "提示",
-      desc: `确认删除 API Key「${item.name}」吗？`,
-      okTxt: "删除",
+      title: t("prompt"),
+      desc: t("system.apiKeyDeleteConfirm", { name: item.name }),
+      okTxt: t("delete"),
       onOk(next) {
         captureAndAlertRequestErrorHoc(deleteApiKeyApi(item.id).then(reload));
         next();
@@ -251,9 +262,9 @@ export default function ApiKeys() {
 
   const handleReset = (item: ApiKey) => {
     bsConfirm({
-      title: "提示",
-      desc: `确认重置 API Key「${item.name}」吗？旧 Key 将立即失效。`,
-      okTxt: "重置",
+      title: t("prompt"),
+      desc: t("system.apiKeyResetConfirm", { name: item.name }),
+      okTxt: t("system.reset"),
       onOk(next) {
         captureAndAlertRequestErrorHoc(resetApiKeyApi(item.id).then(reload));
         next();
@@ -267,33 +278,33 @@ export default function ApiKeys() {
         <div className="flex justify-end gap-6">
           <div className="w-[220px] relative">
             <SearchInput
-              placeholder="搜索 API Key 名称"
+              placeholder={t("system.apiKeySearchPlaceholder")}
               onChange={(e) => search(e.target.value)}
             />
           </div>
           <Button
-            className="flex justify-around mr-3"
+            className="flex justify-around"
             onClick={() => {
               setCurrent(null);
               setOpenCreate(true);
             }}
           >
             <PlusIcon className="text-primary" />
-            <span className="text-[#fff] mx-4">新增</span>
+            <span className="text-[#fff] mx-4">{t("system.apiKeyNew")}</span>
           </Button>
         </div>
 
         <Table className="mb-[50px]">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[180px]">名称</TableHead>
+              <TableHead className="w-[180px]">{t("system.apiKeyName")}</TableHead>
               <TableHead>API Key</TableHead>
 
-              <TableHead className="w-[90px]">状态</TableHead>
-              <TableHead className="w-[180px]">过期时间</TableHead>
-              <TableHead className="w-[180px]">最后使用时间</TableHead>
-              <TableHead className="w-[180px]">更新时间</TableHead>
-              <TableHead className="text-right w-[260px]">操作</TableHead>
+              <TableHead className="w-[90px]">{t("system.apiKeyStatus")}</TableHead>
+              <TableHead className="w-[180px]">{t("system.apiKeyExpireTime")}</TableHead>
+              <TableHead className="w-[180px]">{t("system.apiKeyLastUsedTime")}</TableHead>
+              <TableHead className="w-[180px]">{t("updateTime")}</TableHead>
+              <TableHead className="text-right w-[260px]">{t("operations")}</TableHead>
             </TableRow>
           </TableHeader>
 
@@ -313,7 +324,7 @@ export default function ApiKeys() {
                       item.status === 1 ? "text-green-600" : "text-gray-400"
                     }
                   >
-                    {item.status === 1 ? "启用" : "禁用"}
+                    {item.status === 1 ? t("enable") : t("disable")}
                   </span>
                 </TableCell>
                 <TableCell>{formatTime(item.expire_time)}</TableCell>
@@ -325,7 +336,7 @@ export default function ApiKeys() {
                     className="px-0"
                     onClick={() => setViewResourceItem(item)}
                   >
-                    查看
+                    {t("system.apiKeyView")}
                   </Button>
 
                   <Button
@@ -333,14 +344,14 @@ export default function ApiKeys() {
                     className="px-0 pl-4"
                     onClick={() => openEdit(item)}
                   >
-                    编辑
+                    {t("edit")}
                   </Button>
                   <Button
                     variant="link"
                     className="px-0 pl-4"
                     onClick={() => handleReset(item)}
                   >
-                    重置
+                    {t("system.reset")}
                   </Button>
                   <Button
                     variant="link"
@@ -351,14 +362,14 @@ export default function ApiKeys() {
                     }
                     onClick={() => handleToggleStatus(item)}
                   >
-                    {item.status === 1 ? "禁用" : "启用"}
+                    {item.status === 1 ? t("disable") : t("enable")}
                   </Button>
                   <Button
                     variant="link"
                     className="text-red-500 px-0 pl-4"
                     onClick={() => handleDelete(item)}
                   >
-                    删除
+                    {t("delete")}
                   </Button>
                 </TableCell>
               </TableRow>
@@ -369,7 +380,7 @@ export default function ApiKeys() {
             {!tableData.length && (
               <TableRow>
                 <TableCell colSpan={7} className="text-center text-gray-400">
-                  暂无数据
+                  {t("system.apiKeyNoData")}
                 </TableCell>
               </TableRow>
             )}
@@ -378,7 +389,7 @@ export default function ApiKeys() {
       </div>
 
       <div className="bisheng-table-footer bg-background-login">
-        <p className="desc">API Key 列表</p>
+        <p className="desc">{t("system.apiKeyList")}</p>
         <AutoPagination
           className="float-right justify-end w-full mr-6"
           page={page}
@@ -402,7 +413,7 @@ export default function ApiKeys() {
       >
         <DialogContent className="sm:max-w-[860px]">
           <DialogHeader>
-            <DialogTitle>API Key 详情</DialogTitle>
+            <DialogTitle>{t("system.apiKeyDetail")}</DialogTitle>
           </DialogHeader>
 
           <div className="max-h-[68vh] overflow-y-auto pr-1">
@@ -419,7 +430,7 @@ export default function ApiKeys() {
     <Tabs defaultValue="keys" className="w-full">
       <TabsList className="mb-4">
         <TabsTrigger value="keys">API Key</TabsTrigger>
-        <TabsTrigger value="records">调用记录</TabsTrigger>
+        <TabsTrigger value="records">{t("system.apiInvokeRecords")}</TabsTrigger>
       </TabsList>
       <TabsContent value="keys">{keyTable}</TabsContent>
       <TabsContent value="records">

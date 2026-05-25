@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next'
 import { colorSchemes, convertToEChartsTheme } from '../../colorSchemes'
 import { ChartDataResponse } from '../../types/chartData'
 import { unitConversion } from './MetricCard'
+import type { TFunction } from 'i18next'
+import { translateDashboardLabel } from '../../utils/translate'
 
 // Dynamic loading of ECharts.
 const loadECharts = async () => {
@@ -40,7 +42,7 @@ interface BaseChartProps {
 }
 
 export function BaseChart({ isDark, data, chartType, dataConfig, styleConfig }: BaseChartProps) {
-  const { t } = useTranslation("dashboard")
+  const { t, i18n } = useTranslation("dashboard")
 
   const chartRef = useRef<any>(null)
   const domRef = useRef<HTMLDivElement>(null)
@@ -66,7 +68,7 @@ export function BaseChart({ isDark, data, chartType, dataConfig, styleConfig }: 
     const containerSize = [domRef.current.clientWidth || 0, domRef.current.clientHeight || 0];
 
     const option = generateChartOption({
-      data,
+      data: translateChartData(data, t),
       chartType,
       dataConfig,
       styleConfig,
@@ -109,7 +111,7 @@ export function BaseChart({ isDark, data, chartType, dataConfig, styleConfig }: 
         chartRef.current = null
       }
     }
-  }, [screenFull, echartsLibRef.current, data, chartType, dataConfig, styleConfig, isLoading, isDark])
+  }, [screenFull, echartsLibRef.current, data, chartType, dataConfig, styleConfig, isLoading, isDark, i18n.language])
 
   // resize
   useEffect(() => {
@@ -157,6 +159,19 @@ export function BaseChart({ isDark, data, chartType, dataConfig, styleConfig }: 
 
   return <div ref={domRef} style={{ width: '100%', height: `100%` }} />
 }
+
+const translateChartData = (data: ChartDataResponse, t: TFunction): ChartDataResponse => ({
+  dimensions: data.dimensions.map((name) => translateDashboardLabel(name, t)),
+  series: data.series.map((item) => ({
+    ...item,
+    name: translateDashboardLabel(item.name, t),
+    data: item.data.map((value: any) => (
+      value && typeof value === 'object' && 'name' in value
+        ? { ...value, name: translateDashboardLabel(value.name, t) }
+        : value
+    )) as any
+  }))
+})
 
 
 /**

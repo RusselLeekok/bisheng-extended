@@ -13,6 +13,7 @@ import { MoreHorizontal } from "lucide-react"
 import { useContext, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Dashboard } from "../../types/dataConfig"
+import { translateDashboardLabel } from "../../utils/translate"
 
 
 interface DashboardListItemProps {
@@ -43,6 +44,7 @@ export function DashboardListItem({
     const [title, setTitle] = useState('')
     const { toast } = useToast()
     const { appConfig } = useContext(locationContext)
+    const displayTitle = translateDashboardLabel(dashboard.title, t)
 
     useEffect(() => {
         setTitle(dashboard.title)
@@ -113,8 +115,8 @@ export function DashboardListItem({
                         onClick={(e) => e.stopPropagation()}
                     />
                 ) : (
-                    <div className={cn("truncate text-sm", selected && "text-primary")} title={dashboard.title} onDoubleClick={handleDoubleClick}>
-                        {dashboard.title}
+                    <div className={cn("truncate text-sm", selected && "text-primary")} title={displayTitle} onDoubleClick={handleDoubleClick}>
+                        {displayTitle}
                     </div>
                 )}
             </div>

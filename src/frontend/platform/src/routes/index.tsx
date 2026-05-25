@@ -127,6 +127,7 @@ const privateRouter = [
   },
   { path: "personal-knowledge", element: <PersonalKnowledgePage />, errorElement: <RouteErrorBoundary /> },
   { path: "personal-knowledge/upload/:id", element: <FilesUpload showCreateAgentCard={false} personalMode />, errorElement: <RouteErrorBoundary /> },
+  { path: "personal-knowledge/adjust/:fileId", element: <AdjustFilesUpload personalMode />, errorElement: <RouteErrorBoundary /> },
   { path: "personal-knowledge/:id", element: <FilesPage personalMode />, errorElement: <RouteErrorBoundary /> },
   { path: "dashboard/:id", element: <EditorPage />, errorElement: <RouteErrorBoundary />, permission: 'board', },
   { path: "dashboard/share/:boardId", element: <SharePage />, errorElement: <RouteErrorBoundary /> },

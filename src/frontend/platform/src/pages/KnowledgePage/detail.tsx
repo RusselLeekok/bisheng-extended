@@ -49,7 +49,7 @@ export default function FilesPage({ personalMode = false }: { personalMode?: boo
                 <Files onPreview={onPreview} personalMode={personalMode} />
             </TabsContent>
             <TabsContent value="chunk" className="mt-0">
-                <Paragraphs fileId={fileId} onBack={handleBackFromChunk} />
+                <Paragraphs fileId={fileId} onBack={handleBackFromChunk} personalMode={personalMode} />
             </TabsContent>
         </Tabs>
     </div>

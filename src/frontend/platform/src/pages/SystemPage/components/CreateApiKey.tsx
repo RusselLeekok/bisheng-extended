@@ -33,6 +33,7 @@ import {
 } from "@/controllers/API/apiKey";
 import { captureAndAlertRequestErrorHoc } from "@/controllers/request";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 type Props = {
   open: boolean;
@@ -64,6 +65,7 @@ function toDatetimeLocal(value?: string) {
 
 export default function CreateApiKey({ open, data, onClose, onSave }: Props) {
   const { message } = useToast();
+  const { t } = useTranslation();
 
   const [form, setForm] = useState(getInitForm());
   const [assistants, setAssistants] = useState<ResourceItem[]>([]);
@@ -161,8 +163,8 @@ export default function CreateApiKey({ open, data, onClose, onSave }: Props) {
   const handleConfirm = () => {
     if (!form.name.trim()) {
       return message({
-        title: "提示",
-        description: "请输入 API Key 名称",
+        title: t("prompt"),
+        description: t("system.apiKeyNameRequired"),
         variant: "warning",
       });
     }
@@ -181,8 +183,10 @@ export default function CreateApiKey({ open, data, onClose, onSave }: Props) {
     captureAndAlertRequestErrorHoc(
       request.then(() => {
         message({
-          title: "提示",
-          description: data ? "API Key 更新成功" : "API Key 创建成功",
+          title: t("prompt"),
+          description: data
+            ? t("system.apiKeyUpdateSuccess")
+            : t("system.apiKeyCreateSuccess"),
           variant: "success",
         });
         setForm(getInitForm());
@@ -197,9 +201,9 @@ export default function CreateApiKey({ open, data, onClose, onSave }: Props) {
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>名称</TableHead>
-            <TableHead>创建人</TableHead>
-            <TableHead className="text-center w-[120px]">使用权限</TableHead>
+            <TableHead>{t("system.apiKeyName")}</TableHead>
+            <TableHead>{t("system.apiKeyOwner")}</TableHead>
+            <TableHead className="text-center w-[120px]">{t("system.usePermission")}</TableHead>
           </TableRow>
         </TableHeader>
 
@@ -207,7 +211,7 @@ export default function CreateApiKey({ open, data, onClose, onSave }: Props) {
           {loadingResources ? (
             <TableRow>
               <TableCell colSpan={3} className="text-center text-muted-foreground">
-                加载中...
+                {t("system.apiKeyLoading")}
               </TableCell>
             </TableRow>
           ) : list.length ? (
@@ -226,7 +230,7 @@ export default function CreateApiKey({ open, data, onClose, onSave }: Props) {
           ) : (
             <TableRow>
               <TableCell colSpan={3} className="text-center text-muted-foreground">
-                暂无已上线功能
+                {t("system.apiKeyNoOnlineResources")}
               </TableCell>
             </TableRow>
           )}
@@ -239,34 +243,36 @@ export default function CreateApiKey({ open, data, onClose, onSave }: Props) {
     <Dialog open={open} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[720px]">
         <DialogHeader>
-          <DialogTitle>{data ? "编辑 API Key" : "新增 API Key"}</DialogTitle>
+          <DialogTitle>
+            {data ? t("system.apiKeyEdit") : t("system.apiKeyCreate")}
+          </DialogTitle>
         </DialogHeader>
 
         <div className="flex flex-col gap-4 mb-4 max-h-[72vh] overflow-y-auto pr-1">
           <div>
-            <Label className="bisheng-label">名称</Label>
+            <Label className="bisheng-label">{t("system.apiKeyName")}</Label>
             <Input
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="请输入 API Key 名称"
+              placeholder={t("system.apiKeyNameRequired")}
               className="h-[48px]"
             />
           </div>
 
           <div>
-            <Label className="bisheng-label">描述</Label>
+            <Label className="bisheng-label">{t("system.apiKeyDescription")}</Label>
             <Textarea
               value={form.description}
               onChange={(e) =>
                 setForm({ ...form, description: e.target.value })
               }
-              placeholder="请输入描述"
+              placeholder={t("system.apiKeyDescriptionPlaceholder")}
               className="min-h-[80px]"
             />
           </div>
 
           <div>
-            <Label className="bisheng-label">过期时间</Label>
+            <Label className="bisheng-label">{t("system.apiKeyExpireTime")}</Label>
             <Input
               type="datetime-local"
               value={form.expire_time}
@@ -278,7 +284,7 @@ export default function CreateApiKey({ open, data, onClose, onSave }: Props) {
           </div>
 
           <div className="pt-2">
-            <Label className="bisheng-label">可调用功能</Label>
+            <Label className="bisheng-label">{t("system.apiKeyCallableResources")}</Label>
 
             <Tabs
               value={activeTab}
@@ -290,13 +296,13 @@ export default function CreateApiKey({ open, data, onClose, onSave }: Props) {
                   value="assistant"
                   className="rounded-none border-b-2 border-transparent bg-transparent text-gray-600 shadow-none data-[state=active]:bg-transparent data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
                 >
-                  助手权限
+                  {t("system.apiKeyAssistantPermission")}
                 </TabsTrigger>
                 <TabsTrigger
                   value="workflow"
                   className="rounded-none border-b-2 border-transparent bg-transparent text-gray-600 shadow-none data-[state=active]:bg-transparent data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:shadow-none"
                 >
-                  工作流权限
+                  {t("system.apiKeyWorkflowPermission")}
                 </TabsTrigger>
               </TabsList>
 
@@ -317,10 +323,10 @@ export default function CreateApiKey({ open, data, onClose, onSave }: Props) {
             className="h-10 w-[120px] px-16"
             onClick={handleCancel}
           >
-            取消
+            {t("cancel")}
           </Button>
           <Button className="px-16 h-10 w-[120px]" onClick={handleConfirm}>
-            确认
+            {t("system.confirm")}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -16,6 +16,7 @@ import { DashboardStatus, usePublishDashboard } from "../../hook"
 import { Dashboard } from "../../types/dataConfig"
 import { EditorCanvas } from "../editor/EditorCanvas"
 import { ExpandIcon } from "@/components/bs-icons/expand"
+import { translateDashboardLabel } from "../../utils/translate"
 
 interface DashboardDetailProps {
     dashboard: Dashboard | null
@@ -114,6 +115,7 @@ export function DashboardDetail({
         return <div className="flex-1 flex items-center justify-center text-muted-foreground">{t('selectADashboard')}</div>
     }
     const isPublished = dashboard.status === DashboardStatus.Published
+    const displayTitle = translateDashboardLabel(dashboard.title, t)
     console.log('dashboard :>> ', dashboard);
 
     return (
@@ -144,10 +146,10 @@ export function DashboardDetail({
                         ) : (
                             <h1
                                 className="max-w-96 text-base font-semibold truncate cursor-pointer hover:text-primary transition-colors"
-                                title={dashboard.title}
+                                title={displayTitle}
                                 onDoubleClick={handleDoubleClick}
                             >
-                                {dashboard.title}
+                                {displayTitle}
                             </h1>
                         )}
                         {appConfig.isPro && <>

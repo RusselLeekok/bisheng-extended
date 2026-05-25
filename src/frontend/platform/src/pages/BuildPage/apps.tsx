@@ -322,15 +322,15 @@ export default function apps() {
     const handleCopyWorkflowId = (e, id: string) => {
         e.stopPropagation()
         copyText(id).then(() => {
-            toast({ description: '复制成功' })
+            toast({ description: t('build.copySuccess') })
         }).catch(() => {
-            toast({ variant: 'warning', description: '复制失败' })
+            toast({ variant: 'warning', description: t('build.copyFailed') })
         })
     }
 
     const handleBatchExport = async () => {
         if (!selectedWorkflows.length) {
-            return toast({ variant: 'warning', description: '请先选择工作流' })
+            return toast({ variant: 'warning', description: t('build.selectWorkflowFirst') })
         }
 
         setBatchExporting(true)
@@ -356,7 +356,7 @@ export default function apps() {
                 .map((result) => result.value)
 
             if (!workflows.length) {
-                return toast({ variant: 'warning', description: '没有可导出的工作流' })
+                return toast({ variant: 'warning', description: t('build.noExportableWorkflows') })
             }
 
             const jsonString = `data:text/json;charset=utf-8,${encodeURIComponent(JSON.stringify({
@@ -372,7 +372,11 @@ export default function apps() {
             link.click()
 
             const failedCount = results.length - workflows.length
-            toast({ description: failedCount ? `已导出 ${workflows.length} 个工作流，失败 ${failedCount} 个` : `已导出 ${workflows.length} 个工作流` })
+            toast({
+                description: failedCount
+                    ? t('build.batchExportPartialSuccess', { count: workflows.length, failed: failedCount })
+                    : t('build.batchExportSuccess', { count: workflows.length })
+            })
             setSelectedWorkflowMap({})
             setBatchSelectMode(false)
         } finally {
@@ -412,8 +416,8 @@ export default function apps() {
                                     ...workflowData,
                                     source: workflow.source || raw.source
                                 })
-                                const baseName = workflow.name || workflowData.name || '工作流'
-                                const importName = `${baseName}-${Date.now().toString().slice(-6)}-${flowIndex}`
+                                const baseName = workflow.name || workflowData.name || t('build.workflowDefaultName')
+                                const importName = `${baseName}-${Date.now().toString().slice(-6)}`
                                 await createWorkflowApi(importName, workflow.description || workflowData.description || '', workflow.logo || '', {
                                     data: normalized
                                 })
@@ -429,7 +433,7 @@ export default function apps() {
                     }
                 }
 
-                toast({ description: `批量导入完成：成功 ${successCount} 个，失败 ${failCount} 个` })
+                toast({ description: t('build.batchImportComplete', { success: successCount, failed: failCount }) })
                 reload()
             } finally {
                 setBatchImporting(false)
@@ -445,13 +449,13 @@ export default function apps() {
                 <TableHeader>
                     <TableRow>
                         {batchSelectMode && <TableHead className="w-[44px]"></TableHead>}
-                        <TableHead className="w-[280px]">名称</TableHead>
-                        <TableHead className="w-[100px]">类型</TableHead>
+                        <TableHead className="w-[280px]">{t('build.appName')}</TableHead>
+                        <TableHead className="w-[100px]">{t('build.appType')}</TableHead>
                         <TableHead className="w-[260px]">{t('build.workflow')}ID/{t('build.assistant')}ID</TableHead>
                         <TableHead className="w-[140px]">{t('skills.createdBy')}</TableHead>
                         <TableHead className="w-[120px]">{t('chat.allLabels')}</TableHead>
-                        <TableHead className="w-[150px]">版本</TableHead>
-                        <TableHead className="w-[110px]">状态</TableHead>
+                        <TableHead className="w-[150px]">{t('build.version')}</TableHead>
+                        <TableHead className="w-[110px]">{t('build.status')}</TableHead>
                         <TableHead className="w-[140px] text-right pr-5">{t('operations')}</TableHead>
                     </TableRow>
                 </TableHeader>
@@ -495,8 +499,8 @@ export default function apps() {
                                     {item.flow_type === AppNumType.FLOW && item.id && <Button
                                         variant="ghost"
                                         size="icon"
-                                        title="复制工作流ID"
-                                        aria-label="复制工作流ID"
+                                        title={t('build.copyWorkflowId')}
+                                        aria-label={t('build.copyWorkflowId')}
                                         className="h-7 w-7 shrink-0"
                                         onClick={(e) => handleCopyWorkflowId(e, item.id)}
                                     >
@@ -572,20 +576,20 @@ export default function apps() {
                 <div className="ml-auto flex items-center gap-3">
                     <Button variant="outline" className="gap-2" disabled={batchImporting} onClick={handleBatchImport}>
                         <Upload className="h-4 w-4" />
-                        {batchImporting ? '导入中' : '批量导入'}
+                        {batchImporting ? t('build.importing') : t('build.batchImport')}
                     </Button>
                     {batchSelectMode ? (
                         <>
-                            <span className="text-sm text-muted-foreground whitespace-nowrap">已选 {selectedWorkflows.length} 个</span>
+                            <span className="text-sm text-muted-foreground whitespace-nowrap">{t('build.selectedWorkflows', { count: selectedWorkflows.length })}</span>
                             <Button className="gap-2" disabled={batchExporting || !selectedWorkflows.length} onClick={handleBatchExport}>
                                 <Download className="h-4 w-4" />
-                                {batchExporting ? '导出中' : '导出选中'}
+                                {batchExporting ? t('build.exporting') : t('build.exportSelected')}
                             </Button>
                             <Button
                                 variant="ghost"
                                 size="icon"
-                                title="取消选择"
-                                aria-label="取消选择"
+                                title={t('build.cancelSelection')}
+                                aria-label={t('build.cancelSelection')}
                                 onClick={() => {
                                     setBatchSelectMode(false)
                                     setSelectedWorkflowMap({})
@@ -597,7 +601,7 @@ export default function apps() {
                     ) : (
                         <Button variant="outline" className="gap-2" onClick={() => setBatchSelectMode(true)}>
                             <Download className="h-4 w-4" />
-                            批量导出
+                            {t('build.batchExport')}
                         </Button>
                     )}
                     <div className="flex items-center rounded-md bg-background-new p-1">

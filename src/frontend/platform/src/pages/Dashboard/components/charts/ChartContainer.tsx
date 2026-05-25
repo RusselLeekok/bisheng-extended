@@ -9,6 +9,7 @@ import { useQuery } from 'react-query'
 import { BaseChart } from './BaseChart'
 import { MetricCard } from './MetricCard'
 import { useTranslation } from 'react-i18next'
+import { translateDashboardLabel } from '../../utils/translate'
 
 interface ChartContainerProps {
   isDark: boolean;
@@ -24,6 +25,7 @@ export function ChartContainer({ isPreviewMode, isDark, component }: ChartContai
   const refreshInfo = chartRefreshTriggers[component.id]
   const refreshTrigger = refreshInfo?.trigger || 0
   const queryParams = refreshInfo?.queryParams || []
+  const displayTitle = translateDashboardLabel(component.title, t)
 
   // Query chart data
   const { data, isLoading, error, refetch } = useQuery({
@@ -85,7 +87,7 @@ export function ChartContainer({ isPreviewMode, isDark, component }: ChartContai
     return (
       <div className={`flex items-center justify-center h-full overflow-hidden relative ${component.type === ChartType.Metric && 'pt-4'}`}>
         {component.type === ChartType.Metric && <h3 className="absolute top-0 left-0 text-sm font-medium truncate dark:text-gray-400">
-          <span className="no-drag cursor-pointer">{component.title}</span>
+          <span className="no-drag cursor-pointer">{displayTitle}</span>
         </h3>}
         <img src={`${__APP_ENV__.BASE_URL}/assets/dashboard/ept-${component.type}.png`} className="max-w-60 max-h-full" />
         <div className='flex size-full absolute justify-center items-center'>
@@ -98,7 +100,7 @@ export function ChartContainer({ isPreviewMode, isDark, component }: ChartContai
   // Render metric card
   if (component.type === 'metric') {
     return <MetricCard
-      title={component.title}
+      title={displayTitle}
       data={data as MetricDataResponse}
       dataConfig={component.data_config}
       isPreviewMode={isPreviewMode}
