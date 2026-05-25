@@ -1,8 +1,14 @@
 window.BRAND_CONFIG = {
+    remoteConfig: {
+        enabled: true,
+        endpoint: "/api/v1/env",
+        key: "brand"
+    },
+
     // 1. 系统品牌名称
     brandName: {
         zh: "融达信数据",
-        en: "融达信数据",
+        en: "RDX",
         ja: "BISHENG"
     },
 
@@ -15,7 +21,7 @@ window.BRAND_CONFIG = {
 
     // 3. 灵思中英文结合展示名
     linsightFullName: {
-        zh: "创想sight",
+        zh: "创想",
         en: "Csight",
         ja: "Csight"
     },

@@ -1,17 +1,26 @@
 import 'regenerator-runtime/runtime';
 import { createRoot } from 'react-dom/client';
-import './locales/i18n';
-import App from './App';
+import { loadBrandConfig } from './config/loadBrandConfig';
 import './style.css';
 import './mobile.css';
 import './vditor.css';
-import { ApiErrorBoundaryProvider } from './hooks/ApiErrorBoundaryContext';
 
-const container = document.getElementById('root');
-const root = createRoot(container);
+async function bootstrap() {
+  await loadBrandConfig();
+  await import('./locales/i18n');
+  const [{ default: App }, { ApiErrorBoundaryProvider }] = await Promise.all([
+    import('./App'),
+    import('./hooks/ApiErrorBoundaryContext'),
+  ]);
 
-root.render(
-  <ApiErrorBoundaryProvider>
-    <App />
-  </ApiErrorBoundaryProvider>,
-);
+  const container = document.getElementById('root');
+  const root = createRoot(container);
+
+  root.render(
+    <ApiErrorBoundaryProvider>
+      <App />
+    </ApiErrorBoundaryProvider>,
+  );
+}
+
+bootstrap();

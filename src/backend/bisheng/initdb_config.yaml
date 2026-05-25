@@ -95,6 +95,11 @@ env:
   enable_registration: true
   # 前端上传文件的最大限制，单位MB
   uploaded_files_maximum_size: 50
+  # 系统品牌名称
+  brand:
+    brandName:
+      zh: 融达信数据
+      en: RDX
 
 workflow:
   # 节点运行最大步数

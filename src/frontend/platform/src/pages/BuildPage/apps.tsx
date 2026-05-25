@@ -77,6 +77,32 @@ const TypeNames = {
 const APP_VIEW_MODE_KEY = 'build_apps_view_mode'
 type AppViewMode = 'card' | 'list'
 
+const isValidWorkflowLogoPath = (logo?: string) => {
+    return !!logo && /^(icon|workflow)\/[^?#]+\.(jpe?g|png|webp)$/i.test(logo)
+}
+
+const normalizeWorkflowLogo = (logo?: string) => {
+    const value = logo?.trim()
+    if (!value) return ''
+
+    try {
+        const url = new URL(value, location.origin)
+        const path = url.searchParams.get('path')
+        if (path) {
+            const decodedPath = decodeURIComponent(path)
+            return isValidWorkflowLogoPath(decodedPath) ? decodedPath : ''
+        }
+    } catch (error) {
+        // Keep falling through; legacy exports may store a plain relative path.
+    }
+
+    const decodedValue = decodeURIComponent(value)
+    if (isValidWorkflowLogoPath(decodedValue)) return decodedValue
+
+    const match = decodedValue.match(/(?:^|\/)((?:icon|workflow)\/[^?#]+\.(?:jpe?g|png|webp))/i)
+    return match?.[1] && isValidWorkflowLogoPath(match[1]) ? match[1] : ''
+}
+
 const getInitialViewMode = (): AppViewMode => {
     try {
         const viewMode = localStorage.getItem(APP_VIEW_MODE_KEY)
@@ -341,7 +367,7 @@ export default function apps() {
                     id: detail.id,
                     name: detail.name,
                     description: detail.description,
-                    logo: detail.logo,
+                    logo: normalizeWorkflowLogo(detail.logo || item.logo),
                     source: location.host,
                     data: detail.data || {
                         nodes: detail['nodes'] || [],
@@ -418,7 +444,8 @@ export default function apps() {
                                 })
                                 const baseName = workflow.name || workflowData.name || t('build.workflowDefaultName')
                                 const importName = `${baseName}-${Date.now().toString().slice(-6)}`
-                                await createWorkflowApi(importName, workflow.description || workflowData.description || '', workflow.logo || '', {
+                                const logo = normalizeWorkflowLogo(workflow.logo || workflowData.logo)
+                                await createWorkflowApi(importName, workflow.description || workflowData.description || '', logo, {
                                     data: normalized
                                 })
                                 successCount += 1

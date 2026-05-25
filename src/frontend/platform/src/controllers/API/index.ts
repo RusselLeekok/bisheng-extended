@@ -82,10 +82,42 @@ export async function getAppConfig(): Promise<AppConfig> {
   return await axios.get(`/api/v1/env`);
 }
 /**
- * 获取平台配置
+ * 获取前端自定义配置
+ */
+export async function getWebConfigApi(): Promise<any> {
+  return await axios.get(`/api/v1/web/config`);
+}
+
+const parseWebConfigValue = (value: any) => {
+  if (typeof value !== 'string' || !value.trim()) return {};
+
+  try {
+    return JSON.parse(value);
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * 保存前端自定义配置，并保留 web_config 中的其他配置项
+ */
+export async function saveWebConfigApi(data: string | Record<string, any>): Promise<any> {
+  const currentConfig = await getWebConfigApi().catch(() => null);
+  const currentValue = parseWebConfigValue(currentConfig?.value);
+  const nextValue = typeof data === 'string' ? parseWebConfigValue(data) : data;
+
+  return await axios.post(`/api/v1/web/config`, {
+    value: JSON.stringify({
+      ...currentValue,
+      ...nextValue
+    })
+  });
+}
+/**
+ * 保存主题配置，并保留 web_config 中的其他配置项
  */
 export async function saveThemeApi(data: string): Promise<any> {
-  return await axios.post(`/api/v1/web/config`, { value: data });
+  return await saveWebConfigApi(data);
 }
 /**
  * Reads all templates from the database.
