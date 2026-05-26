@@ -477,7 +477,7 @@ export default function apps() {
             const url = URL.createObjectURL(blob)
             const link = document.createElement('a')
             link.href = url
-            link.download = `bisheng-workflows-${Date.now()}.zip`
+            link.download = `RDX-workflows-${Date.now()}.zip`
             link.click()
             URL.revokeObjectURL(url)
 

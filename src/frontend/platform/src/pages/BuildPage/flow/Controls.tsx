@@ -1,10 +1,4 @@
-import { FileIcon, Maximize, WandSparkles, ZoomIn, ZoomOut } from "lucide-react";
-import { Workflow } from "lucide-react";
-import { GitFork } from "lucide-react";
-import { Network } from "lucide-react";
-import { Waypoints } from "lucide-react";
-import { Share2 } from "lucide-react";
-import { GitBranch } from "lucide-react";
+import { FileIcon, Maximize, ZoomIn, ZoomOut } from "lucide-react";
 import { forwardRef, type Dispatch, type SetStateAction } from "react";
 
 import { Button } from "@/components/bs-ui/button";
@@ -16,6 +10,7 @@ import {
     PanelProps,
     useReactFlow,
 } from "@xyflow/react";
+import OrganizeLayoutIcon from "./workflow/organize-layout.svg?react";
 import { useWorkflowOrganize } from "./workflow/use-workflow-organize";
 
 type ControlsProps = Omit<PanelProps, "children"> & {
@@ -69,15 +64,6 @@ export const Controls = forwardRef<
             >
                 <Maximize className="size-5" />
             </Button>
-            <Button
-                variant="ghost"
-                size="icon"
-                onClick={onCreateNote}
-            >
-                <span>+</span>
-                <FileIcon className="size-5 ml-0.5" />
-            </Button>
-
             {/* 新增：整理节点 */}
             <Button
                 variant="ghost"
@@ -86,7 +72,15 @@ export const Controls = forwardRef<
                 className="tooltip"
                 data-tooltip="优化布局 (Ctrl/⌘ + Shift + U)"
             >
-                <Share2 className="size-5" />
+                <OrganizeLayoutIcon className="size-5" />
+            </Button>
+            <Button
+                variant="ghost"
+                size="icon"
+                onClick={onCreateNote}
+            >
+                <span>+</span>
+                <FileIcon className="size-5 ml-0.5" />
             </Button>
         </Panel>
     );
