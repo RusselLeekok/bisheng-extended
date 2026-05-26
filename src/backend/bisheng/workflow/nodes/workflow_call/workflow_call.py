@@ -1,4 +1,5 @@
 import copy
+import json
 from typing import Any, Dict, List
 from loguru import logger
 
@@ -41,8 +42,34 @@ class WorkflowCallNode(BaseNode):
         if item.get('type') == 'ref':
             if not value:
                 raise Exception(f"子工作流参数 {key} 未选择引用变量")
-            return key, self.get_other_node_variable(value)
-        return key, self._resolve_value(value)
+            return key, self._normalize_input_value(key, self.get_other_node_variable(value), item.get('input_type'))
+        return key, self._normalize_input_value(key, self._resolve_value(value), item.get('input_type'))
+
+    def _normalize_input_value(self, key: str, value: Any, input_type: str | None = None) -> Any:
+        if input_type != 'file':
+            return value
+        if value is None or value == '':
+            return []
+        if isinstance(value, list):
+            return value
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError:
+                raise Exception(self._build_file_param_error(key))
+            if isinstance(parsed, list):
+                return parsed
+        raise Exception(self._build_file_param_error(key))
+
+    @staticmethod
+    def _build_file_param_error(key: str) -> str:
+        return (
+            f"子工作流文件参数 {key} 需要传入文件路径/URL 数组。"
+            "如果该参数引用的是父工作流表单输入上传的文件，请检查父表单文件项的文件处理策略："
+            "当前可能选择了“解析文件内容”，这会得到文本内容，不能作为文件参数传给子工作流；"
+            "请改为“不解析/保留原始文件”，并在调用工作流节点中引用对应的文件路径变量名称。"
+            "也可以直接输入文件路径/URL 的 JSON 数组。"
+        )
 
     @staticmethod
     def _is_empty_required_value(value: Any) -> bool:
@@ -91,6 +118,28 @@ class WorkflowCallNode(BaseNode):
                     if key and form_item.get('required'):
                         required_keys.append(key)
         return list(dict.fromkeys(required_keys))
+
+    def _get_input_type_map(self, workflow_data: dict) -> dict[str, str]:
+        input_type_map = {}
+        for node in workflow_data.get('nodes') or []:
+            node_type, node_data = self._get_node_data(node)
+            if node_type != 'input' or self._get_input_tab(node_data) != 'form_input':
+                continue
+            form_input = self._find_node_param(node_data, 'form_input')
+            form_items = form_input.get('value') if form_input else []
+            if not isinstance(form_items, list):
+                continue
+            for form_item in form_items:
+                key = str(form_item.get('key') or '').strip()
+                if key:
+                    input_type_map[key] = form_item.get('type') or ''
+        return input_type_map
+
+    def _normalize_resolved_params_by_schema(self, workflow_data: dict, resolved_params: dict):
+        input_type_map = self._get_input_type_map(workflow_data)
+        for key, input_type in input_type_map.items():
+            if key in resolved_params:
+                resolved_params[key] = self._normalize_input_value(key, resolved_params[key], input_type)
 
     def _validate_required_params(self, workflow_data: dict, resolved_params: dict):
         missing_keys = [
@@ -176,6 +225,7 @@ class WorkflowCallNode(BaseNode):
             raise Exception(f"未找到子工作流 {sub_flow_id} 的任何可用版本，请确保该子工作流存在并已保存。")
         
         sub_flow_data = copy.deepcopy(version_info.data)
+        self._normalize_resolved_params_by_schema(sub_flow_data, resolved_params)
         self._validate_required_params(sub_flow_data, resolved_params)
         self._validate_sub_flow_config(sub_flow_data)
         

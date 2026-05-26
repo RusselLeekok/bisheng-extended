@@ -118,7 +118,8 @@ class InputNode(BaseNode):
         res = []
         for one_key, one in form_variables.items():
             one['key'] = one_key
-            one['value'], _ = self.parse_msg_with_variables(one['value'])
+            if isinstance(one.get('value'), str):
+                one['value'], _ = self.parse_msg_with_variables(one['value'])
             if one.get('type') == 'text':
                 one['data_type'] = one.get('data_type') or 'string'
                 default_value = one.get('default_value') if one.get('default_value') is not None else ''
@@ -227,7 +228,10 @@ class InputNode(BaseNode):
         # The corresponding file upload needs to be processed in the form
         for key, value in self.node_params.items():
             key_info = self._node_params_map[key]
-            label, _ = self.parse_msg_with_variables(key_info.get('value')) if key_info.get('value') else key
+            if isinstance(key_info.get('value'), str) and key_info.get('value'):
+                label, _ = self.parse_msg_with_variables(key_info.get('value'))
+            else:
+                label = key_info.get('key') or key
             if key_info['type'] == 'file':
                 new_params = self.parse_upload_file(key, key_info, value)
                 ret.update(self._parse_upload_file_variables(key_info, new_params))

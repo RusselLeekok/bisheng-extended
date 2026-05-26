@@ -656,3 +656,171 @@ def test_workflow_call_missing_subflow_model_config_error(mock_get_version, mock
     assert "子工作流模型未配置" in str(exc_info.value)
     assert "总结模型" in str(exc_info.value)
     mock_workflow_class.assert_not_called()
+
+@patch('bisheng.database.models.flow.FlowDao.get_flow_by_id')
+@patch('bisheng.workflow.nodes.workflow_call.workflow_call.FlowVersionDao.get_version_by_flow')
+def test_workflow_call_file_param_invalid_string_error(mock_get_version, mock_get_flow):
+    mock_flow = MagicMock()
+    mock_flow.user_id = 123
+    mock_flow.flow_type = 10
+    mock_get_flow.return_value = mock_flow
+
+    mock_version = MagicMock()
+    mock_version.name = "file_input_workflow"
+    mock_version.data = {
+        "nodes": [
+            {
+                "id": "input_node_form",
+                "type": "input",
+                "data": {
+                    "type": "input",
+                    "tab": {"value": "form_input"},
+                    "group_params": [
+                        {
+                            "params": [
+                                {
+                                    "key": "form_input",
+                                    "value": [
+                                        {"key": "homework_file", "type": "file", "required": True, "value": []}
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+    mock_get_version.return_value = mock_version
+
+    node = create_mock_node(
+        sub_flow_id="wf_child_file",
+        sub_flow_params=[{"key": "homework_file", "type": "input", "input_type": "file", "value": "["}]
+    )
+
+    with pytest.raises(Exception) as exc_info:
+        node._run("exec_file_invalid")
+    assert "homework_file" in str(exc_info.value)
+    assert "JSON" in str(exc_info.value)
+    assert "解析文件内容" in str(exc_info.value)
+    assert "文件路径变量名称" in str(exc_info.value)
+    mock_workflow_class.assert_not_called()
+
+
+@patch('bisheng.database.models.flow.FlowDao.get_flow_by_id')
+@patch('bisheng.workflow.nodes.workflow_call.workflow_call.FlowVersionDao.get_version_by_flow')
+def test_workflow_call_file_param_ref_to_text_error(mock_get_version, mock_get_flow):
+    mock_flow = MagicMock()
+    mock_flow.user_id = 123
+    mock_flow.flow_type = 10
+    mock_get_flow.return_value = mock_flow
+
+    mock_version = MagicMock()
+    mock_version.name = "file_input_workflow"
+    mock_version.data = {
+        "nodes": [
+            {
+                "id": "input_node_form",
+                "type": "input",
+                "data": {
+                    "type": "input",
+                    "tab": {"value": "form_input"},
+                    "group_params": [
+                        {
+                            "params": [
+                                {
+                                    "key": "form_input",
+                                    "value": [
+                                        {"key": "homework_file", "type": "file", "required": True, "value": []}
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        ]
+    }
+    mock_get_version.return_value = mock_version
+
+    node = create_mock_node(
+        sub_flow_id="wf_child_file",
+        sub_flow_params=[{
+            "key": "homework_file",
+            "type": "ref",
+            "input_type": "file",
+            "value": "parent_input.file_content"
+        }]
+    )
+    node.get_other_node_variable = MagicMock(return_value="[file content begin]\nexcel text\n[file content end]")
+
+    with pytest.raises(Exception) as exc_info:
+        node._run("exec_file_ref_text")
+    assert "homework_file" in str(exc_info.value)
+    assert "JSON" in str(exc_info.value)
+    assert "解析文件内容" in str(exc_info.value)
+    assert "文件路径变量名称" in str(exc_info.value)
+    mock_workflow_class.assert_not_called()
+
+
+@patch('bisheng.database.models.flow.FlowDao.get_flow_by_id')
+@patch('bisheng.workflow.nodes.workflow_call.workflow_call.FlowVersionDao.get_version_by_flow')
+def test_workflow_call_file_param_json_array_allowed(mock_get_version, mock_get_flow):
+    mock_flow = MagicMock()
+    mock_flow.user_id = 123
+    mock_flow.flow_type = 10
+    mock_get_flow.return_value = mock_flow
+
+    mock_version = MagicMock()
+    mock_version.name = "file_input_workflow"
+    mock_version.data = {
+        "nodes": [
+            {
+                "id": "input_node_form",
+                "type": "input",
+                "data": {
+                    "type": "input",
+                    "tab": {"value": "form_input"},
+                    "group_params": [
+                        {
+                            "params": [
+                                {
+                                    "key": "form_input",
+                                    "value": [
+                                        {"key": "homework_file", "type": "file", "required": True, "value": []}
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            },
+            {
+                "id": "output_node_1",
+                "type": "output",
+                "data": {"type": "output", "id": "output_node_1"}
+            }
+        ]
+    }
+    mock_get_version.return_value = mock_version
+
+    mock_sub_flow = MagicMock()
+    mock_sub_flow.run.return_value = (WorkflowStatus.SUCCESS.value, "Success")
+    mock_sub_flow.graph_engine.graph_state.get_variable.return_value = "file_ok"
+    mock_workflow_class.return_value = mock_sub_flow
+
+    node = create_mock_node(
+        sub_flow_id="wf_child_file",
+        sub_flow_params=[{
+            "key": "homework_file",
+            "type": "input",
+            "input_type": "file",
+            "value": '["/tmp/homework.pdf"]'
+        }]
+    )
+
+    result = node._run("exec_file_valid")
+    assert result == {"output": "file_ok"}
+    called_workflow_data = mock_workflow_class.call_args[1].get("workflow_data")
+    form_input = called_workflow_data["nodes"][0]["data"]["group_params"][0]["params"][0]["value"][0]
+    assert form_input["value"] == ["/tmp/homework.pdf"]
