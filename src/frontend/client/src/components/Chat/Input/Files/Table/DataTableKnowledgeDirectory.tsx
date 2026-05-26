@@ -224,7 +224,6 @@ export default function DataTableKnowledgeDirectory({
       </div>
 
       <div className="flex items-center justify-between pt-5 text-sm text-[#52647a]">
-        <span>知识库集合</span>
         <div className="flex items-center gap-4">
           <span className="text-text-secondary">‹</span>
           <span className="rounded-md border border-border-light px-3 py-2 text-text-primary">1</span>
