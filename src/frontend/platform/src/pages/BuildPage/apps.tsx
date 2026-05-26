@@ -12,6 +12,7 @@ import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 import { Badge } from "@/components/bs-ui/badge";
 import { Button } from "@/components/bs-ui/button";
 import { Checkbox } from "@/components/bs-ui/checkBox";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/bs-ui/dialog";
 import { SearchInput } from "@/components/bs-ui/input";
 import AutoPagination from "@/components/bs-ui/pagination/autoPagination";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/bs-ui/select";
@@ -30,8 +31,10 @@ import { FlowType } from "@/types/flow";
 import { normalizeImportedWorkflow } from "@/util/flowUtils";
 import { useTable } from "@/util/hook";
 import { copyText, generateUUID } from "@/utils";
+import JSZip from "jszip";
 import { Copy, Download, LayoutGrid, List, Upload, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
+import type { ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import CreateApp from "./CreateApp";
@@ -76,6 +79,19 @@ const TypeNames = {
 
 const APP_VIEW_MODE_KEY = 'build_apps_view_mode'
 type AppViewMode = 'card' | 'list'
+type ImportWorkflowStatus = 'ready' | 'invalid' | 'importing' | 'success' | 'failed'
+type ImportWorkflowItem = {
+    id: string
+    name: string
+    description: string
+    logo: string
+    source?: string
+    fileName: string
+    workflowData: any
+    valid: boolean
+    error: string
+    status: ImportWorkflowStatus
+}
 
 const isValidWorkflowLogoPath = (logo?: string) => {
     return !!logo && /^(icon|workflow)\/[^?#]+\.(jpe?g|png|webp)$/i.test(logo)
@@ -101,6 +117,41 @@ const normalizeWorkflowLogo = (logo?: string) => {
 
     const match = decodedValue.match(/(?:^|\/)((?:icon|workflow)\/[^?#]+\.(?:jpe?g|png|webp))/i)
     return match?.[1] && isValidWorkflowLogoPath(match[1]) ? match[1] : ''
+}
+
+const sanitizeWorkflowFileName = (name?: string) => {
+    const fileName = (name || '').replace(/[\\/:*?"<>|]/g, '').trim()
+    return fileName || 'workflow'
+}
+
+const getUniqueWorkflowFileName = (name: string | undefined, usedFileNames: Set<string>) => {
+    const baseName = sanitizeWorkflowFileName(name)
+    let index = 1
+    let fileName = `${baseName}.json`
+
+    while (usedFileNames.has(fileName)) {
+        index += 1
+        fileName = `${baseName}-${index}.json`
+    }
+
+    usedFileNames.add(fileName)
+    return fileName
+}
+
+const getWorkflowDataFromImport = (workflow: any) => {
+    return workflow?.data?.nodes ? workflow.data : workflow
+}
+
+const validateImportedWorkflowData = (workflowData: any) => {
+    if (!workflowData || typeof workflowData !== 'object') return '未识别到工作流数据'
+    if (!('nodes' in workflowData)) return '缺少 nodes'
+    if (!Array.isArray(workflowData.nodes)) return 'nodes 不是数组'
+    if (workflowData.edges !== undefined && !Array.isArray(workflowData.edges)) return 'edges 不是数组'
+
+    const invalidNode = workflowData.nodes.find((node: any) => !node?.id || !node?.data || !node.data.type)
+    if (invalidNode) return '节点结构不完整'
+
+    return ''
 }
 
 const getInitialViewMode = (): AppViewMode => {
@@ -130,10 +181,35 @@ export default function apps() {
     const [batchSelectMode, setBatchSelectMode] = useState(false)
     const [selectedWorkflowMap, setSelectedWorkflowMap] = useState<Record<string, any>>({})
     const [batchImporting, setBatchImporting] = useState(false)
+    const [batchImportDone, setBatchImportDone] = useState(false)
     const [batchExporting, setBatchExporting] = useState(false)
+    const [importDialogOpen, setImportDialogOpen] = useState(false)
+    const [parsingImportFiles, setParsingImportFiles] = useState(false)
+    const [importWorkflows, setImportWorkflows] = useState<ImportWorkflowItem[]>([])
+    const [selectedImportMap, setSelectedImportMap] = useState<Record<string, boolean>>({})
+    const importFileInputRef = useRef<HTMLInputElement>(null)
     const selectedWorkflows = Object.values(selectedWorkflowMap)
+    const selectedImportWorkflows = importWorkflows.filter((item) => item.valid && selectedImportMap[item.id])
 
     const { open: tempOpen, tempType, flowRef, toggleTempModal } = useCreateTemp()
+
+    const resetImportDialog = () => {
+        setImportWorkflows([])
+        setSelectedImportMap({})
+        setBatchImportDone(false)
+        setParsingImportFiles(false)
+        if (importFileInputRef.current) {
+            importFileInputRef.current.value = ''
+        }
+    }
+
+    const handleImportDialogOpenChange = (open: boolean) => {
+        if (batchImporting) return
+        setImportDialogOpen(open)
+        if (!open) {
+            resetImportDialog()
+        }
+    }
 
     const toggleWorkflowSelected = (item: any, checked: boolean | string) => {
         setSelectedWorkflowMap((prev) => {
@@ -363,17 +439,21 @@ export default function apps() {
         try {
             const results = await Promise.allSettled(selectedWorkflows.map(async (item: any) => {
                 const detail = await getFlowApi(item.id)
+                const data = detail.data || {
+                    nodes: detail['nodes'] || [],
+                    edges: detail['edges'] || [],
+                    viewport: detail['viewport'] || { x: 0, y: 0, zoom: 1 }
+                }
+
                 return {
                     id: detail.id,
                     name: detail.name,
                     description: detail.description,
                     logo: normalizeWorkflowLogo(detail.logo || item.logo),
                     source: location.host,
-                    data: detail.data || {
-                        nodes: detail['nodes'] || [],
-                        edges: detail['edges'] || [],
-                        viewport: detail['viewport'] || { x: 0, y: 0, zoom: 1 }
-                    }
+                    nodes: data.nodes || [],
+                    edges: data.edges || [],
+                    viewport: data.viewport || { x: 0, y: 0, zoom: 1 }
                 }
             }))
 
@@ -385,17 +465,21 @@ export default function apps() {
                 return toast({ variant: 'warning', description: t('build.noExportableWorkflows') })
             }
 
-            const jsonString = `data:text/json;charset=utf-8,${encodeURIComponent(JSON.stringify({
-                type: 'bisheng.workflow.batch',
-                version: 1,
-                source: location.host,
-                exported_at: new Date().toISOString(),
-                workflows
-            }, null, 2))}`
+            const zip = new JSZip()
+            const usedFileNames = new Set<string>()
+            workflows.forEach((workflow) => {
+                zip.file(
+                    getUniqueWorkflowFileName(workflow.name, usedFileNames),
+                    JSON.stringify(workflow, null, 2)
+                )
+            })
+            const blob = await zip.generateAsync({ type: 'blob' })
+            const url = URL.createObjectURL(blob)
             const link = document.createElement('a')
-            link.href = jsonString
-            link.download = `bisheng-workflows-${Date.now()}.json`
+            link.href = url
+            link.download = `bisheng-workflows-${Date.now()}.zip`
             link.click()
+            URL.revokeObjectURL(url)
 
             const failedCount = results.length - workflows.length
             toast({
@@ -410,65 +494,205 @@ export default function apps() {
         }
     }
 
-    const handleBatchImport = () => {
-        const input = document.createElement('input')
-        input.type = 'file'
-        input.accept = '.json'
-        input.multiple = true
+    const createInvalidImportItem = (fileName: string, error: string): ImportWorkflowItem => ({
+        id: generateUUID(8),
+        name: '-',
+        description: '',
+        logo: '',
+        fileName,
+        workflowData: {},
+        valid: false,
+        error,
+        status: 'invalid'
+    })
 
-        input.onchange = async (e: Event) => {
-            const files = Array.from((e.target as HTMLInputElement).files || [])
-            if (!files.length) return
+    const createImportItem = (workflow: any, fileName: string, source?: string): ImportWorkflowItem => {
+        const workflowData = getWorkflowDataFromImport(workflow)
+        const error = validateImportedWorkflowData(workflowData)
+        const name = workflow?.name || workflowData?.name || t('build.workflowDefaultName')
 
-            setBatchImporting(true)
-            let successCount = 0
-            let failCount = 0
-            let flowIndex = 0
+        return {
+            id: generateUUID(8),
+            name,
+            description: workflow?.description || workflowData?.description || '',
+            logo: normalizeWorkflowLogo(workflow?.logo || workflowData?.logo),
+            source: workflow?.source || source,
+            fileName,
+            workflowData,
+            valid: !error,
+            error,
+            status: error ? 'invalid' : 'ready'
+        }
+    }
+
+    const parseImportJson = (raw: any, fileName: string): ImportWorkflowItem[] => {
+        if (raw?.type === 'bisheng.workflow.batch') {
+            if (!Array.isArray(raw.workflows)) {
+                return [createInvalidImportItem(fileName, '批量文件 workflows 不是数组')]
+            }
+            return raw.workflows.map((workflow: any) => createImportItem(workflow, fileName, raw.source))
+        }
+
+        return [createImportItem(raw, fileName, raw?.source)]
+    }
+
+    const parseImportFiles = async (files: File[]) => {
+        const parsedItems: ImportWorkflowItem[] = []
+
+        for (const file of files) {
+            const fileName = file.name
+            const lowerName = file.name.toLowerCase()
 
             try {
-                for (const file of files) {
+                if (lowerName.endsWith('.zip')) {
+                    const zip = await JSZip.loadAsync(file)
+                    const jsonFiles = Object.values(zip.files).filter((entry) => !entry.dir && entry.name.toLowerCase().endsWith('.json'))
+
+                    if (!jsonFiles.length) {
+                        parsedItems.push(createInvalidImportItem(fileName, 'zip 中没有 json 文件'))
+                        continue
+                    }
+
+                    for (const entry of jsonFiles) {
+                        const entryName = `${fileName}/${entry.name}`
+                        try {
+                            const raw = JSON.parse(await entry.async('string'))
+                            parsedItems.push(...parseImportJson(raw, entryName))
+                        } catch (error) {
+                            parsedItems.push(createInvalidImportItem(entryName, 'JSON 格式错误'))
+                        }
+                    }
+                } else if (lowerName.endsWith('.json')) {
                     try {
                         const raw = JSON.parse(await file.text())
-                        const workflows = raw?.type === 'bisheng.workflow.batch' ? raw.workflows : [raw]
-                        if (!Array.isArray(workflows)) {
-                            throw new Error('Invalid workflow batch file')
-                        }
-
-                        for (const workflow of workflows) {
-                            try {
-                                flowIndex += 1
-                                const workflowData = workflow.data?.nodes ? workflow.data : workflow
-                                const normalized = await normalizeImportedWorkflow({
-                                    ...workflowData,
-                                    source: workflow.source || raw.source
-                                })
-                                const baseName = workflow.name || workflowData.name || t('build.workflowDefaultName')
-                                const importName = `${baseName}-${Date.now().toString().slice(-6)}`
-                                const logo = normalizeWorkflowLogo(workflow.logo || workflowData.logo)
-                                await createWorkflowApi(importName, workflow.description || workflowData.description || '', logo, {
-                                    data: normalized
-                                })
-                                successCount += 1
-                            } catch (error) {
-                                failCount += 1
-                                console.error('Batch import workflow failed:', error)
-                            }
-                        }
+                        parsedItems.push(...parseImportJson(raw, fileName))
                     } catch (error) {
-                        failCount += 1
-                        console.error('Batch import file failed:', error)
+                        parsedItems.push(createInvalidImportItem(fileName, 'JSON 格式错误'))
                     }
+                } else {
+                    parsedItems.push(createInvalidImportItem(fileName, '仅支持 json 或 zip 文件'))
                 }
-
-                toast({ description: t('build.batchImportComplete', { success: successCount, failed: failCount }) })
-                reload()
-            } finally {
-                setBatchImporting(false)
+            } catch (error) {
+                parsedItems.push(createInvalidImportItem(fileName, '文件解析失败'))
             }
         }
 
-        input.click()
+        return parsedItems
     }
+
+    const handleBatchImport = () => {
+        resetImportDialog()
+        setImportDialogOpen(true)
+    }
+
+    const handleImportFilesChange = async (e: ChangeEvent<HTMLInputElement>) => {
+        const files = Array.from(e.target.files || [])
+        e.target.value = ''
+        if (!files.length) return
+
+        setParsingImportFiles(true)
+        setBatchImportDone(false)
+        try {
+            const parsedItems = await parseImportFiles(files)
+            const selectedMap = parsedItems.reduce((acc, item) => {
+                if (item.valid) acc[item.id] = true
+                return acc
+            }, {} as Record<string, boolean>)
+
+            setImportWorkflows(parsedItems)
+            setSelectedImportMap(selectedMap)
+        } finally {
+            setParsingImportFiles(false)
+        }
+    }
+
+    const toggleImportWorkflowSelected = (id: string, checked: boolean | string) => {
+        setSelectedImportMap((prev) => ({
+            ...prev,
+            [id]: !!checked
+        }))
+    }
+
+    const toggleAllImportWorkflows = (checked: boolean | string) => {
+        const next: Record<string, boolean> = {}
+        importWorkflows.forEach((item) => {
+            if (item.valid) next[item.id] = !!checked
+        })
+        setSelectedImportMap(next)
+    }
+
+    const removeImportWorkflow = (id: string) => {
+        setImportWorkflows((prev) => prev.filter((item) => item.id !== id))
+        setSelectedImportMap((prev) => {
+            const next = { ...prev }
+            delete next[id]
+            return next
+        })
+    }
+
+    const updateImportWorkflowStatus = (id: string, patch: Partial<ImportWorkflowItem>) => {
+        setImportWorkflows((prev) => prev.map((item) => item.id === id ? { ...item, ...patch } : item))
+    }
+
+    const getErrorMessage = (error: any) => {
+        return error?.response?.data?.detail || error?.message || '导入失败'
+    }
+
+    const getImportStatusText = (status: ImportWorkflowStatus) => {
+        const statusMap = {
+            ready: '有效',
+            invalid: '无效',
+            importing: '导入中',
+            success: '成功',
+            failed: '失败'
+        }
+        return statusMap[status]
+    }
+
+    const handleConfirmBatchImport = async () => {
+        if (!selectedImportWorkflows.length) {
+            return toast({ variant: 'warning', description: '请选择要导入的工作流' })
+        }
+
+        setBatchImporting(true)
+        setBatchImportDone(false)
+        let successCount = 0
+        let failCount = 0
+
+        try {
+            for (const item of selectedImportWorkflows) {
+                try {
+                    updateImportWorkflowStatus(item.id, { status: 'importing', error: '' })
+                    const normalized = await normalizeImportedWorkflow({
+                        ...item.workflowData,
+                        source: item.source
+                    })
+                    const importName = `${item.name}-${Date.now().toString().slice(-6)}`
+                    await createWorkflowApi(importName, item.description, item.logo, {
+                        data: normalized
+                    })
+                    successCount += 1
+                    updateImportWorkflowStatus(item.id, { status: 'success' })
+                } catch (error) {
+                    failCount += 1
+                    updateImportWorkflowStatus(item.id, { status: 'failed', error: getErrorMessage(error) })
+                    console.error('Batch import workflow failed:', error)
+                }
+            }
+
+            toast({ description: t('build.batchImportComplete', { success: successCount, failed: failCount }) })
+            reload()
+            setBatchImportDone(true)
+        } finally {
+            setBatchImporting(false)
+        }
+    }
+
+    const validImportCount = importWorkflows.filter((item) => item.valid).length
+    const allValidImportSelected = validImportCount > 0 && selectedImportWorkflows.length === validImportCount
+    const importSelectAllChecked = selectedImportWorkflows.length > 0 && selectedImportWorkflows.length < validImportCount
+        ? 'indeterminate'
+        : allValidImportSelected
 
     const renderAppList = () => (
         <div className="mt-6 pb-20 min-w-[980px]">
@@ -654,6 +878,123 @@ export default function apps() {
                     </div> : renderAppList()
             }
         </div>
+        <Dialog open={importDialogOpen} onOpenChange={handleImportDialogOpenChange}>
+            <DialogContent className="sm:max-w-[920px] bg-background-login">
+                <DialogHeader>
+                    <DialogTitle>批量导入工作流</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4">
+                    <input
+                        ref={importFileInputRef}
+                        type="file"
+                        accept=".json,.zip,application/json,application/zip"
+                        multiple
+                        className="hidden"
+                        onChange={handleImportFilesChange}
+                    />
+                    <div className="flex items-center justify-between gap-4">
+                        <Button
+                            variant="outline"
+                            className="gap-2"
+                            disabled={parsingImportFiles || batchImporting}
+                            onClick={() => importFileInputRef.current?.click()}
+                        >
+                            <Upload className="h-4 w-4" />
+                            {parsingImportFiles ? '解析中' : '选择 json/zip 文件'}
+                        </Button>
+                        <div className="text-sm text-muted-foreground">
+                            共解析 {importWorkflows.length} 个，可导入 {validImportCount} 个，已选 {selectedImportWorkflows.length} 个
+                        </div>
+                    </div>
+                    <div className="max-h-[420px] overflow-auto rounded-md border bg-background-main">
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead className="w-[48px]">
+                                        <Checkbox
+                                            checked={importSelectAllChecked}
+                                            disabled={!validImportCount || batchImporting}
+                                            onCheckedChange={toggleAllImportWorkflows}
+                                        />
+                                    </TableHead>
+                                    <TableHead className="w-[220px]">工作流名称</TableHead>
+                                    <TableHead className="w-[260px]">来源文件名</TableHead>
+                                    <TableHead className="w-[90px]">是否有效</TableHead>
+                                    <TableHead>错误原因</TableHead>
+                                    <TableHead className="w-[56px]"></TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {!importWorkflows.length ? (
+                                    <TableRow>
+                                        <TableCell colSpan={6} className="h-28 text-center text-muted-foreground">
+                                            请选择 json 或 zip 文件
+                                        </TableCell>
+                                    </TableRow>
+                                ) : importWorkflows.map((item) => (
+                                    <TableRow key={item.id}>
+                                        <TableCell>
+                                            <Checkbox
+                                                checked={item.valid && !!selectedImportMap[item.id]}
+                                                disabled={!item.valid || batchImporting}
+                                                onCheckedChange={(checked) => toggleImportWorkflowSelected(item.id, checked)}
+                                            />
+                                        </TableCell>
+                                        <TableCell>
+                                            <span className="block max-w-[200px] truncate" title={item.name}>{item.name}</span>
+                                        </TableCell>
+                                        <TableCell>
+                                            <span className="block max-w-[240px] truncate" title={item.fileName}>{item.fileName}</span>
+                                        </TableCell>
+                                        <TableCell>
+                                            <Badge
+                                                variant={item.status === 'invalid' || item.status === 'failed' ? 'destructive' : item.status === 'success' ? 'default' : 'secondary'}
+                                                className="whitespace-nowrap"
+                                            >
+                                                {getImportStatusText(item.status)}
+                                            </Badge>
+                                        </TableCell>
+                                        <TableCell>
+                                            <span className="block max-w-[260px] truncate text-sm text-muted-foreground" title={item.error || '-'}>
+                                                {item.error || '-'}
+                                            </span>
+                                        </TableCell>
+                                        <TableCell className="text-right">
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                className="h-7 w-7"
+                                                title="删除"
+                                                aria-label="删除"
+                                                disabled={batchImporting}
+                                                onClick={() => removeImportWorkflow(item.id)}
+                                            >
+                                                <DelIcon />
+                                            </Button>
+                                        </TableCell>
+                                    </TableRow>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    </div>
+                </div>
+                <DialogFooter>
+                    <Button
+                        variant="outline"
+                        disabled={batchImporting}
+                        onClick={resetImportDialog}
+                    >
+                        清空
+                    </Button>
+                    <Button
+                        disabled={batchImporting || parsingImportFiles || (!batchImportDone && !selectedImportWorkflows.length)}
+                        onClick={() => batchImportDone ? handleImportDialogOpenChange(false) : handleConfirmBatchImport()}
+                    >
+                        {batchImporting ? '导入中' : batchImportDone ? '完成' : '导入选中工作流'}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
         {/* add template */}
         <CreateTemp flow={flowRef.current} type={tempType} open={tempOpen} setOpen={() => toggleTempModal()} onCreated={() => { }} ></CreateTemp>
         {/* footer */}
