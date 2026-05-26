@@ -267,6 +267,7 @@ sftp-config.json
 
 # Docker local files
 deploy/
+deploy-package/
 docker/data/*
 docker/mysql/data/*
 docker/office/bisheng/*.gz

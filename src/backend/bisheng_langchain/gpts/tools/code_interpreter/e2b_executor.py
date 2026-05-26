@@ -80,7 +80,7 @@ class E2bCodeExecutor(BaseExecutor):
 
         self.init_sandbox()
         try:
-            execution = self.sandbox.run_code(code)
+            execution = self.sandbox.run_code(self.with_utf8_text_io(code))
             results, file_list = self.parse_results(execution.results)
             return {
                 "results": results,
@@ -101,7 +101,7 @@ class E2bCodeExecutor(BaseExecutor):
         """
         if self.sandbox is None:
             raise RuntimeError('Sandbox is destroyed.')
-        execution = self.sandbox.run_code(code)
+        execution = self.sandbox.run_code(self.with_utf8_text_io(code))
         results, file_list = self.parse_results(execution.results)
         return {
             "results": results,

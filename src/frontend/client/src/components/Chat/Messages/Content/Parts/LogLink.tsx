@@ -10,7 +10,8 @@ interface LogLinkProps {
 
 const LogLink: React.FC<LogLinkProps> = ({ href, filename, children }) => {
   const { showToast } = useToastContext();
-  const { refetch: downloadFile } = useCodeOutputDownload(href);
+  const normalizedHref = href.replace(/&amp;|&#38;/g, '&');
+  const { refetch: downloadFile } = useCodeOutputDownload(normalizedHref);
 
   const handleDownload = async (event: React.MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
@@ -38,7 +39,7 @@ const LogLink: React.FC<LogLinkProps> = ({ href, filename, children }) => {
 
   return (
     <a
-      href={href}
+      href={normalizedHref}
       onClick={handleDownload}
       target="_blank"
       rel="noopener noreferrer"

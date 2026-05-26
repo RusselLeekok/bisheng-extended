@@ -107,6 +107,7 @@ export const a: React.ElementType = memo(({ href, children }: TAnchorProps) => {
   const user = useRecoilValue(store.user);
   const { showToast } = useToastContext();
   const localize = useLocalize();
+  const normalizedHref = useMemo(() => href.replace(/&amp;|&#38;/g, '&'), [href]);
 
   const {
     file_id = '',
@@ -114,7 +115,7 @@ export const a: React.ElementType = memo(({ href, children }: TAnchorProps) => {
     filepath,
   } = useMemo(() => {
     const pattern = new RegExp(`(?:files|outputs)/${user?.id}/([^\\s]+)`);
-    const match = href.match(pattern);
+    const match = normalizedHref.match(pattern);
     if (match && match[0]) {
       const path = match[0];
       const parts = path.split('/');
@@ -123,14 +124,14 @@ export const a: React.ElementType = memo(({ href, children }: TAnchorProps) => {
       return { file_id, filename: name, filepath: path };
     }
     return { file_id: '', filename: '', filepath: '' };
-  }, [user?.id, href]);
+  }, [user?.id, normalizedHref]);
 
   const { refetch: downloadFile } = useFileDownload(user?.id ?? '', file_id);
   const props: { target?: string; onClick?: React.MouseEventHandler } = { target: '_new' };
 
   if (!file_id || !filename) {
     return (
-      <a href={href} {...props}>
+      <a href={normalizedHref} {...props}>
         {children}
       </a>
     );

@@ -8,6 +8,35 @@ from loguru import logger
 from minio import Minio
 
 IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg')
+UTF8_TEXT_IO_PATCH_MARKER = '__bisheng_utf8_text_io_patch__'
+UTF8_TEXT_IO_PATCH = f"""
+# {UTF8_TEXT_IO_PATCH_MARKER}
+import builtins as __bisheng_builtins
+import pathlib as __bisheng_pathlib
+
+if not getattr(__bisheng_builtins, '__bisheng_utf8_text_io_patched__', False):
+    __bisheng_builtins.__bisheng_original_open__ = __bisheng_builtins.open
+    __bisheng_pathlib.Path.__bisheng_original_open__ = __bisheng_pathlib.Path.open
+
+    def __bisheng_utf8_open(
+            file, mode='r', buffering=-1, encoding=None, errors=None,
+            newline=None, closefd=True, opener=None):
+        if encoding is None and 'b' not in mode:
+            encoding = 'utf-8'
+        return __bisheng_builtins.__bisheng_original_open__(
+            file, mode, buffering, encoding, errors, newline, closefd, opener)
+
+    def __bisheng_utf8_path_open(
+            self, mode='r', buffering=-1, encoding=None, errors=None, newline=None):
+        if encoding is None and 'b' not in mode:
+            encoding = 'utf-8'
+        return __bisheng_pathlib.Path.__bisheng_original_open__(
+            self, mode, buffering, encoding, errors, newline)
+
+    __bisheng_builtins.open = __bisheng_utf8_open
+    __bisheng_pathlib.Path.open = __bisheng_utf8_path_open
+    __bisheng_builtins.__bisheng_utf8_text_io_patched__ = True
+"""
 
 
 class BaseExecutor(ABC):
@@ -19,6 +48,12 @@ class BaseExecutor(ABC):
     @abstractmethod
     def run(self, code: str) -> Any:
         raise NotImplementedError()
+
+    @staticmethod
+    def with_utf8_text_io(code: str) -> str:
+        if UTF8_TEXT_IO_PATCH_MARKER in code:
+            return code
+        return UTF8_TEXT_IO_PATCH + '\n' + code
 
     def upload_minio(
             self,
@@ -56,11 +91,12 @@ class BaseExecutor(ABC):
             file_path=file_path,
             content_type=content_type,
         )
-        return minio_share.presigned_get_object(
+        share_link = minio_share.presigned_get_object(
             bucket_name=bucket,
             object_name=object_name,
             expires=timedelta(days=7),
         )
+        return self.clear_minio_share_host(share_link)
 
     @staticmethod
     def _normalize_minio_config(minio: dict | None) -> dict:
@@ -93,6 +129,15 @@ class BaseExecutor(ABC):
         missing_keys = [key for key in required_keys if not self.minio.get(key)]
         if missing_keys:
             raise ValueError(f'MinIO config missing required keys: {", ".join(missing_keys)}')
+
+    def get_minio_share_host(self) -> str:
+        minio_share = self.minio.get('sharepoint')
+        if self.minio.get('share_schema', False):
+            return f'https://{minio_share}'
+        return f'http://{minio_share}'
+
+    def clear_minio_share_host(self, file_url: str) -> str:
+        return file_url.replace(self.get_minio_share_host(), '')
 
     @staticmethod
     def build_image_markdown_list(file_list: list[str]) -> list[str]:

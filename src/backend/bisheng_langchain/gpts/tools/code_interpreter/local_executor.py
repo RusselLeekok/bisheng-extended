@@ -205,6 +205,8 @@ class LocalExecutor(BaseExecutor):
                 cwd=work_dir,
                 capture_output=True,
                 text=True,
+                encoding='utf-8',
+                errors='replace',
             )
         else:
             with ThreadPoolExecutor(max_workers=1) as executor:
@@ -214,6 +216,8 @@ class LocalExecutor(BaseExecutor):
                     cwd=work_dir,
                     capture_output=True,
                     text=True,
+                    encoding='utf-8',
+                    errors='replace',
                 )
                 try:
                     result = future.result(timeout=timeout)
@@ -259,6 +263,8 @@ class LocalExecutor(BaseExecutor):
         os.makedirs(file_dir, exist_ok=True)
         (Path(file_dir) / 'output').mkdir(exist_ok=True, parents=True)
         if code is not None:
+            if lang.startswith('python'):
+                code = cls.with_utf8_text_io(code)
             with open(filepath, 'w', encoding='utf-8') as fout:
                 fout.write(code)
         try:

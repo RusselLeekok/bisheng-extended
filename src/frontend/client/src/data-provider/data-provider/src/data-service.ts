@@ -660,7 +660,8 @@ export const getFileDownload = async (userId: string, file_id: string): Promise<
 };
 
 export const getCodeOutputDownload = async (url: string): Promise<AxiosResponse> => {
-  return request.getResponse(url, {
+  const normalizedUrl = url.replace(/&amp;|&#38;/g, '&');
+  return request.getResponse(normalizedUrl, {
     responseType: 'blob',
     headers: {
       Accept: 'application/octet-stream',

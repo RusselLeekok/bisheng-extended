@@ -1,15 +1,15 @@
 services:
   backend:
-    image: ${BISHENG_BACKEND_IMAGE:-bisheng-backend:local}
+    image: ${LINGRONG_BACKEND_IMAGE:-${BISHENG_BACKEND_IMAGE:-lingrong-backend:local}}
     build:
       context: ../src/backend
       dockerfile: Dockerfile
 
   backend_worker:
-    image: ${BISHENG_BACKEND_IMAGE:-bisheng-backend:local}
+    image: ${LINGRONG_BACKEND_IMAGE:-${BISHENG_BACKEND_IMAGE:-lingrong-backend:local}}
 
   frontend:
-    image: ${BISHENG_FRONTEND_IMAGE:-bisheng-frontend:local}
+    image: ${LINGRONG_FRONTEND_IMAGE:-${BISHENG_FRONTEND_IMAGE:-lingrong-frontend:local}}
     build:
       context: ../src/frontend
       dockerfile: Dockerfile

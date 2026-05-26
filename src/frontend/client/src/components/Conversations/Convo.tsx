@@ -177,7 +177,7 @@ export default function Conversation({
           <input
             ref={inputRef}
             type="text"
-            className="w-full rounded bg-transparent p-0.5 text-sm leading-tight focus-visible:outline-none"
+            className="w-full rounded bg-transparent p-0.5 text-sm leading-tight focus-visible:outline-none text-gray-800 dark:text-gray-200"
             value={titleInput ?? ""}
             onChange={(e) => setTitleInput(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -229,7 +229,7 @@ export default function Conversation({
             context="menu-item"
           /> */}
           <div
-            className="relative line-clamp-1 flex-1 grow overflow-hidden"
+            className="relative line-clamp-1 flex-1 grow overflow-hidden text-gray-800 dark:text-gray-200"
             onDoubleClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
