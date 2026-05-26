@@ -12,7 +12,7 @@ import { MinusCircle, PencilLine, Plus } from "lucide-react"
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-type VariableType = "string" | "int" | "float" | "bool"
+type VariableType = "string" | "int" | "float" | "bool" | "object" | "list"
 
 interface Variable {
     key: string // UUID generated
@@ -55,8 +55,8 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
     }
 
     const validateVariableValue = (value: string, type: VariableType): string | null => {
-        if (!value) {
-            return t('variableValueEmpty')
+        if (!value.trim()) {
+            return null
         }
         if (value.length > 1000) {
             return t('variableValueTooLong')
@@ -69,6 +69,19 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
         }
         if (type === 'bool' && !['true', 'false', '1', '0'].includes(value.trim().toLowerCase())) {
             return '请输入 true/false/1/0'
+        }
+        if (type === 'object' || type === 'list') {
+            try {
+                const parsedValue = JSON.parse(value)
+                if (type === 'object' && (!parsedValue || typeof parsedValue !== 'object' || Array.isArray(parsedValue))) {
+                    return '变量值必须是合法 JSON 对象'
+                }
+                if (type === 'list' && !Array.isArray(parsedValue)) {
+                    return '变量值必须是合法 JSON 数组'
+                }
+            } catch (error) {
+                return type === 'object' ? '变量值必须是合法 JSON 对象' : '变量值必须是合法 JSON 数组'
+            }
         }
         return null
     }
@@ -152,7 +165,7 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
                         <div className="grid grid-cols-[minmax(92px,1fr)_72px_minmax(96px,1.5fr)] gap-3 text-xs text-muted-foreground">
                             <div className="whitespace-nowrap">{t('flow.variableName', { ns: 'bs' })}</div>
                             <div className="whitespace-nowrap">{t('dataType')}</div>
-                            <div className="whitespace-nowrap">{t('variableValue')}</div>
+                            <div className="whitespace-nowrap">默认值</div>
                         </div>
 
                         {/* Variable Rows */}
@@ -274,31 +287,38 @@ export default function GlobalVarItem({ data, onChange, i18nPrefix }) {
                                         <SelectItem value="int">Int</SelectItem>
                                         <SelectItem value="float">Float</SelectItem>
                                         <SelectItem value="bool">Bool</SelectItem>
+                                        <SelectItem value="object">Object</SelectItem>
+                                        <SelectItem value="list">List</SelectItem>
                                     </SelectGroup>
                                 </SelectContent>
                             </Select>
                         </div>
 
-                        {/* Variable Value */}
+                        {/* Default Value */}
                         <div className="space-y-2">
                             <div className="flex items-center gap-2">
                                 <Label className="flex items-center bisheng-label">
-                                    {t('variableValue')}
-                                    <QuestionTooltip content={t('variableValueRuleTip')} />
+                                    默认值
+                                    <QuestionTooltip content="可选。未填写时默认值为空；填写后会按所选数据类型校验，Object/List 需填写合法 JSON。" />
                                 </Label>
                             </div>
-                            <Textarea
-                                id="variable-value"
-                                placeholder={t('enterVariableValue')}
-                                value={formData.value}
-                                onChange={(e) => {
-                                    setFormData({ ...formData, value: e.target.value })
-                                    if (errors.value) {
-                                        setErrors({ ...errors, value: undefined })
-                                    }
-                                }}
-                                className={`min-h-20 max-h-40 resize-none ${errors.value ? "border-destructive" : ""}`}
-                            />
+                            <div className="relative">
+                                <Textarea
+                                    id="variable-value"
+                                    placeholder="可选"
+                                    value={formData.value}
+                                    onChange={(e) => {
+                                        setFormData({ ...formData, value: e.target.value })
+                                        if (errors.value) {
+                                            setErrors({ ...errors, value: undefined })
+                                        }
+                                    }}
+                                    className={`min-h-10 max-h-40 resize-y pr-10 placeholder:text-muted-foreground ${errors.value ? "border-destructive" : ""}`}
+                                />
+                                <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
+                                    {'{x}'}
+                                </span>
+                            </div>
                             {errors.value && <p className="text-xs text-destructive">{errors.value}</p>}
                         </div>
                     </div>
