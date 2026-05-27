@@ -424,6 +424,71 @@ const workflowTemplate = [
         ]
     },
     {
+        "id": "file_parse_xxx",
+        "name": "true",
+        "description": "true",
+        "type": "file_parse",
+        "v": "1",
+        "group_params": [
+            {
+                "name": "输入",
+                "params": [
+                    {
+                        "key": "file_url",
+                        "label": "true",
+                        "type": "var_select",
+                        "test": "var",
+                        "value": "",
+                        "required": true,
+                        "placeholder": "true",
+                        "help": "true"
+                    },
+                    {
+                        "key": "file_content_size",
+                        "label": "true",
+                        "type": "char_number",
+                        "min": 0,
+                        "value": 15000,
+                        "help": "true"
+                    }
+                ]
+            },
+            {
+                "name": "输出",
+                "params": [
+                    {
+                        "key": "file_content",
+                        "label": "true",
+                        "type": "var",
+                        "global": "key",
+                        "value": ""
+                    },
+                    {
+                        "key": "file_metadata",
+                        "label": "true",
+                        "type": "var",
+                        "global": "key",
+                        "value": ""
+                    },
+                    {
+                        "key": "file_path",
+                        "label": "true",
+                        "type": "var",
+                        "global": "key",
+                        "value": ""
+                    },
+                    {
+                        "key": "image_file",
+                        "label": "true",
+                        "type": "var",
+                        "global": "key",
+                        "value": ""
+                    }
+                ]
+            }
+        ]
+    },
+    {
         "id": "llm_xxx",
         "name": "true",
         "description": "true",

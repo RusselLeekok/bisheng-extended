@@ -273,6 +273,33 @@
   "kbQueryToolIntro": "## 知識クエリツール紹介\nユーザーの問題を解決するためにナレッジベースを照会する必要がある場合、知識クエリツールを呼び出し、ユーザーの要求を適切なクエリ（query）に書き換えてツールの入力パラメータとして渡してください。",
   "sqlAgentToolIntro": "## sqlagent データベースツール紹介\n1. 自然言語でユーザーのクエリ要件を正確に記述し、その記述をパラメータ query の値として使用して sqlagent ツールを呼び出してください。\n2. ユーザーのクエリ要件が複数ある場合は、sqlagent を数回に分けて呼び出してください。",
   "node": {
+    "file_parse": {
+      "name": "ファイル内容解析",
+      "description": "ファイル URL を入力し、抽出したテキスト内容を出力します。",
+      "入力": "入力",
+      "输出": "出力",
+      "file_url": {
+        "label": "ファイル URL",
+        "placeholder": "ファイル URL 変数を選択してください",
+        "help": "上流ノードが出力したファイルパスまたは URL を選択します。通常は入力ノードの未解析ファイル変数です。"
+      },
+      "file_content_size": {
+        "label": "解析結果の長さ上限",
+        "help": "出力テキストの最大文字数です。0 の場合、テキスト内容は出力されません。"
+      },
+      "file_content": {
+        "label": "解析結果"
+      },
+      "file_metadata": {
+        "label": "ファイルメタデータ"
+      },
+      "file_path": {
+        "label": "ファイルパス"
+      },
+      "image_file": {
+        "label": "画像ファイル"
+      }
+    },
     "custom_api_tool": {
       "name": "HTTP リクエスト",
       "description": "PostmanライクなHTTPリクエスト設定をサポートし、Headers、Params、Body、認証、リトライ、例外処理などの設定が可能です。",

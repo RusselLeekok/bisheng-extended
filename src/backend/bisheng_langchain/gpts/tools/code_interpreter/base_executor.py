@@ -2,7 +2,7 @@ from abc import ABC, abstractmethod
 from datetime import timedelta
 import mimetypes
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from loguru import logger
 from minio import Minio
@@ -70,13 +70,6 @@ class BaseExecutor(ABC):
             secure=self.minio.get('schema') or self.minio.get('secure'),
             cert_check=self.minio.get('cert_check'),
         )
-        minio_share = Minio(
-            endpoint=self.minio.get('sharepoint'),
-            access_key=self.minio.get('access_key'),
-            secret_key=self.minio.get('secret_key'),
-            secure=self.minio.get('share_schema', False),
-            cert_check=self.minio.get('share_cert_check', False),
-        )
         bucket = self.minio.get('tmp_bucket', 'tmp-dir')
         logger.debug(
             'upload_file obj={} bucket={} file_path={}',
@@ -91,7 +84,7 @@ class BaseExecutor(ABC):
             file_path=file_path,
             content_type=content_type,
         )
-        share_link = minio_share.presigned_get_object(
+        share_link = minio_client.presigned_get_object(
             bucket_name=bucket,
             object_name=object_name,
             expires=timedelta(days=7),
@@ -137,7 +130,10 @@ class BaseExecutor(ABC):
         return f'http://{minio_share}'
 
     def clear_minio_share_host(self, file_url: str) -> str:
-        return file_url.replace(self.get_minio_share_host(), '')
+        split_url = urlsplit(file_url)
+        if not split_url.scheme and not split_url.netloc:
+            return file_url
+        return urlunsplit(('', '', split_url.path, split_url.query, split_url.fragment))
 
     @staticmethod
     def build_image_markdown_list(file_list: list[str]) -> list[str]:
