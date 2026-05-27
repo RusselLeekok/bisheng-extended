@@ -28,8 +28,11 @@ customAxios.interceptors.response.use(function (response) {
     if (response.data.status_code === 11010) {
         return response.data;
     }
+    const errorMessageMap: Record<number, string> = {
+        10533: '流程ID已存在'
+    }
     const i18Msg = i18next.t(`errors.${response.data.status_code}`, response.data.data)
-    const errorMessage = i18Msg === `errors.${response.data.status_code}` ? response.data.status_message : i18Msg
+    const errorMessage = errorMessageMap[response.data.status_code] || (i18Msg === `errors.${response.data.status_code}` ? response.data.status_message : i18Msg)
 
     // 无权访问
     if (response.data.status_code === 403 && response.config.url !== '/api/v1/user/info') {

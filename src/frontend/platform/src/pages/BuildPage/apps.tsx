@@ -365,7 +365,35 @@ export default function apps() {
             // edit={item.write}
             title={item.name}
             isAdmin={user.role === 'admin'}
-            description={item.description}
+            description={(
+                <div className="space-y-2">
+                    {item.flow_type === AppNumType.FLOW && (
+                        <div
+                            className="flex items-center gap-1 text-sm text-muted-foreground"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <span className="shrink-0">流程ID:</span>
+                            <span
+                                className="min-w-0 flex-1 truncate"
+                                title={getAppResourceId(item)}
+                            >
+                                {getAppResourceId(item)}
+                            </span>
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                title={t('build.copyWorkflowId')}
+                                aria-label={t('build.copyWorkflowId')}
+                                className="h-6 w-6 shrink-0 text-muted-foreground"
+                                onClick={(e) => handleCopyWorkflowId(e, item.process_id || item.id)}
+                            >
+                                <Copy className="h-3.5 w-3.5" />
+                            </Button>
+                        </div>
+                    )}
+                    {item.description && <div>{item.description}</div>}
+                </div>
+            )}
             checked={item.status === 2}
             user={item.user_name}
             currentUser={user}
@@ -418,7 +446,7 @@ export default function apps() {
     )
 
     const getAppResourceId = (item: any) => (
-        item.flow_type === AppNumType.SKILL ? '-' : item.id || '-'
+        item.flow_type === AppNumType.SKILL ? '-' : item.process_id || item.id || '-'
     )
 
     const handleCopyWorkflowId = (e, id: string) => {
@@ -745,15 +773,15 @@ export default function apps() {
                                 </Badge>
                             </TableCell>
                             <TableCell>
-                                <div className="flex max-w-[260px] items-center gap-1">
-                                    <span className="block max-w-[220px] truncate" title={getAppResourceId(item)}>{getAppResourceId(item)}</span>
+                                <div className="grid w-[260px] grid-cols-[minmax(0,220px)_28px] items-center gap-1">
+                                    <span className="block min-w-0 truncate" title={getAppResourceId(item)}>{getAppResourceId(item)}</span>
                                     {item.flow_type === AppNumType.FLOW && item.id && <Button
                                         variant="ghost"
                                         size="icon"
                                         title={t('build.copyWorkflowId')}
                                         aria-label={t('build.copyWorkflowId')}
                                         className="h-7 w-7 shrink-0"
-                                        onClick={(e) => handleCopyWorkflowId(e, item.id)}
+                                        onClick={(e) => handleCopyWorkflowId(e, item.process_id || item.id)}
                                     >
                                         <Copy className="h-3.5 w-3.5" />
                                     </Button>}

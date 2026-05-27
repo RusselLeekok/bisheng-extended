@@ -404,7 +404,7 @@ const Header = ({ flow, nodes, onTabChange, preFlow, onPreFlowChange, onImportFl
             <ChatTest ref={testRef} />
             {/* 修改应用弹窗 flow&assistant */}
             <CreateApp ref={updateAppModalRef} loca={loca} onSave={(base) => {
-                captureAndAlertRequestErrorHoc(onlineWorkflow({
+                return captureAndAlertRequestErrorHoc(onlineWorkflow({
                     ...f,
                     ...base,
                     logo: base.viewUrl ? base.logo : '' // When there is no change, the value is empty 
@@ -412,7 +412,11 @@ const Header = ({ flow, nodes, onTabChange, preFlow, onPreFlowChange, onImportFl
                     f.name = base.name
                     f.description = base.description
                     f.logo = base.logo
+                    if ('process_id' in base) {
+                        f.process_id = base.process_id || ''
+                    }
                     setFlow({ ...f, ...base })
+                    return res
                 }))
             }} />
             {/* 上线不可修改提示 */}

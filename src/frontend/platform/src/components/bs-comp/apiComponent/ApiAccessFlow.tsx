@@ -20,7 +20,7 @@ import { useParams } from 'react-router-dom';
 const ApiAccessFlow = () => {
     const { t } = useTranslation()
     const { id } = useParams()
-    // const { flow, getTweak, tabsState } = useContext(TabsContext);
+    const { flow } = useContext(TabsContext);
     // const curl_code = getCurlCode(flow, getTweak, tabsState);
     // const pythonCode = getPythonApiCode(flow, getTweak, tabsState);
 
@@ -42,6 +42,8 @@ const ApiAccessFlow = () => {
     }
 
     const brand = t('bisheng') === 'BISHENG' ? '' : t('bisheng')
+    const invokeIdKey = flow?.process_id ? 'process_id' : 'workflow_id'
+    const invokeIdValue = flow?.process_id || id
 
     const scrollToSection = (params) => {
 
@@ -53,7 +55,7 @@ import json
 url = "${location.origin}/api/v2/workflow/invoke"
 
 payload = json.dumps({
-   "workflow_id": "${id}",
+   "${invokeIdKey}": "${invokeIdValue}",
    "stream": False, # 是否请求流式返回工作流事件，默认为 True。本示例为了直观展示返回结果，所以改为False 使用非流式请求，真实业务场景中为了用户体验建议请求流式返回。
 })
 

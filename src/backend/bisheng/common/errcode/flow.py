@@ -57,6 +57,11 @@ class WorkflowNameExistsError(BaseErrorCode):
     Msg: str = 'Duplicate workflow name'
 
 
+class WorkflowProcessIdExistsError(BaseErrorCode):
+    Code: int = 10533
+    Msg: str = '流程ID已存在'
+
+
 class FlowTemplateNameError(BaseErrorCode):
     Code: int = 10530
     Msg: str = 'Template Name Already Exists'

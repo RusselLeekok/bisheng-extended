@@ -8,13 +8,13 @@ import requests
 # 不打印完整 traceback，只展示异常消息。
 sys.tracebacklimit = 0
 
-WORKFLOW_ID = "1f28b461d3f94430bfcd9ec0f20b727c"
-URL = "http://120.26.245.160:3002/api/v2/workflow/invoke"
+WORKFLOW_ID = "fab639dc25114ae7a7daa194eea5ce47"
+URL = "http://localhost:3001/api/v2/workflow/invoke"
 REQUEST_TIMEOUT = 180
 
 HEADERS = {
     "Content-Type": "application/json",
-    "X-API-Key": "bk_D7uKrjoJIxeWCJvOt17KENBl5AheWwKUFSbYKxTfRKM",
+    "X-API-Key": "bk_GP_9G6r230CQ6Gmg0kbbYWF48eL-DnvbLUeqCKsNF80",
 }
 
 ARTICLE_TEXT = """“现代化大公司创造出来的奴隶制形式令人非常惊奇。

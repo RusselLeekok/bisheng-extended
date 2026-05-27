@@ -39,6 +39,7 @@ interface FlowNode {
 export type FlowType = {
   name: string;
   id: string;
+  process_id?: string;
   data: ReactFlowJsonObject | null;
   description: string;
   status: number;

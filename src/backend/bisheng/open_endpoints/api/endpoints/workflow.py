@@ -36,6 +36,45 @@ from bisheng.workflow.common.workflow import WorkflowStatus
 router = APIRouter(prefix='/workflow', tags=['OpenAPI', 'Workflow'])
 
 
+def normalize_process_id(process_id: Optional[str]) -> Optional[str]:
+    if process_id is None:
+        return None
+    process_id = process_id.strip()
+    return process_id or None
+
+
+def parse_workflow_uuid(workflow_id: Optional[str]) -> Optional[str]:
+    workflow_id = normalize_process_id(workflow_id)
+    if not workflow_id:
+        return None
+    try:
+        return UUID(workflow_id).hex
+    except ValueError:
+        return None
+
+
+async def resolve_workflow(workflow_id: Optional[str], process_id: Optional[str]) -> tuple[str, object]:
+    process_id = normalize_process_id(process_id)
+    workflow_id_value = normalize_process_id(workflow_id)
+
+    if process_id:
+        workflow_info = await FlowDao.aget_flow_by_process_id(process_id)
+    elif workflow_id_value:
+        workflow_uuid = parse_workflow_uuid(workflow_id_value)
+        if workflow_uuid:
+            workflow_info = await FlowDao.aget_flow_by_id(workflow_uuid)
+            if not workflow_info:
+                workflow_info = await FlowDao.aget_flow_by_process_id(workflow_id_value)
+        else:
+            workflow_info = await FlowDao.aget_flow_by_process_id(workflow_id_value)
+    else:
+        raise ServerError(msg="workflow_id or process_id is required")
+
+    if not workflow_info or workflow_info.flow_type != FlowType.WORKFLOW.value:
+        raise NotFoundError.http_exception()
+    return workflow_info.id, workflow_info
+
+
 def run_workflow_task(task, local_task, args: list, queue: Optional[str]):
     if queue:
         task.apply_async(args, queue=queue)
@@ -46,7 +85,8 @@ def run_workflow_task(task, local_task, args: list, queue: Optional[str]):
 
 @router.post('/invoke')
 async def invoke_workflow(request: Request,
-                          workflow_id: UUID = Body(..., description='Workflow UniqueID'),
+                          workflow_id: Optional[str] = Body(default=None, description='Workflow UniqueID or custom process ID'),
+                          process_id: Optional[str] = Body(default=None, description='Custom workflow process ID'),
                           override: Optional[dict] = Body(default=None, description='override node params'),
                           stream: Optional[bool] = Body(default=True, description='Whether to stream calls'),
                           user_input: Optional[dict] = Body(default=None, description='User input', alias='input'),
@@ -54,17 +94,10 @@ async def invoke_workflow(request: Request,
                                                            description='MessageID,Once,Unique identifier of user input message'),
                           session_id: Optional[str] = Body(default=None,
                                                            description='会话ID,一次workflow调用的唯一标识')):
-    workflow_id = workflow_id.hex
+    workflow_id, workflow_info = await resolve_workflow(workflow_id, process_id)
     api_key_value = get_api_key_from_request(request)
     api_key = verify_api_key_resource(api_key_value, ApiKeyResourceType.WORKFLOW.value, workflow_id)
     login_user = UserPayload.init_login_user_sync(api_key.created_by, '')
-
-    # Query workflow information
-    workflow_info = await FlowDao.aget_flow_by_id(workflow_id)
-    if not workflow_info:
-        raise NotFoundError.http_exception()
-    if workflow_info.flow_type != FlowType.WORKFLOW.value:
-        raise NotFoundError.http_exception()
 
     # Resolve Outchat_idAndunique_id
     if not session_id:
@@ -165,9 +198,10 @@ async def invoke_workflow(request: Request,
 
 @router.post('/stop')
 async def stop_workflow(request: Request,
-                        workflow_id: UUID = Body(..., description='Workflow UniqueID'),
+                        workflow_id: Optional[str] = Body(default=None, description='Workflow UniqueID or custom process ID'),
+                        process_id: Optional[str] = Body(default=None, description='Custom workflow process ID'),
                         session_id: str = Body(description='SessionsID,Once,workflowUnique identifier of the call')):
-    workflow_id = workflow_id.hex
+    workflow_id, _ = await resolve_workflow(workflow_id, process_id)
     api_key_value = get_api_key_from_request(request)
     api_key = verify_api_key_resource(api_key_value, ApiKeyResourceType.WORKFLOW.value, workflow_id)
     login_user = UserPayload.init_login_user_sync(api_key.created_by, '')
@@ -205,7 +239,8 @@ async def workflow_ws(*,
 import json
 @router.post('/invoke_test')
 async def invoke_workflow_test(request: Request,
-                          workflow_id: UUID = Body(..., description='Workflow UniqueID'),
+                          workflow_id: Optional[str] = Body(default=None, description='Workflow UniqueID or custom process ID'),
+                          process_id: Optional[str] = Body(default=None, description='Custom workflow process ID'),
                           override: Optional[dict] = Body(default=None, description='override node params'),
                           stream: Optional[bool] = Body(default=True, description='Whether to stream calls'),
                           user_input: Optional[dict] = Body(default=None, description='User input', alias='input'),
@@ -213,15 +248,9 @@ async def invoke_workflow_test(request: Request,
                                                            description='MessageID,Once,Unique identifier of user input message'),
                           session_id: Optional[str] = Body(default=None,
                                                            description='会话ID,一次workflow调用的唯一标识')):
-    workflow_id = workflow_id.hex
     login_user = await get_default_operator_async()
 
-    # Query workflow information
-    workflow_info = await FlowDao.aget_flow_by_id(workflow_id)
-    if not workflow_info:
-        raise NotFoundError.http_exception()
-    if workflow_info.flow_type != FlowType.WORKFLOW.value:
-        raise NotFoundError.http_exception()
+    workflow_id, workflow_info = await resolve_workflow(workflow_id, process_id)
 
     # Resolve Outchat_idAndunique_id
     if not session_id:
@@ -321,9 +350,10 @@ async def invoke_workflow_test(request: Request,
 
 @router.post('/stop_test')
 async def stop_workflow_test(request: Request,
-                        workflow_id: UUID = Body(..., description='Workflow UniqueID'),
+                        workflow_id: Optional[str] = Body(default=None, description='Workflow UniqueID or custom process ID'),
+                        process_id: Optional[str] = Body(default=None, description='Custom workflow process ID'),
                         session_id: str = Body(description='SessionsID,Once,workflowUnique identifier of the call')):
-    workflow_id = workflow_id.hex
+    workflow_id, _ = await resolve_workflow(workflow_id, process_id)
     login_user = await get_default_operator_async()
 
     chat_id = session_id.split('_', 1)[0]

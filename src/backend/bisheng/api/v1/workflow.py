@@ -13,8 +13,9 @@ from bisheng.api.v1.schemas import FlowVersionCreate, resp_200
 from bisheng.chat.types import WorkType
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
-from bisheng.common.errcode.flow import WorkflowNameExistsError, WorkFlowOnlineEditError, AppWriteAuthError
-from bisheng.common.errcode.http_error import UnAuthorizedError, NotFoundError
+from bisheng.common.errcode.flow import WorkflowNameExistsError, WorkFlowOnlineEditError, AppWriteAuthError, \
+    WorkflowProcessIdExistsError
+from bisheng.common.errcode.http_error import UnAuthorizedError, NotFoundError, ServerError
 from bisheng.common.services import telemetry_service
 from bisheng.core.database import get_sync_db_session
 from bisheng.core.logger import trace_id_var
@@ -30,6 +31,27 @@ from bisheng.utils import generate_uuid
 from bisheng_langchain.utils.requests import Requests
 
 router = APIRouter(prefix='/workflow', tags=['Workflow'])
+
+
+def normalize_process_id(process_id: Optional[str]) -> Optional[str]:
+    if process_id is None:
+        return None
+    process_id = process_id.strip()
+    if not process_id:
+        return None
+    if len(process_id) > 128:
+        raise ServerError(msg='流程ID长度不能超过128个字符')
+    return process_id
+
+
+def check_process_id_available(process_id: Optional[str], current_flow_id: Optional[str] = None) -> Optional[str]:
+    process_id = normalize_process_id(process_id)
+    if not process_id:
+        return None
+    exist = FlowDao.get_flow_by_process_id(process_id) or FlowDao.get_flow_by_id(process_id)
+    if exist and exist.id != current_flow_id:
+        raise WorkflowProcessIdExistsError.http_exception()
+    return process_id
 
 
 @router.get("/write/auth")
@@ -165,6 +187,7 @@ def create_flow(*, request: Request, flow: FlowCreate, login_user: UserPayload =
                 select(Flow).where(Flow.name == flow.name, Flow.flow_type == FlowType.WORKFLOW.value,
                                    Flow.user_id == login_user.user_id)).first():
             raise WorkflowNameExistsError.http_exception()
+    flow.process_id = check_process_id_available(flow.process_id)
     flow.user_id = login_user.user_id
     db_flow = Flow.model_validate(flow)
     db_flow.create_time = None
@@ -262,6 +285,8 @@ async def update_flow(*,
         return UnAuthorizedError.return_resp()
 
     flow_data = flow.model_dump(exclude_unset=True)
+    if 'process_id' in flow_data:
+        flow_data['process_id'] = check_process_id_available(flow_data.get('process_id'), flow_id)
 
     if db_flow.status == FlowStatus.ONLINE.value and (
             'status' not in flow_data or flow_data['status'] != FlowStatus.OFFLINE.value):

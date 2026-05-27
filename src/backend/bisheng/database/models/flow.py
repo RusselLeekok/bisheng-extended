@@ -5,7 +5,7 @@ from enum import Enum
 from typing import Dict, List, Optional, Tuple, Union
 
 from pydantic import field_validator
-from sqlalchemy import Column, DateTime, String, and_, func, or_, text
+from sqlalchemy import Column, DateTime, String, and_, func, literal, or_, text
 from sqlmodel import JSON, Field, select, update, col
 
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum, ApplicationTypeEnum
@@ -50,6 +50,10 @@ class FlowBase(SQLModelSerializable):
     name: str = Field(index=True)
     user_id: Optional[int] = Field(default=None, index=True)
     description: Optional[str] = Field(default=None, sa_column=Column(String(length=1000)))
+    process_id: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(length=128), unique=True, nullable=True, index=True)
+    )
     data: Optional[Dict] = Field(default=None)
     logo: Optional[str] = Field(default=None, index=False)
     status: Optional[int] = Field(index=False, default=1)
@@ -101,6 +105,7 @@ class FlowUpdate(SQLModelSerializable):
     name: Optional[str] = None
     logo: Optional[str] = None
     description: Optional[str] = None
+    process_id: Optional[str] = None
     data: Optional[Dict] = None
     status: Optional[int] = None
     guide_word: Optional[str] = None
@@ -167,9 +172,22 @@ class FlowDao(FlowBase):
             return session.exec(statement).first()
 
     @classmethod
+    def get_flow_by_process_id(cls, process_id: str) -> Optional[Flow]:
+        with get_sync_db_session() as session:
+            statement = select(Flow).where(Flow.process_id == process_id)
+            return session.exec(statement).first()
+
+    @classmethod
     async def aget_flow_by_id(cls, flow_id: str) -> Optional[Flow]:
         async with get_async_db_session() as session:
             statement = select(Flow).where(Flow.id == flow_id)
+            result = await session.exec(statement)
+            return result.first()
+
+    @classmethod
+    async def aget_flow_by_process_id(cls, process_id: str) -> Optional[Flow]:
+        async with get_async_db_session() as session:
+            statement = select(Flow).where(Flow.process_id == process_id)
             result = await session.exec(statement)
             return result.first()
 
@@ -400,14 +418,15 @@ class FlowDao(FlowBase):
         """ Get all apps Contains skills, assistants, workflows """
         sub_query = select(
             Flow.id, Flow.name, Flow.description, Flow.flow_type, Flow.logo, Flow.user_id,
-            Flow.status, Flow.create_time, Flow.update_time).union_all(
+            Flow.status, Flow.create_time, Flow.update_time, Flow.process_id).union_all(
             select(Assistant.id, Assistant.name, Assistant.desc, FlowType.ASSISTANT.value,
                    Assistant.logo, Assistant.user_id, Assistant.status, Assistant.create_time,
-                   Assistant.update_time).where(Assistant.is_delete == 0)).subquery()
+                   Assistant.update_time, literal(None).label('process_id')).where(Assistant.is_delete == 0)).subquery()
 
         statement = select(sub_query.c.id, sub_query.c.name, sub_query.c.description,
                            sub_query.c.flow_type, sub_query.c.logo, sub_query.c.user_id,
-                           sub_query.c.status, sub_query.c.create_time, sub_query.c.update_time)
+                           sub_query.c.status, sub_query.c.create_time, sub_query.c.update_time,
+                           sub_query.c.process_id)
         count_statement = select(func.count(sub_query.c.id))
         if name:
             statement = statement.where(sub_query.c.name.like(f'%{name}%'))
@@ -450,7 +469,8 @@ class FlowDao(FlowBase):
                 'user_id': one[5],
                 'status': one[6],
                 'create_time': one[7],
-                'update_time': one[8]
+                'update_time': one[8],
+                'process_id': one[9]
             })
         return data, total
 
@@ -483,14 +503,15 @@ class FlowDao(FlowBase):
         """
         sub_query = select(
             Flow.id, Flow.name, Flow.description, Flow.flow_type, Flow.logo, Flow.user_id,
-            Flow.status, Flow.create_time, Flow.update_time).union_all(
+            Flow.status, Flow.create_time, Flow.update_time, Flow.process_id).union_all(
             select(Assistant.id, Assistant.name, Assistant.desc, FlowType.ASSISTANT.value,
                    Assistant.logo, Assistant.user_id, Assistant.status, Assistant.create_time,
-                   Assistant.update_time).where(Assistant.is_delete == 0)).subquery()
+                   Assistant.update_time, literal(None).label('process_id')).where(Assistant.is_delete == 0)).subquery()
 
         statement = select(sub_query.c.id, sub_query.c.name, sub_query.c.description,
                            sub_query.c.flow_type, sub_query.c.logo, sub_query.c.user_id,
-                           sub_query.c.status, sub_query.c.create_time, sub_query.c.update_time)
+                           sub_query.c.status, sub_query.c.create_time, sub_query.c.update_time,
+                           sub_query.c.process_id)
         count_statement = select(func.count(sub_query.c.id))
         if name:
             statement = statement.where(sub_query.c.name.like(f'%{name}%'))
@@ -536,7 +557,8 @@ class FlowDao(FlowBase):
                 'user_id': one[5],
                 'status': one[6],
                 'create_time': one[7],
-                'update_time': one[8]
+                'update_time': one[8],
+                'process_id': one[9]
             })
         return data, total
 
