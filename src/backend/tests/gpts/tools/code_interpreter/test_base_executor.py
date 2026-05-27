@@ -1,6 +1,7 @@
 from pathlib import Path
 import tempfile
 
+import bisheng_langchain.gpts.tools.code_interpreter.base_executor as base_executor_module
 from bisheng_langchain.gpts.tools.code_interpreter.base_executor import BaseExecutor
 from bisheng_langchain.gpts.tools.code_interpreter.local_executor import LocalExecutor
 
@@ -28,6 +29,63 @@ def test_clear_minio_share_host_returns_frontend_proxy_path():
         '/tmp-dir/report.md'
         '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-SignedHeaders=host'
     )
+
+
+def test_clear_minio_share_host_strips_any_signed_host():
+    executor = DummyExecutor(
+        minio={
+            'endpoint': 'minio:9000',
+            'sharepoint': '120.26.245.160:9100',
+            'access_key': 'minioadmin',
+            'secret_key': 'minioadmin',
+        }
+    )
+    signed_url = (
+        'http://120.26.245.160:9100/tmp-dir/report.md'
+        '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc'
+    )
+
+    assert executor.clear_minio_share_host(signed_url) == (
+        '/tmp-dir/report.md'
+        '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc'
+    )
+
+
+def test_upload_minio_signs_proxy_url_with_internal_endpoint(monkeypatch, tmp_path):
+    endpoints = []
+
+    class FakeMinio:
+        def __init__(self, endpoint, **kwargs):
+            self.endpoint = endpoint
+            endpoints.append(endpoint)
+
+        def fput_object(self, **kwargs):
+            return None
+
+        def presigned_get_object(self, **kwargs):
+            return (
+                f'http://{self.endpoint}/tmp-dir/report.md'
+                '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc'
+            )
+
+    monkeypatch.setattr(base_executor_module, 'Minio', FakeMinio)
+    output_file = tmp_path / 'report.md'
+    output_file.write_text('# 中文标题', encoding='utf-8')
+
+    executor = DummyExecutor(
+        minio={
+            'endpoint': 'minio:9000',
+            'sharepoint': '120.26.245.160:9100',
+            'access_key': 'minioadmin',
+            'secret_key': 'minioadmin',
+        }
+    )
+
+    assert executor.upload_minio('report.md', str(output_file)) == (
+        '/tmp-dir/report.md'
+        '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc'
+    )
+    assert endpoints == ['minio:9000']
 
 
 def test_build_image_markdown_list_accepts_relative_minio_paths():

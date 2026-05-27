@@ -3,6 +3,7 @@ from bisheng.workflow.nodes.agent.agent import AgentNode
 from bisheng.workflow.nodes.code.code import CodeNode
 from bisheng.workflow.nodes.condition.condition import ConditionNode
 from bisheng.workflow.nodes.end.end import EndNode
+from bisheng.workflow.nodes.file_parse.file_parse import FileParseNode
 from bisheng.workflow.nodes.input.input import InputNode
 from bisheng.workflow.nodes.knowledge_retriever.knowledge_retriever import KnowledgeRetriever
 from bisheng.workflow.nodes.llm.llm import LLMNode
@@ -33,6 +34,7 @@ NODE_CLASS_MAP = {
     NodeType.KNOWLEDGE_RETRIEVER.value: KnowledgeRetriever,
     NodeType.CUSTOM_API_TOOL.value: CustomApiToolNode,
     NodeType.WORKFLOW_CALL.value: WorkflowCallNode,
+    NodeType.FILE_PARSE.value: FileParseNode,
 }
 
 

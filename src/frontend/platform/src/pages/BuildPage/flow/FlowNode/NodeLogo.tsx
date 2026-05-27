@@ -1,5 +1,5 @@
 import { cname } from "@/components/bs-ui/utils";
-import { BookOpenCheck, BookOpenTextIcon, Bot, Brain, Code2, FileDown, FileSearch, FlagTriangleRight, Hammer, Home, Keyboard, MessagesSquareIcon, Replace, Split, Plug, Shuffle } from "lucide-react";
+import { BookOpenCheck, BookOpenTextIcon, Bot, Brain, Code2, FileDown, FileSearch, FileText, FlagTriangleRight, Hammer, Home, Keyboard, MessagesSquareIcon, Replace, Split, Plug, Shuffle } from "lucide-react";
 export const Icons = {
     'start': Home,
     'input': Keyboard,
@@ -15,7 +15,8 @@ export const Icons = {
     'report': FileDown,
     'knowledge_retriever':BookOpenCheck,
     'custom_api_tool': Plug,
-    'workflow_call': Shuffle
+    'workflow_call': Shuffle,
+    'file_parse': FileText
 }
 export const Colors = {
     'start': 'bg-[#FFD89A]',
@@ -32,7 +33,8 @@ export const Colors = {
     'report': 'bg-[#9CE4F4]',
     'knowledge_retriever':'bg-[#B8EEDF]',
     'custom_api_tool': 'bg-[#C7D2FE]',
-    'workflow_call': 'bg-[#E9D5FF]'
+    'workflow_call': 'bg-[#E9D5FF]',
+    'file_parse': 'bg-[#FDE68A]'
 
 }
 

@@ -274,6 +274,33 @@
   "kbQueryToolIntro": "## Knowledge Base Search Tool Intro\nWhen a knowledge base search is required to solve a user's problem, invoke the knowledge base search tool and rewrite the user's requirement into a suitable query as the input parameter.",
   "sqlAgentToolIntro": "## SQLAgent Database Tool Intro\n1. Use natural language to accurately describe the user's query needs, and use this description as the value for the 'query' parameter to invoke the sqlagent tool;\n2. If the user has multiple query requirements, invoke sqlagent multiple times separately.",
   "node": {
+    "file_parse": {
+      "name": "Parse File Content",
+      "description": "Parse a file URL and output the extracted text content.",
+      "输入": "Input",
+      "输出": "Output",
+      "file_url": {
+        "label": "File URL",
+        "placeholder": "Select a file URL variable",
+        "help": "Select a file path or URL from an upstream node, usually an input node raw file variable."
+      },
+      "file_content_size": {
+        "label": "Parsed content length limit",
+        "help": "Maximum characters to output. Set to 0 to output no text content."
+      },
+      "file_content": {
+        "label": "Parsed content"
+      },
+      "file_metadata": {
+        "label": "File metadata"
+      },
+      "file_path": {
+        "label": "File path"
+      },
+      "image_file": {
+        "label": "Image file"
+      }
+    },
     "custom_api_tool": {
       "name": "HTTP Request",
       "description": "Create a custom HTTP request node, supporting visual configuration of URL, headers, body, auth, and retry settings.",
