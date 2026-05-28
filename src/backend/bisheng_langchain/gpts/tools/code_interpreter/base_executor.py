@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from datetime import timedelta
 import mimetypes
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, urlsplit, urlunsplit
 
@@ -8,6 +9,30 @@ from loguru import logger
 from minio import Minio
 
 IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg')
+UTF8_CONTENT_TYPES = {
+    'application/javascript',
+    'application/json',
+    'application/ld+json',
+    'application/markdown',
+    'application/xml',
+    'text/csv',
+    'text/html',
+    'text/markdown',
+    'text/plain',
+    'text/xml',
+}
+CONTENT_TYPE_BY_SUFFIX = {
+    '.css': 'text/css',
+    '.csv': 'text/csv',
+    '.html': 'text/html',
+    '.htm': 'text/html',
+    '.js': 'application/javascript',
+    '.json': 'application/json',
+    '.md': 'text/markdown',
+    '.mjs': 'application/javascript',
+    '.txt': 'text/plain',
+    '.xml': 'application/xml',
+}
 UTF8_TEXT_IO_PATCH_MARKER = '__bisheng_utf8_text_io_patch__'
 UTF8_TEXT_IO_PATCH = f"""
 # {UTF8_TEXT_IO_PATCH_MARKER}
@@ -77,7 +102,7 @@ class BaseExecutor(ABC):
             bucket,
             file_path,
         )
-        content_type = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
+        content_type = self._guess_content_type(file_path)
         minio_client.fput_object(
             bucket_name=bucket,
             object_name=object_name,
@@ -122,6 +147,15 @@ class BaseExecutor(ABC):
         missing_keys = [key for key in required_keys if not self.minio.get(key)]
         if missing_keys:
             raise ValueError(f'MinIO config missing required keys: {", ".join(missing_keys)}')
+
+    @staticmethod
+    def _guess_content_type(file_path) -> str:
+        path = str(file_path)
+        suffix = Path(path).suffix.lower()
+        content_type = CONTENT_TYPE_BY_SUFFIX.get(suffix) or mimetypes.guess_type(path)[0] or "application/octet-stream"
+        if content_type.startswith('text/') or content_type in UTF8_CONTENT_TYPES:
+            return f'{content_type}; charset=utf-8'
+        return content_type
 
     def get_minio_share_host(self) -> str:
         minio_share = self.minio.get('sharepoint')

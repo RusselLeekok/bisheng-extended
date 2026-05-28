@@ -53,6 +53,7 @@ def test_clear_minio_share_host_strips_any_signed_host():
 
 def test_upload_minio_signs_proxy_url_with_internal_endpoint(monkeypatch, tmp_path):
     endpoints = []
+    uploaded = []
 
     class FakeMinio:
         def __init__(self, endpoint, **kwargs):
@@ -60,6 +61,7 @@ def test_upload_minio_signs_proxy_url_with_internal_endpoint(monkeypatch, tmp_pa
             endpoints.append(endpoint)
 
         def fput_object(self, **kwargs):
+            uploaded.append(kwargs)
             return None
 
         def presigned_get_object(self, **kwargs):
@@ -86,6 +88,17 @@ def test_upload_minio_signs_proxy_url_with_internal_endpoint(monkeypatch, tmp_pa
         '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc'
     )
     assert endpoints == ['minio:9000']
+    assert uploaded[0]['content_type'] == 'text/markdown; charset=utf-8'
+
+
+def test_guess_content_type_marks_utf8_text(tmp_path):
+    markdown_file = tmp_path / 'report.md'
+    json_file = tmp_path / 'data.json'
+    image_file = tmp_path / 'chart.png'
+
+    assert DummyExecutor._guess_content_type(markdown_file) == 'text/markdown; charset=utf-8'
+    assert DummyExecutor._guess_content_type(json_file) == 'application/json; charset=utf-8'
+    assert DummyExecutor._guess_content_type(image_file) == 'image/png'
 
 
 def test_build_image_markdown_list_accepts_relative_minio_paths():

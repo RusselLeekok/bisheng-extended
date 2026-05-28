@@ -14,6 +14,8 @@ from bisheng.api.services.audit_log import AuditLogService
 from bisheng.api.v1.callback import AsyncGptsDebugCallbackHandler
 from bisheng.api.v1.schemas import ChatMessage, ChatResponse
 from bisheng.chat.types import WorkType
+from bisheng.chat.tool_link_restore import (extract_code_interpreter_file_links,
+                                            restore_tool_file_links, url_path_basename)
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum, ApplicationTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode import BaseErrorCode
@@ -201,11 +203,19 @@ class ChatClient:
         return markdowns
 
     @staticmethod
+    def _extract_code_interpreter_file_links(messages: List[BaseMessage]) -> List[str]:
+        return extract_code_interpreter_file_links(messages)
+
+    @staticmethod
     def _markdown_image_path(markdown: str) -> str:
         match = MARKDOWN_IMAGE_PATTERN.search(markdown)
         if not match:
             return ''
         return urlparse(match.group(2)).path
+
+    @staticmethod
+    def _url_path_basename(url: str) -> str:
+        return url_path_basename(url)
 
     @staticmethod
     def _restore_tool_image_markdowns(answer: str, messages: List[BaseMessage]) -> str:
@@ -235,6 +245,10 @@ class ChatClient:
         if missing_markdowns:
             restored_answer = '\n\n'.join(missing_markdowns + [restored_answer])
         return restored_answer
+
+    @staticmethod
+    def _restore_tool_file_links(answer: str, messages: List[BaseMessage]) -> str:
+        return restore_tool_file_links(answer, messages)
 
     async def send_response(self, category: str, msg_type: str, message: str, intermediate_steps: str = '',
                             message_id: int = None):
@@ -417,6 +431,7 @@ class ChatClient:
             # Record contains
             new_history = result[len(chat_history):-1]
             answer = self._restore_tool_image_markdowns(answer, new_history)
+            answer = self._restore_tool_file_links(answer, new_history)
             for one in new_history:
                 if isinstance(one, AIMessage):
                     _ = await self.add_message('bot', one.json(), 'tool_call')
