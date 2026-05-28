@@ -8,15 +8,30 @@ import { uploadFileWithProgress } from "@/modals/UploadModal/upload";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-export default function EditAssistantDialog({ logo, viewLogo, name, desc, onSave, loca }) {
+export default function EditAssistantDialog({ logo, viewLogo, name, desc, assistantCode, assistantId, onSave, loca }) {
 
     const { t } = useTranslation()
     // State for form fields
-    const [formData, setFormData] = useState({ logo: '', name: '', desc: '' });
+    const [formData, setFormData] = useState({
+        logo: '',
+        name: '',
+        desc: '',
+        assistant_code: '',
+        assistant_id: '',
+        assistant_code_touched: false
+    });
 
     useEffect(() => {
-        setFormData({ logo, name, desc, viewLogo })
-    }, [logo, name, desc, viewLogo])
+        setFormData({
+            logo,
+            name,
+            desc,
+            viewLogo,
+            assistant_code: assistantCode || assistantId || '',
+            assistant_id: assistantId || '',
+            assistant_code_touched: false
+        })
+    }, [logo, name, desc, viewLogo, assistantCode, assistantId])
     // console.log(formData, name, desc);
 
     // State for errors
@@ -32,6 +47,9 @@ export default function EditAssistantDialog({ logo, viewLogo, name, desc, onSave
             case 'desc':
                 if (value.length > 1000) return t('build.descMaxLength');
                 return '';
+            case 'assistant_code':
+                if (value.length > 128) return '助手ID最多128个字符';
+                return '';
             default:
                 return '';
         }
@@ -42,7 +60,11 @@ export default function EditAssistantDialog({ logo, viewLogo, name, desc, onSave
         const { name, value } = e.target;
         const error = validateField(name, value);
 
-        setFormData(prev => ({ ...prev, [name]: value }));
+        setFormData(prev => ({
+            ...prev,
+            [name]: value,
+            ...(name === 'assistant_code' ? { assistant_code_touched: true } : {})
+        }));
         setErrors(prev => ({ ...prev, [name]: error }));
     };
 
@@ -75,7 +97,16 @@ export default function EditAssistantDialog({ logo, viewLogo, name, desc, onSave
             description: Object.keys(errors).map(key => errors[key]),
         })
 
-        onSave(formData)
+        const submitData: any = { ...formData }
+        if (formData.assistant_code_touched) {
+            const assistantCode = formData.assistant_code.trim()
+            submitData.assistant_code = assistantCode && assistantCode !== formData.assistant_id ? assistantCode : null
+        } else {
+            delete submitData.assistant_code
+        }
+        delete submitData.assistant_id
+        delete submitData.assistant_code_touched
+        onSave(submitData)
     };
 
     const uploadAvator = (file) => {
@@ -118,6 +149,20 @@ export default function EditAssistantDialog({ logo, viewLogo, name, desc, onSave
                     onChange={handleChange}
                 />
                 {errors.name && <p className="bisheng-tip mt-1">{errors.name}</p>}
+            </div>
+            <div className="">
+                <label htmlFor="assistant_code" className="bisheng-label">助手ID</label>
+                <Input
+                    id="assistant_code"
+                    name="assistant_code"
+                    placeholder="请输入助手ID，非必填"
+                    maxLength={128}
+                    showCount
+                    className="mt-2"
+                    value={formData.assistant_code}
+                    onChange={handleChange}
+                />
+                {errors.assistant_code && <p className="bisheng-tip mt-1">{errors.assistant_code}</p>}
             </div>
             <div className="">
                 <label htmlFor="desc" className="bisheng-label">{t('build.assistantDesc')}</label>

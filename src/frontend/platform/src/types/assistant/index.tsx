@@ -3,6 +3,7 @@ import { FlowType } from "../flow";
 export interface AssistantDetail {
     /** 助手ID */
     id: number;
+    assistant_code?: string;
     /** 助手名称，为空则不更新 */
     name?: string;
     /** 助手描述，为空则不更新 */

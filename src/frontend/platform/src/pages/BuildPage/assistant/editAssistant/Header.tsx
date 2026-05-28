@@ -4,7 +4,7 @@ import { Dialog, DialogTrigger } from "@/components/bs-ui/dialog";
 import { useAssistantStore } from "@/store/assistantStore";
 import { OnlineState } from "@/types/flow";
 import { ChevronLeft, SquarePen } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import EditAssistantDialog from "./EditAssistantDialog";
@@ -13,22 +13,17 @@ export default function Header({ loca, onSave, onLine, onTabChange }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
 
-    const { assistantState, dispatchAssistant } = useAssistantStore()
+    const { assistantState } = useAssistantStore()
     console.log('assistantState :>> ', assistantState);
     {/* Edit assistant */ }
     const [editShow, setEditShow] = useState(false);
 
-    const needSaveRef = useRef(false)
-    useEffect(() => {
-        if (needSaveRef.current) {
-            needSaveRef.current = false
-            onSave()
+    const handleEditSave = async (form) => {
+        const nextAssistant = { ...assistantState, ...form }
+        const res = await onSave(false, nextAssistant)
+        if (res !== false) {
+            setEditShow(false)
         }
-    }, [assistantState])
-    const handleEditSave = (form) => {
-        dispatchAssistant('setBaseInfo', form)
-        setEditShow(false)
-        needSaveRef.current = true
     }
 
     const [tabType, setTabType] = useState('edit')
@@ -48,6 +43,8 @@ export default function Header({ loca, onSave, onLine, onTabChange }) {
                         viewLogo={assistantState.viewLogo || ''}
                         name={assistantState.name}
                         desc={assistantState.desc}
+                        assistantCode={assistantState.assistant_code || ''}
+                        assistantId={assistantState.id}
                         onSave={handleEditSave}
                         loca={loca}
                     ></EditAssistantDialog>
@@ -65,9 +62,8 @@ export default function Header({ loca, onSave, onLine, onTabChange }) {
             >{t('api.externalPublishing')}</div>
         </div>
         <div className="flex gap-4">
-            <Button variant="outline" className="px-10" type="button" onClick={onSave}>{t('build.save')}</Button>
+            <Button variant="outline" className="px-10" type="button" onClick={() => onSave(true)}>{t('build.save')}</Button>
             <Button type="submit" className="px-10" onClick={() => onLine(assistantState.status === OnlineState.OffLine)}>{assistantState.status === OnlineState.OnLine ? t('build.offline') : t('build.online')}</Button>
         </div>
     </div>
 };
-

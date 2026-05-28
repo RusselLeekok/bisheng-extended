@@ -50,7 +50,7 @@ class FlowBase(SQLModelSerializable):
     name: str = Field(index=True)
     user_id: Optional[int] = Field(default=None, index=True)
     description: Optional[str] = Field(default=None, sa_column=Column(String(length=1000)))
-    process_id: Optional[str] = Field(
+    workflow_code: Optional[str] = Field(
         default=None,
         sa_column=Column(String(length=128), unique=True, nullable=True, index=True)
     )
@@ -88,6 +88,7 @@ class Flow(FlowBase, table=True):
 
 class FlowCreate(FlowBase):
     flow_id: Optional[str] = None
+    process_id: Optional[str] = None
 
 
 class FlowRead(FlowBase):
@@ -105,6 +106,7 @@ class FlowUpdate(SQLModelSerializable):
     name: Optional[str] = None
     logo: Optional[str] = None
     description: Optional[str] = None
+    workflow_code: Optional[str] = None
     process_id: Optional[str] = None
     data: Optional[Dict] = None
     status: Optional[int] = None
@@ -172,10 +174,14 @@ class FlowDao(FlowBase):
             return session.exec(statement).first()
 
     @classmethod
-    def get_flow_by_process_id(cls, process_id: str) -> Optional[Flow]:
+    def get_flow_by_workflow_code(cls, workflow_code: str) -> Optional[Flow]:
         with get_sync_db_session() as session:
-            statement = select(Flow).where(Flow.process_id == process_id)
+            statement = select(Flow).where(Flow.workflow_code == workflow_code)
             return session.exec(statement).first()
+
+    @classmethod
+    def get_flow_by_id_or_workflow_code(cls, flow_id: str) -> Optional[Flow]:
+        return cls.get_flow_by_id(flow_id) or cls.get_flow_by_workflow_code(flow_id)
 
     @classmethod
     async def aget_flow_by_id(cls, flow_id: str) -> Optional[Flow]:
@@ -185,11 +191,15 @@ class FlowDao(FlowBase):
             return result.first()
 
     @classmethod
-    async def aget_flow_by_process_id(cls, process_id: str) -> Optional[Flow]:
+    async def aget_flow_by_workflow_code(cls, workflow_code: str) -> Optional[Flow]:
         async with get_async_db_session() as session:
-            statement = select(Flow).where(Flow.process_id == process_id)
+            statement = select(Flow).where(Flow.workflow_code == workflow_code)
             result = await session.exec(statement)
             return result.first()
+
+    @classmethod
+    async def aget_flow_by_id_or_workflow_code(cls, flow_id: str) -> Optional[Flow]:
+        return await cls.aget_flow_by_id(flow_id) or await cls.aget_flow_by_workflow_code(flow_id)
 
     @classmethod
     def get_flow_by_idstr(cls, flow_id: str) -> Optional[Flow]:
@@ -418,15 +428,17 @@ class FlowDao(FlowBase):
         """ Get all apps Contains skills, assistants, workflows """
         sub_query = select(
             Flow.id, Flow.name, Flow.description, Flow.flow_type, Flow.logo, Flow.user_id,
-            Flow.status, Flow.create_time, Flow.update_time, Flow.process_id).union_all(
+            Flow.status, Flow.create_time, Flow.update_time, Flow.workflow_code,
+            literal(None).label('assistant_code')).union_all(
             select(Assistant.id, Assistant.name, Assistant.desc, FlowType.ASSISTANT.value,
                    Assistant.logo, Assistant.user_id, Assistant.status, Assistant.create_time,
-                   Assistant.update_time, literal(None).label('process_id')).where(Assistant.is_delete == 0)).subquery()
+                   Assistant.update_time, literal(None).label('workflow_code'),
+                   Assistant.assistant_code).where(Assistant.is_delete == 0)).subquery()
 
         statement = select(sub_query.c.id, sub_query.c.name, sub_query.c.description,
                            sub_query.c.flow_type, sub_query.c.logo, sub_query.c.user_id,
                            sub_query.c.status, sub_query.c.create_time, sub_query.c.update_time,
-                           sub_query.c.process_id)
+                           sub_query.c.workflow_code, sub_query.c.assistant_code)
         count_statement = select(func.count(sub_query.c.id))
         if name:
             statement = statement.where(sub_query.c.name.like(f'%{name}%'))
@@ -470,7 +482,8 @@ class FlowDao(FlowBase):
                 'status': one[6],
                 'create_time': one[7],
                 'update_time': one[8],
-                'process_id': one[9]
+                'workflow_code': one[9],
+                'assistant_code': one[10]
             })
         return data, total
 
@@ -503,15 +516,17 @@ class FlowDao(FlowBase):
         """
         sub_query = select(
             Flow.id, Flow.name, Flow.description, Flow.flow_type, Flow.logo, Flow.user_id,
-            Flow.status, Flow.create_time, Flow.update_time, Flow.process_id).union_all(
+            Flow.status, Flow.create_time, Flow.update_time, Flow.workflow_code,
+            literal(None).label('assistant_code')).union_all(
             select(Assistant.id, Assistant.name, Assistant.desc, FlowType.ASSISTANT.value,
                    Assistant.logo, Assistant.user_id, Assistant.status, Assistant.create_time,
-                   Assistant.update_time, literal(None).label('process_id')).where(Assistant.is_delete == 0)).subquery()
+                   Assistant.update_time, literal(None).label('workflow_code'),
+                   Assistant.assistant_code).where(Assistant.is_delete == 0)).subquery()
 
         statement = select(sub_query.c.id, sub_query.c.name, sub_query.c.description,
                            sub_query.c.flow_type, sub_query.c.logo, sub_query.c.user_id,
                            sub_query.c.status, sub_query.c.create_time, sub_query.c.update_time,
-                           sub_query.c.process_id)
+                           sub_query.c.workflow_code, sub_query.c.assistant_code)
         count_statement = select(func.count(sub_query.c.id))
         if name:
             statement = statement.where(sub_query.c.name.like(f'%{name}%'))
@@ -558,7 +573,8 @@ class FlowDao(FlowBase):
                 'status': one[6],
                 'create_time': one[7],
                 'update_time': one[8],
-                'process_id': one[9]
+                'workflow_code': one[9],
+                'assistant_code': one[10]
             })
         return data, total
 

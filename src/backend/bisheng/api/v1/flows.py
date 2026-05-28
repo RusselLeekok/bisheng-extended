@@ -120,7 +120,10 @@ def read_flows(*,
 async def read_flow(*, flow_id: str, login_user: UserPayload = Depends(UserPayload.get_login_user),
                     share_link: Union['ShareLink', None] = Depends(header_share_token_parser)):
     """Read a flow."""
-    return await FlowService.get_one_flow(login_user, flow_id, share_link)
+    db_flow = await FlowDao.aget_flow_by_id_or_workflow_code(flow_id)
+    if not db_flow:
+        raise NotFoundError.http_exception()
+    return await FlowService.get_one_flow(login_user, db_flow.id, share_link)
 
 
 @router.patch('/{flow_id}')
@@ -130,11 +133,11 @@ async def update_flow(*,
                       flow: FlowUpdate,
                       login_user: UserPayload = Depends(UserPayload.get_login_user)):
     """Update a flow."""
-    db_flow = await FlowDao.aget_flow_by_id(flow_id)
+    db_flow = await FlowDao.aget_flow_by_id_or_workflow_code(flow_id)
     if not db_flow:
         raise HTTPException(status_code=404, detail='Flow not found')
 
-    if not await login_user.async_access_check(db_flow.user_id, flow_id, AccessType.FLOW_WRITE):
+    if not await login_user.async_access_check(db_flow.user_id, db_flow.id, AccessType.FLOW_WRITE):
         return UnAuthorizedError.return_resp()
 
     flow_data = flow.model_dump(exclude_unset=True)
@@ -146,7 +149,7 @@ async def update_flow(*,
             await build_flow_no_yield(graph_data=db_flow.data,
                                       artifacts=art,
                                       process_file=False,
-                                      flow_id=flow_id)
+                                      flow_id=db_flow.id)
         except Exception as exc:
             logger.exception(exc)
             raise ServerError(exception=exc)

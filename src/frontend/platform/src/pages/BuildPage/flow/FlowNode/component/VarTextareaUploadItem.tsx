@@ -5,7 +5,7 @@ import { uploadFileWithProgress } from "@/modals/UploadModal/upload";
 import { File, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router-dom";
+import useFlowStore from "../../flowStore";
 import VarInput from "./VarInput";
 
 export default function VarTextareaUploadItem({ nodeId, data, onChange, onValidate, onVarEvent, i18nPrefix }) {
@@ -79,10 +79,11 @@ export default function VarTextareaUploadItem({ nodeId, data, onChange, onValida
 export const useFileUpload = (_files, onFilesChange) => {
     const [files, setFiles] = useState(_files);
     const [loading, setLoading] = useState(false);
-    const { id: flowId } = useParams();
+    const flowId = useFlowStore(state => state.flow?.id);
 
     // Handle file upload
     const handleFileUpload = () => {
+        if (!flowId) return;
         const input = document.createElement("input");
         input.type = "file";
         input.accept = "image/*,application/pdf,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,text/markdown,text/html,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/msword,application/vnd.ms-powerpoint,.png,.jpg,.jpeg"; // Restrict to images

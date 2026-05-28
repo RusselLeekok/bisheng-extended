@@ -1,4 +1,5 @@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/bs-ui/tooltip";
+import useFlowStore from "@/pages/BuildPage/flow/flowStore";
 import NodeToolbarComponent from "@/pages/BuildPage/skills/editSkill/nodeToolbarComponent";
 import { Zap } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
@@ -27,6 +28,8 @@ export default function GenericNode({ data, positionAbsoluteX, positionAbsoluteY
   selected: boolean;
 }) {
   const { id: flowId } = useParams();
+  const flow = useFlowStore(state => state.flow);
+  const reportFlowId = flow?.workflow_code || flow?.id || flowId;
   // console.log('data :>> ', data);
 
   const { setErrorData } = useContext(alertContext);
@@ -249,7 +252,7 @@ export default function GenericNode({ data, positionAbsoluteX, positionAbsoluteY
               left={false}
             />
             {data.type === 'Report' && <div className="w-full bg-muted px-5 py-2">
-              <Link to={`/report/${flowId}`}><Button variant="outline" className="px-10" onClick={() => {
+              <Link to={`/report/${reportFlowId}`}><Button variant="outline" className="px-10" onClick={() => {
                 const dom = document.getElementById("flow-page") as HTMLElement;
                 if (dom) dom.className += ' report-hidden';
               }}>Edit</Button></Link>

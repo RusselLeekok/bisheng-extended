@@ -4,7 +4,7 @@ import { QuestionTooltip } from "@/components/bs-ui/tooltip";
 import { getAppsApi } from "@/controllers/API/flow";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router-dom";
+import useFlowStore from "../../flowStore";
 
 export const getRunnableWorkflowVersion = (versionList: any[] = []) => {
     if (!Array.isArray(versionList) || versionList.length === 0) return null;
@@ -19,7 +19,7 @@ export const getRunnableWorkflowVersion = (versionList: any[] = []) => {
 };
 
 export default function WorkflowSelectItem({ data, onChange, onSelect, i18nPrefix }) {
-    const { id: currentFlowId } = useParams();
+    const currentFlowId = useFlowStore(state => state.flow?.id);
     const [value, setValue] = useState(data.value);
     const [options, setOptions] = useState<any[]>([]);
     const { t } = useTranslation('flow');

@@ -8,7 +8,7 @@ import requests
 # 不打印完整 traceback，只展示异常消息。
 sys.tracebacklimit = 0
 
-WORKFLOW_ID = "fab639dc25114ae7a7daa194eea5ce47"
+WORKFLOW_CODE = "fab639dc25114ae7a7daa194eea5ce47"
 URL = "http://localhost:3001/api/v2/workflow/invoke"
 REQUEST_TIMEOUT = 180
 
@@ -130,7 +130,7 @@ def main() -> int:
     with requests.Session() as session:
         # 第一步：启动工作流，不传 session_id。必须等它返回 input 事件后才进入第二步。
         payload1 = {
-            "workflow_id": WORKFLOW_ID,
+            "workflow_code": WORKFLOW_CODE,
             "stream": False,
         }
 
@@ -156,7 +156,7 @@ def main() -> int:
 
         # 第二步：提交输入。session_id/message_id/node_id 必须来自第一次返回。
         payload2 = {
-            "workflow_id": WORKFLOW_ID,
+            "workflow_code": WORKFLOW_CODE,
             "stream": False,
             "session_id": session_id,
             "message_id": message_id,

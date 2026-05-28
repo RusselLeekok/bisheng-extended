@@ -32,9 +32,12 @@ const CreateApp = forwardRef<ModalRef, ModalProps & { loca?: any }>(
             url: '',
             name: '',
             desc: '',
-            process_id: '',
+            workflow_code: '',
             workflow_id: '',
-            process_id_touched: false,
+            workflow_code_touched: false,
+            assistant_code: '',
+            assistant_id: '',
+            assistant_code_touched: false,
         });
         const [appType, setType] = useState<AppType>(AppType.ASSISTANT); // assistant or workflow
         const [isEditMode, setIsEditMode] = useState(false); // edit mode
@@ -62,9 +65,12 @@ ${t('build.exampleTwo', { ns: 'bs' })}
                 });
                 setFormData(prev => ({
                     ...prev,
-                    process_id: '',
+                    workflow_code: '',
                     workflow_id: '',
-                    process_id_touched: false,
+                    workflow_code_touched: false,
+                    assistant_code: '',
+                    assistant_id: '',
+                    assistant_code_touched: false,
                 }));
                 if (tempId) {
                     handleSelectTemplate(type, tempId);
@@ -93,9 +99,12 @@ ${t('build.exampleTwo', { ns: 'bs' })}
                 url: flow.logo || '',
                 name: `${flow.name}-${generateUUID(5)}`,
                 desc: flow.description,
-                process_id: '',
+                workflow_code: '',
                 workflow_id: '',
-                process_id_touched: false,
+                workflow_code_touched: false,
+                assistant_code: '',
+                assistant_id: '',
+                assistant_code_touched: false,
             });
         }
 
@@ -104,9 +113,12 @@ ${t('build.exampleTwo', { ns: 'bs' })}
                 url: flow.logo,
                 name: flow.name,
                 desc: flow.description,
-                process_id: type === AppType.FLOW ? flow.process_id || flow.id || '' : '',
+                workflow_code: type === AppType.FLOW ? flow.workflow_code || flow.process_id || flow.id || '' : '',
                 workflow_id: type === AppType.FLOW ? flow.id || '' : '',
-                process_id_touched: false,
+                workflow_code_touched: false,
+                assistant_code: type === AppType.ASSISTANT ? flow.assistant_code || flow.id || '' : '',
+                assistant_id: type === AppType.ASSISTANT ? flow.id || '' : '',
+                assistant_code_touched: false,
             });
         };
 
@@ -130,7 +142,8 @@ ${t('build.exampleTwo', { ns: 'bs' })}
             setFormData(prev => ({
                 ...prev,
                 [name]: value,
-                ...(name === 'process_id' ? { process_id_touched: true } : {})
+                ...(name === 'workflow_code' ? { workflow_code_touched: true } : {}),
+                ...(name === 'assistant_code' ? { assistant_code_touched: true } : {})
             }));
             setErrors(prev => ({ ...prev, [name]: error }));
         };
@@ -169,9 +182,9 @@ ${t('build.exampleTwo', { ns: 'bs' })}
                         logo: formData.url,
                         viewUrl: formData.viewUrl,
                     };
-                    if (appType === AppType.FLOW && formData.process_id_touched) {
-                        const processId = formData.process_id.trim();
-                        base.process_id = processId && processId !== formData.workflow_id ? processId : null;
+                    if (appType === AppType.FLOW && formData.workflow_code_touched) {
+                        const workflowCode = formData.workflow_code.trim();
+                        base.workflow_code = workflowCode && workflowCode !== formData.workflow_id ? workflowCode : null;
                     }
                     const res = await onSave?.(base);
                     if (res !== false) {
@@ -219,17 +232,22 @@ ${t('build.exampleTwo', { ns: 'bs' })}
                         formData.desc,
                         formData.url,
                         tempDataRef.current,
-                        formData.process_id.trim()
+                        formData.workflow_code.trim()
                     ));
-                    if (res) navigate('/flow/' + res.id);
+                    if (res) navigate('/flow/' + (res.workflow_code || res.id));
                 }
             } else {
                 if (appType === AppType.ASSISTANT) {
-                    const res = await captureAndAlertRequestErrorHoc(createAssistantsApi(formData.name, formData.desc, formData.url));
+                    const res = await captureAndAlertRequestErrorHoc(createAssistantsApi(
+                        formData.name,
+                        formData.desc,
+                        formData.url,
+                        formData.assistant_code.trim()
+                    ));
                     if (res) {
                         //@ts-ignore
                         window.assistantCreate = true // Mark the created assistant 
-                        navigate('/assistant/' + res.id)
+                        navigate('/assistant/' + (res.assistant_code || res.id))
                     }
                 } else {
                     if (appId) return navigate('/flow/' + appId);
@@ -238,15 +256,15 @@ ${t('build.exampleTwo', { ns: 'bs' })}
                         formData.desc,
                         formData.url,
                         undefined,
-                        formData.process_id.trim()
+                        formData.workflow_code.trim()
                     ));
                     if (workflow) {
-                        const navigateToFlow = (id) => navigate(`/flow/${id}`);
-                        if (!appConfig.isPro) return navigateToFlow(workflow.id);
+                        const navigateToFlow = (flow) => navigate(`/flow/${flow.workflow_code || flow.id}`);
+                        if (!appConfig.isPro) return navigateToFlow(workflow);
 
                         setAppId(workflow.id);
                         const securityCreated = await securityRef.current.create(workflow.id);
-                        if (securityCreated) navigateToFlow(workflow.id);
+                        if (securityCreated) navigateToFlow(workflow);
                     }
                 }
             }
@@ -295,21 +313,37 @@ ${t('build.exampleTwo', { ns: 'bs' })}
                             />
                             {errors.name && <p className="bisheng-tip mt-1">{errors.name}</p>}
                         </div>
+                        {appType === AppType.ASSISTANT && <div className="mb-6">
+                            <label htmlFor="assistant_code" className="bisheng-label">
+                                助手ID
+                            </label>
+                            <Input
+                                id="assistant_code"
+                                name="assistant_code"
+                                maxLength={128}
+                                showCount
+                                placeholder="请输入助手ID，非必填"
+                                className="mt-3"
+                                value={formData.assistant_code}
+                                onChange={handleChange}
+                            />
+                            {errors.assistant_code && <p className="bisheng-tip mt-1">{errors.assistant_code}</p>}
+                        </div>}
                         {appType === AppType.FLOW && <div className="mb-6">
-                            <label htmlFor="process_id" className="bisheng-label">
+                            <label htmlFor="workflow_code" className="bisheng-label">
                                 流程ID
                             </label>
                             <Input
-                                id="process_id"
-                                name="process_id"
+                                id="workflow_code"
+                                name="workflow_code"
                                 maxLength={128}
                                 showCount
                                 placeholder="请输入流程ID，非必填"
                                 className="mt-3"
-                                value={formData.process_id}
+                                value={formData.workflow_code}
                                 onChange={handleChange}
                             />
-                            {errors.process_id && <p className="bisheng-tip mt-1">{errors.process_id}</p>}
+                            {errors.workflow_code && <p className="bisheng-tip mt-1">{errors.workflow_code}</p>}
                         </div>}
                         <div className="mb-6">
                             <label htmlFor="desc" className="bisheng-label">
@@ -335,7 +369,7 @@ ${t('build.exampleTwo', { ns: 'bs' })}
                     </div>
                     <DialogFooter>
                         <DialogClose>
-                            <Button variant="outline" className="px-11" type="button" onClick={() => setFormData({ name: '', desc: '', url: '', process_id: '', workflow_id: '', process_id_touched: false })}>
+                            <Button variant="outline" className="px-11" type="button" onClick={() => setFormData({ name: '', desc: '', url: '', workflow_code: '', workflow_id: '', workflow_code_touched: false })}>
                                 {t('cancel')}
                             </Button>
                         </DialogClose>

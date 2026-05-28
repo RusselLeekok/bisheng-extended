@@ -14,7 +14,7 @@ from bisheng.chat.types import WorkType
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.flow import WorkflowNameExistsError, WorkFlowOnlineEditError, AppWriteAuthError, \
-    WorkflowProcessIdExistsError
+    WorkflowCodeExistsError
 from bisheng.common.errcode.http_error import UnAuthorizedError, NotFoundError, ServerError
 from bisheng.common.services import telemetry_service
 from bisheng.core.database import get_sync_db_session
@@ -33,7 +33,7 @@ from bisheng_langchain.utils.requests import Requests
 router = APIRouter(prefix='/workflow', tags=['Workflow'])
 
 
-def normalize_process_id(process_id: Optional[str]) -> Optional[str]:
+def normalize_workflow_code(process_id: Optional[str]) -> Optional[str]:
     if process_id is None:
         return None
     process_id = process_id.strip()
@@ -44,13 +44,13 @@ def normalize_process_id(process_id: Optional[str]) -> Optional[str]:
     return process_id
 
 
-def check_process_id_available(process_id: Optional[str], current_flow_id: Optional[str] = None) -> Optional[str]:
-    process_id = normalize_process_id(process_id)
+def check_workflow_code_available(process_id: Optional[str], current_flow_id: Optional[str] = None) -> Optional[str]:
+    process_id = normalize_workflow_code(process_id)
     if not process_id:
         return None
-    exist = FlowDao.get_flow_by_process_id(process_id) or FlowDao.get_flow_by_id(process_id)
+    exist = FlowDao.get_flow_by_workflow_code(process_id) or FlowDao.get_flow_by_id(process_id)
     if exist and exist.id != current_flow_id:
-        raise WorkflowProcessIdExistsError.http_exception()
+        raise WorkflowCodeExistsError.http_exception()
     return process_id
 
 
@@ -65,15 +65,15 @@ async def check_app_write_auth(
     check_auth_type = AccessType.FLOW_WRITE
     if flow_type == FlowType.ASSISTANT.value:
         check_auth_type = AccessType.ASSISTANT_WRITE
-        flow_info = await AssistantDao.aget_one_assistant(flow_id)
+        flow_info = await AssistantDao.aget_assistant_by_id_or_assistant_code(flow_id)
     else:
-        flow_info = await FlowDao.aget_flow_by_id(flow_id)
+        flow_info = await FlowDao.aget_flow_by_id_or_workflow_code(flow_id)
         if flow_info and flow_info.flow_type == FlowType.WORKFLOW.value:
             check_auth_type = AccessType.WORKFLOW_WRITE
     if not flow_info:
         raise NotFoundError.http_exception()
     owner_id = flow_info.user_id
-    if await login_user.async_access_check(owner_id, flow_id, check_auth_type):
+    if await login_user.async_access_check(owner_id, flow_info.id, check_auth_type):
         return resp_200()
     return AppWriteAuthError.return_resp()
 
@@ -172,9 +172,16 @@ async def workflow_ws(*,
                       chat_id: Optional[str] = None,
                       login_user: UserPayload = Depends(UserPayload.get_login_user_from_ws)):
     try:
+        workflow_info = await FlowDao.aget_flow_by_id_or_workflow_code(workflow_id)
+        if not workflow_info or workflow_info.flow_type != FlowType.WORKFLOW.value:
+            raise NotFoundError.http_exception()
+        workflow_id = workflow_info.id
         await chat_manager.dispatch_client(websocket, workflow_id, chat_id, login_user, WorkType.WORKFLOW, websocket)
     except WebSocketException as exc:
         logger.error(f'Websocket exception: {str(exc)}')
+        await websocket.close(code=http_status.WS_1011_INTERNAL_ERROR, reason=str(exc))
+    except Exception as exc:
+        logger.error(f'Websocket handle error: {str(exc)}')
         await websocket.close(code=http_status.WS_1011_INTERNAL_ERROR, reason=str(exc))
 
 
@@ -187,7 +194,7 @@ def create_flow(*, request: Request, flow: FlowCreate, login_user: UserPayload =
                 select(Flow).where(Flow.name == flow.name, Flow.flow_type == FlowType.WORKFLOW.value,
                                    Flow.user_id == login_user.user_id)).first():
             raise WorkflowNameExistsError.http_exception()
-    flow.process_id = check_process_id_available(flow.process_id)
+    flow.workflow_code = check_workflow_code_available(flow.workflow_code or flow.process_id)
     flow.user_id = login_user.user_id
     db_flow = Flow.model_validate(flow)
     db_flow.create_time = None
@@ -267,7 +274,10 @@ def change_version(*,
 async def read_flow(*, flow_id: str, login_user: UserPayload = Depends(UserPayload.get_login_user),
                     share_link: Union['ShareLink', None] = Depends(header_share_token_parser)):
     """Read a flow."""
-    return await FlowService.get_one_flow(login_user, flow_id, share_link)
+    flow_info = await FlowDao.aget_flow_by_id_or_workflow_code(flow_id)
+    if not flow_info:
+        raise NotFoundError.http_exception()
+    return await FlowService.get_one_flow(login_user, flow_info.id, share_link)
 
 
 @router.patch('/update/{flow_id}')
@@ -277,16 +287,21 @@ async def update_flow(*,
                       flow: FlowUpdate,
                       login_user: UserPayload = Depends(UserPayload.get_login_user)):
     """online offline"""
-    db_flow = await FlowDao.aget_flow_by_id(flow_id)
+    db_flow = await FlowDao.aget_flow_by_id_or_workflow_code(flow_id)
     if not db_flow:
         raise NotFoundError()
 
-    if not await login_user.async_access_check(db_flow.user_id, flow_id, AccessType.WORKFLOW_WRITE):
+    if not await login_user.async_access_check(db_flow.user_id, db_flow.id, AccessType.WORKFLOW_WRITE):
         return UnAuthorizedError.return_resp()
 
     flow_data = flow.model_dump(exclude_unset=True)
-    if 'process_id' in flow_data:
-        flow_data['process_id'] = check_process_id_available(flow_data.get('process_id'), flow_id)
+    has_workflow_code = 'workflow_code' in flow_data
+    has_legacy_process_id = 'process_id' in flow_data
+    workflow_code = flow_data.pop('workflow_code', None)
+    legacy_process_id = flow_data.pop('process_id', None)
+    if has_workflow_code or has_legacy_process_id:
+        next_workflow_code = workflow_code if has_workflow_code else legacy_process_id
+        flow_data['workflow_code'] = check_workflow_code_available(next_workflow_code, db_flow.id)
 
     if db_flow.status == FlowStatus.ONLINE.value and (
             'status' not in flow_data or flow_data['status'] != FlowStatus.OFFLINE.value):

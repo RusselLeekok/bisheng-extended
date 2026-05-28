@@ -38,6 +38,41 @@ from bisheng.utils import get_request_ip
 router = APIRouter(prefix='/assistant', tags=['OpenAPI', 'Assistant'])
 
 
+def normalize_assistant_code(assistant_code: Optional[str]) -> Optional[str]:
+    if assistant_code is None:
+        return None
+    assistant_code = assistant_code.strip()
+    return assistant_code or None
+
+
+def parse_assistant_uuid(assistant_id: Optional[str]) -> Optional[str]:
+    assistant_id = normalize_assistant_code(assistant_id)
+    if not assistant_id:
+        return None
+    try:
+        return UUID(assistant_id).hex
+    except ValueError:
+        return None
+
+
+async def resolve_assistant(assistant_id: str):
+    assistant_id_value = normalize_assistant_code(assistant_id)
+    if not assistant_id_value:
+        raise HTTPException(status_code=404, detail='Assistant does not exist')
+
+    assistant_uuid = parse_assistant_uuid(assistant_id_value)
+    if assistant_uuid:
+        assistant_info = await AssistantService.get_one_assistant(assistant_uuid)
+        if not assistant_info:
+            assistant_info = await AssistantService.get_one_assistant(assistant_id_value)
+    else:
+        assistant_info = await AssistantService.get_one_assistant(assistant_id_value)
+
+    if not assistant_info or assistant_info.is_delete:
+        raise HTTPException(status_code=404, detail='Assistant does not exist')
+    return assistant_info.id, assistant_info
+
+
 def _format_message_content(content) -> str:
     if isinstance(content, str):
         return content
@@ -91,7 +126,7 @@ async def assistant_chat_completions(request: Request, req_data: OpenAIChatCompl
     3. If supported andstream=True, with real streaming calls
     4. stream=False Or return to the original logic?JSON
     """
-    assistant_id = UUID(req_data.model).hex
+    assistant_id, _ = await resolve_assistant(req_data.model)
     logger.info(
         f'act=assistant_chat_completions assistant_id={req_data.model}, stream={req_data.stream}, ip={get_request_ip(request)}'
     )
@@ -320,11 +355,11 @@ def _check_model_supports_streaming(agent: AssistantAgent) -> bool:
 
 
 @router.get('/info/{assistant_id}')
-async def get_assistant_info(request: Request, assistant_id: UUID):
+async def get_assistant_info(request: Request, assistant_id: str):
     """
     Getting Helper Information, Use the system configuration indefault_operator.userUser information to verify permissions
     """
-    assistant_id = assistant_id.hex
+    assistant_id, _ = await resolve_assistant(assistant_id)
     logger.info(f'act=get_default_operator assistant_id={assistant_id}, ip={get_request_ip(request)}')
     # Determine if the configuration under is turned on
     if not settings.get_from_db("default_operator").get("enable_guest_access"):
@@ -362,6 +397,7 @@ async def chat(*, websocket: WebSocket, assistant_id: str, chat_id: Optional[str
     logger.info(f'act=assistant_chat_ws assistant_id={assistant_id}, ip={get_request_ip(websocket)}')
     login_user = get_default_operator()
     try:
+        assistant_id, _ = await resolve_assistant(assistant_id)
         request = websocket
         await chat_manager.dispatch_client(request, assistant_id, chat_id, login_user,
                                            WorkType.GPTS, websocket)
@@ -391,7 +427,7 @@ async def assistant_chat_completions_test(request: Request, req_data: OpenAIChat
     3. If supported andstream=True, with real streaming calls
     4. stream=False Or return to the original logic?JSON
     """
-    assistant_id = UUID(req_data.model).hex
+    assistant_id, _ = await resolve_assistant(req_data.model)
     logger.info(
         f'act=assistant_chat_completions assistant_id={req_data.model}, stream={req_data.stream}, ip={get_request_ip(request)}'
     )

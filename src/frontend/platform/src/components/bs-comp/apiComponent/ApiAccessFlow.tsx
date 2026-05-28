@@ -42,8 +42,8 @@ const ApiAccessFlow = () => {
     }
 
     const brand = t('bisheng') === 'BISHENG' ? '' : t('bisheng')
-    const invokeIdKey = flow?.process_id ? 'process_id' : 'workflow_id'
-    const invokeIdValue = flow?.process_id || id
+    const invokeIdKey = 'workflow_code'
+    const invokeIdValue = flow?.workflow_code || id
 
     const scrollToSection = (params) => {
 
@@ -178,7 +178,7 @@ print(response.text)# 输出工作流的响应`
                         style={oneDark}
                     >
                         {`payload = json.dumps({
-    "workflow_id": "7481368b-dd1c-43ef-a254-dce219ee53e8",
+    "workflow_code": "7481368b-dd1c-43ef-a254-dce219ee53e8",
     "stream": False,  # 启用流式传输
     "input": {"input_2775b": {  # 事件里的节点ID
         "user_input": "贵州茅台股价情况"  # 用户输入内容
@@ -207,7 +207,7 @@ print(response.text)# 输出工作流的响应`
                         <TableBody>
                             <TableRow>
                                 <TableCell className='align-top'>
-                                    <JsonItem name="workflow_id" required type="string" desc={'工作流唯一ID'}></JsonItem>
+                                    <JsonItem name="workflow_code" required type="string" desc={'工作流ID，可填 workflow_code 或真实 workflow.id'}></JsonItem>
                                     <JsonItem name="stream" type="boolean" desc={'是否流式'}>
                                         <p className='text-gray-500'>默认值: false</p>
                                     </JsonItem>
@@ -228,7 +228,7 @@ print(response.text)# 输出工作流的响应`
                                         style={oneDark}
                                     >
                                         {`{
-  "workflow_id": "string",
+  "workflow_code": "string",
   "stream": true,
   "input": {},
   "message_id": "string",
@@ -521,7 +521,7 @@ print(response.text)# 输出工作流的响应`
                         style={oneDark}
                     >
                         {`payload = json.dumps({
-    "workflow_id": "c90bb7f2-b7d1-49bf-9fb6-3ab60ff8e414",
+    "workflow_code": "c90bb7f2-b7d1-49bf-9fb6-3ab60ff8e414",
     "session_id": "d4347ab8e8cd48c48ac9920dbb5a9b35_async_task_id",  # 上次返回的 session_id
     "message_id": "385140",
     "input": {
@@ -573,7 +573,7 @@ def upload_file(local_path: str):
                         style={oneDark}
                     >
                         {`payload = json.dumps({
-    "workflow_id": "c90bb7f2-b7d1-49bf-9fb6-3ab60ff8e414",
+    "workflow_code": "c90bb7f2-b7d1-49bf-9fb6-3ab60ff8e414",
     "session_id": "d4347ab8e8cd48c48ac9920dbb5a9b35_async_task_id",  # 上次返回的 session_id
     "message_id": "385140",
     "input": {
@@ -697,7 +697,7 @@ def upload_file(local_path: str):
                         style={oneDark}
                     >
                         {`{
-    "workflow_id": "xxxxx",
+    "workflow_code": "xxxxx",
     "session_id": "使用接口返回的session_id",
     "message_id": "xxxxx",
     "input": {
@@ -840,7 +840,7 @@ def upload_file(local_path: str):
                         style={oneDark}
                     >
                         {`{
-    "workflow_id": "xxxxx",
+    "workflow_code": "xxxxx",
     "session_id": "使用接口返回的session_id",
     "message_id": "消息的唯一ID",
     "input": {
@@ -939,7 +939,7 @@ def upload_file(local_path: str):
                         style={oneDark}
                     >
                         {`{
-    "workflow_id": "xxxxx",
+    "workflow_code": "xxxxx",
     "session_id": "使用接口返回的session_id",
     "message_id": "xxxxxx",
     "input": {

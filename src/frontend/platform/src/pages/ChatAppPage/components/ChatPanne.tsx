@@ -169,14 +169,20 @@ export default function ChatPanne({ customWsHost = '', chatList, chat, appendHis
             const inputKey = 'input';
             const msgData = {
                 chatHistory: messages,
-                flow_id: data?.id || '',
+                flow_id: assistant?.id || data?.id || '',
                 chat_id: chatId,
                 name: assistant.name,
                 description: assistant.desc,
                 inputs: {}
             } as any
             if (msg) msgData.inputs = { [inputKey]: msg }
-            if (data) msgData.inputs.data = data
+            if (data) {
+                msgData.inputs.data = {
+                    ...data,
+                    id: assistant?.id || data.id,
+                    chatId
+                }
+            }
             if (action === 'continue') msgData.action = action
             return [msgData, inputKey]
         }
@@ -187,7 +193,7 @@ export default function ChatPanne({ customWsHost = '', chatList, chat, appendHis
     const token = localStorage.getItem("ws_token") || '';
     const host = appConfig.websocketHost || window.location.host;
     let wsUrl = type === AppNumType.SKILL ? `${host}${__APP_ENV__.BASE_URL}/api/v1/chat/${id}?type=L1&t=${token}` :
-        type === AppNumType.ASSISTANT ? `${location.host}${__APP_ENV__.BASE_URL}/api/v1/assistant/chat/${id}?t=${token}` :
+        type === AppNumType.ASSISTANT ? `${location.host}${__APP_ENV__.BASE_URL}/api/v1/assistant/chat/${assistant?.id || id}?t=${token}` :
             `${host}${__APP_ENV__.BASE_URL}/api/v1/workflow/chat/${id}?t=${token}&chat_id=${chatId}`
 
     if (customWsHost) {

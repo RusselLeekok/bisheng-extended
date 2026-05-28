@@ -1,28 +1,31 @@
-from uuid import UUID
-
 from fastapi import APIRouter, HTTPException, Query, Request
 from loguru import logger
 
 from bisheng.api.services.flow import FlowService
 from bisheng.common.services.config_service import settings
+from bisheng.common.errcode.http_error import NotFoundError
+from bisheng.database.models.flow import FlowDao
 from bisheng.open_endpoints.api.endpoints.assistant import get_default_operator
 
 router = APIRouter(prefix='/flows', tags=['OpenAPI', 'FlowV2'])
 
 
 @router.get('/{flow_id}', status_code=200)
-async def get_flow(request: Request, flow_id: UUID):
+async def get_flow(request: Request, flow_id: str):
     """
     Exposed interfaces for obtaining skill information
     """
-    flow_id = flow_id.hex
     logger.info(f'public_get_flow  ip: {request.client.host} flow_id:{flow_id}')
     # Determine if the configuration under is turned on
     if not settings.get_from_db("default_operator").get("enable_guest_access"):
         raise HTTPException(status_code=403, detail="No permission to access")
     default_user = get_default_operator()
 
-    return await FlowService.get_one_flow(default_user, flow_id)
+    flow_info = await FlowDao.aget_flow_by_id_or_workflow_code(flow_id)
+    if not flow_info:
+        raise NotFoundError.http_exception()
+
+    return await FlowService.get_one_flow(default_user, flow_info.id)
 
 
 @router.get('', status_code=200)

@@ -1,15 +1,13 @@
 import { Braces } from "lucide-react";
 import { useContext, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useParams } from "react-router-dom";
 import { Input } from "../../../components/bs-ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "../../../components/bs-ui/select";
 import { TabsContext } from "../../../contexts/tabsContext";
 import { getVariablesApi } from "../../../controllers/API/flow";
 import { useDebounce } from "../../../util/hook";
 
-export default function Label({ onInset }) {
-    const { id: flowId } = useParams();
+export default function Label({ flowId, onInset }) {
     const { flow } = useContext(TabsContext);
 
     const nodes = useMemo(() => {
@@ -92,6 +90,7 @@ const useLabels = (flowId, nodes) => {
         }
         // api
         // Variable 提取 变量
+        if (!flowId) return setLabels([])
         getVariablesApi({
             flow_id: flowId,
             node_id: id

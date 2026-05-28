@@ -14,7 +14,6 @@ import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { useTranslation } from "react-i18next";
 import useFlowStore from "../flowStore";
 import NodeLogo from "./NodeLogo";
-import { useParams } from "react-router-dom";
 
 interface Input {
     key: string,
@@ -63,7 +62,7 @@ export const RunTest = forwardRef((props, ref) => {
     const { message } = useToast()
     const { t } = useTranslation('flow')
     const [currentIndex, setCurrentIndex] = useState(0)
-    const { id: workflow_id } = useParams();
+    const workflow_id = useFlowStore(state => state.flow?.id);
 
     useEffect(() => {
         if (!open) {
@@ -152,6 +151,7 @@ export const RunTest = forwardRef((props, ref) => {
                 return true
             }
         })
+        if (!workflow_id) return;
 
         // save cache
         const cacheData = inputs.reduce((res, input) => {

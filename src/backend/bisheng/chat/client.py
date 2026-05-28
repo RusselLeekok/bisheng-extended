@@ -259,7 +259,7 @@ class ChatClient:
             # Processing Intelligent Assistant Business
             if self.chat_id and self.gpts_agent is None:
                 # Conversation businessagentFixed generation from database data,Don't change every time
-                assistant = AssistantDao.get_one_assistant(self.client_id)
+                assistant = AssistantDao.get_assistant_by_id_or_assistant_code(self.client_id)
                 if not assistant:
                     raise AssistantDeletedError()
                     # Under JudgmentagentOnline or not
@@ -267,7 +267,7 @@ class ChatClient:
                     raise AssistantNotOnlineError()
             elif not self.chat_id:
                 # The debug interface is regenerated without testing
-                assistant = AssistantDao.get_one_assistant(self.client_id)
+                assistant = AssistantDao.get_assistant_by_id_or_assistant_code(self.client_id)
                 if not assistant:
                     raise AssistantDeletedError()
 

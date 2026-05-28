@@ -19,21 +19,38 @@ import TestChat from "./TestChat";
 
 export default function editAssistant() {
     const { t } = useTranslation()
-    const { id: assisId } = useParams()
+    const { id: routeId } = useParams()
     const navigate = useNavigate()
-    const { state } = useLocation();
+    const location = useLocation();
+    const { state } = location;
     const loca = state?.flow; // Get the passed flow data
 
     // assistant data
-    const { assistantState, changed, loadAssistantState, changeStatus, saveAfter, destroy } = useAssistantStore()
+    const { assistantState, changed, loadAssistantState, changeStatus, saveAfter, destroy, dispatchAssistant } = useAssistantStore()
     const { startNewRound, insetSystemMsg, insetBsMsg, destory, setShowGuideQuestion } = useMessageStore()
     const [checking, setChecking] = useState(true)
 
-    const flowInit = async () => {
-        await checkAppEditPermission(assisId, 5)
+    const replaceAssistantPath = (displayAssistantId?: string) => {
+        if (!displayAssistantId) return;
+        const nextPath = `/assistant/${displayAssistantId}`;
+        if (location.pathname !== nextPath) {
+            navigate(nextPath, { replace: true });
+        }
+    }
 
-        loadAssistantState(assisId, 'v1').then((res) => {
+    const flowInit = async () => {
+        if (!routeId) return;
+        if (assistantState?.id && (assistantState.id === routeId || assistantState.assistant_code === routeId)) {
+            replaceAssistantPath(assistantState.assistant_code || String(assistantState.id));
+            setChecking(false);
+            return;
+        }
+
+        await checkAppEditPermission(routeId, 5)
+
+        loadAssistantState(routeId, 'v1').then((res) => {
             setChecking(false)
+            replaceAssistantPath(res.assistant_code || res.id)
             setShowGuideQuestion(true)
             setGuideQuestion(res.guide_question?.filter((item) => item) || [])
             res.guide_word && insetBsMsg(res.guide_word)
@@ -42,7 +59,7 @@ export default function editAssistant() {
 
     useEffect(() => {
         flowInit()
-    }, [])
+    }, [routeId])
 
     // Store displayed guide words independently
     const [guideQuestion, setGuideQuestion] = useState([])
@@ -61,24 +78,32 @@ export default function editAssistant() {
 
     const { message, toast } = useToast()
     // Save assistant details
-    const handleSave = async (showMessage = false) => {
+    const handleSave = async (showMessage = false, assistantOverride: any = null) => {
         if (!handleCheck()) return
-        await captureAndAlertRequestErrorHoc(saveAssistanttApi({
-            ...assistantState,
-            flow_list: assistantState.flow_list.map(item => item.id),
-            tool_list: assistantState.tool_list.map(item => item.id),
-            knowledge_list: assistantState.knowledge_list.map(item => item.id),
-            guide_question: assistantState.guide_question.filter((item) => item),
-            logo: assistantState.viewLogo ? assistantState.logo : '',
+        const currentAssistant = assistantOverride || assistantState
+        const res = await captureAndAlertRequestErrorHoc(saveAssistanttApi({
+            ...currentAssistant,
+            flow_list: currentAssistant.flow_list.map(item => item.id),
+            tool_list: currentAssistant.tool_list.map(item => item.id),
+            knowledge_list: currentAssistant.knowledge_list.map(item => item.id),
+            guide_question: currentAssistant.guide_question.filter((item) => item),
+            logo: currentAssistant.viewLogo ? currentAssistant.logo : '',
         })).then(res => {
             if (!res) return
+            dispatchAssistant('setBaseInfo', {
+                ...res,
+                assistant_code: res.assistant_code || ''
+            })
+            replaceAssistantPath(res.assistant_code || res.id)
             showMessage && message({
                 title: t('prompt'),
                 variant: 'success',
                 description: t('skills.saveSuccessful')
             })
+            return res
         })
-        saveAfter()
+        if (res) saveAfter()
+        return res || false
     }
 
     // Publish assistant online
@@ -153,7 +178,7 @@ export default function editAssistant() {
     if (checking) return null
 
     return <div className="bg-background-main">
-        <Header loca={loca} onSave={() => handleSave(true)} onLine={handleOnline} onTabChange={(t) => setShowApiPage(t === 'api')}></Header>
+                <Header loca={loca} onSave={handleSave} onLine={handleOnline} onTabChange={(t) => setShowApiPage(t === 'api')}></Header>
         <div className="h-[calc(100vh-70px)]">
             <div className={`flex h-full ${showApiPage ? 'hidden' : ''}`}>
                 <div className="w-[60%]">
@@ -164,7 +189,7 @@ export default function editAssistant() {
                     </div>
                 </div>
                 <div className="w-[40%] h-full bg-[#fff] dark:bg-background-main relative">
-                    {openChat && <TestChat guideQuestion={guideQuestion} assisId={assisId} onClear={() => handleStartChat(false)}></TestChat>}
+                    {openChat && <TestChat guideQuestion={guideQuestion} assisId={assistantState.id || routeId} onClear={() => handleStartChat(false)}></TestChat>}
                     {/* Mask button triggered by changes to save */}
                     {changed && <div className="absolute w-full bottom-0 h-60" onClick={() => handleStartChat(true)}></div>}
                 </div>

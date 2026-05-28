@@ -162,6 +162,10 @@ async def chat(*,
                chat_id: Optional[str] = None,
                login_user: UserPayload = Depends(UserPayload.get_login_user_from_ws)):
     try:
+        assistant_info = await AssistantService.get_one_assistant(assistant_id)
+        if not assistant_info or assistant_info.is_delete:
+            raise NotFoundError.http_exception()
+        assistant_id = assistant_info.id
         await chat_manager.dispatch_client(websocket, assistant_id, chat_id, login_user,
                                            WorkType.GPTS, websocket)
     except WebSocketException as exc:

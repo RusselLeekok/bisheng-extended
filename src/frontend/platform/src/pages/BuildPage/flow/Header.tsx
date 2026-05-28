@@ -37,7 +37,8 @@ const Header = ({ flow, nodes, onTabChange, preFlow, onPreFlowChange, onImportFl
     const { t, i18n } = useTranslation('flow')
     const [modelVersionId, setModelVersionId] = useState(0)
     const navigate = useNavigate()
-    const { state } = useLocation();
+    const location = useLocation();
+    const { state } = location;
     const loca = state?.flow; // 获取传递的 flow 数据
 
     // console.log('flow :>> ', flow);
@@ -412,10 +413,14 @@ const Header = ({ flow, nodes, onTabChange, preFlow, onPreFlowChange, onImportFl
                     f.name = base.name
                     f.description = base.description
                     f.logo = base.logo
-                    if ('process_id' in base) {
-                        f.process_id = base.process_id || ''
+                    const nextWorkflowCode = 'workflow_code' in base ? base.workflow_code || '' : f.workflow_code || ''
+                    f.workflow_code = nextWorkflowCode
+                    const nextFlow = { ...f, ...base, workflow_code: nextWorkflowCode }
+                    setFlow(nextFlow)
+                    const nextPath = `/flow/${nextWorkflowCode || nextFlow.id}`
+                    if (location.pathname !== nextPath) {
+                        navigate(nextPath, { replace: true })
                     }
-                    setFlow({ ...f, ...base })
                     return res
                 }))
             }} />

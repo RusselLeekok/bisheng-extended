@@ -7,12 +7,12 @@ import Word from "@/pages/Report/components/Word"
 import { ChevronDown, ChevronLeft } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { useParams } from "react-router-dom"
+import useFlowStore from "../../flowStore"
 import SelectVar from "./SelectVar"
 // save(fe) -> office(onlyofc) -> upload(be)
 export default function ReportWordEdit({ versionKey, nodeId, onChange }) {
     const { t } = useTranslation()
-    const { id: flowId } = useParams();
+    const flowId = useFlowStore(state => state.flow?.id);
 
     const { docx, loading, pageLoading, createDocx, importDocx } = useReport(versionKey, flowId, onChange)
 
@@ -99,6 +99,7 @@ const useReport = (versionKey, flowId, onchange) => {
     })
 
     useEffect(() => {
+        if (!flowId) return;
         getWorkflowReportTemplate(versionKey, flowId).then(res => {
             setPageLoading(false)
             setDocx({
@@ -109,7 +110,7 @@ const useReport = (versionKey, flowId, onchange) => {
             console.warn('REPORT:读取报告所后变更KEY是 :>> ', res.version_key);
             onchange(res.version_key)
         })
-    }, [])
+    }, [versionKey, flowId])
 
 
     const handleCreate = async () => {

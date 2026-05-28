@@ -180,7 +180,7 @@ export default function FileUploadStep4({
             flow))
         history.pushState(null, null, __APP_ENV__.BASE_URL + '/build/apps');
 
-        navigate('/flow/' + res.id);
+        navigate('/flow/' + (res.workflow_code || res.id));
     }
 
     return <div className={`max-w-[1400px] mx-auto px-20 pt-4 relative`}>

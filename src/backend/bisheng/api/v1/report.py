@@ -6,6 +6,7 @@ from sqlmodel import select
 from bisheng.api.v1.schemas import resp_200
 from bisheng.core.database import get_sync_db_session
 from bisheng.core.storage.minio.minio_manager import get_minio_storage
+from bisheng.database.models.flow import FlowDao
 from bisheng.database.models.report import Report
 from bisheng.utils import generate_uuid
 from bisheng_langchain.utils.requests import Requests
@@ -49,6 +50,11 @@ async def callback(data: dict):
 
 @router.get('/report_temp')
 async def get_template(*, flow_id: str):
+    flow_info = FlowDao.get_flow_by_id_or_workflow_code(flow_id)
+    if not flow_info:
+        raise HTTPException(status_code=404, detail='flow not found')
+    flow_id = flow_info.id
+
     with get_sync_db_session() as session:
         db_report = session.exec(
             select(Report).where(Report.flow_id == flow_id,

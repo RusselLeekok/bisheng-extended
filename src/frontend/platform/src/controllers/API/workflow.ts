@@ -20,7 +20,7 @@ export const getWorkflowReportTemplate = async (key: string, flowId: string): Pr
 /**
  * 创建工作流
  */
-export const createWorkflowApi = async (name, desc, url, flow?, processId?: string): Promise<any> => {
+export const createWorkflowApi = async (name, desc, url, flow?, workflowCode?: string): Promise<any> => {
     if (url) {
         // logo保存相对路径
         url = url.replace('/bisheng', '')
@@ -31,7 +31,7 @@ export const createWorkflowApi = async (name, desc, url, flow?, processId?: stri
         name,
         description: desc,
         logo: url,
-        process_id: processId || undefined
+        workflow_code: workflowCode || undefined
     });
 }
 
@@ -110,8 +110,8 @@ export async function getWorkFlowVersions(flow_id): Promise<{ data: any[], total
  * status: 2 上线 1 下线
 */
 export const onlineWorkflow = async (flow, status = ''): Promise<any> => {
-    const { name, description, logo, process_id } = flow
-    const data = { name, description, logo, process_id }
+    const { name, description, logo, workflow_code } = flow
+    const data = { name, description, logo, workflow_code }
     if (status) {
         data['status'] = status
         delete data['logo']

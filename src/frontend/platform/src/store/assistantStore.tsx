@@ -34,6 +34,7 @@ const assistantReducer = (state: State, action: Action, data: Partial<AssistantD
 
 const assistantTemp = {
   id: 3,
+  assistant_code: "",
   name: "",
   desc: "",
   logo: "",

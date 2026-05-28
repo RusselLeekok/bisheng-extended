@@ -11,6 +11,7 @@ export interface AssistantItemDB {
     user_id: number;
     user_name: string;
     status: number;
+    assistant_code?: string;
 }
 // 获取助手列表
 export const getAssistantsApi = async (page, limit, name, tag_id): Promise<AssistantItemDB[]> => {
@@ -23,12 +24,12 @@ export const getAssistantsApi = async (page, limit, name, tag_id): Promise<Assis
 };
 
 // 创建助手
-export const createAssistantsApi = async (name, prompt, url) => {
+export const createAssistantsApi = async (name, prompt, url, assistantCode?: string) => {
     if (url) {
         // logo保存相对路径
         url = url.replace('/bisheng', '')
     }
-    return await axios.post(`/api/v1/assistant`, { name, prompt, logo: url })
+    return await axios.post(`/api/v1/assistant`, { name, prompt, logo: url, assistant_code: assistantCode || undefined })
 };
 
 // 获取助手详情

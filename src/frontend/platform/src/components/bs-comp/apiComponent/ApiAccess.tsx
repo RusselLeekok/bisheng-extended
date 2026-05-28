@@ -4,6 +4,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/bs-ui/tabs';
 import { useToast } from '@/components/bs-ui/toast/use-toast';
 import { copyText } from '@/utils';
+import { useAssistantStore } from '@/store/assistantStore';
 import { Check, Clipboard } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,6 +34,8 @@ const ApiAccess = ({ }) => {
 
     const { t } = useTranslation()
     const { id: assisId } = useParams()
+    const assistantState = useAssistantStore(state => state.assistantState)
+    const displayAssistantId = assistantState?.assistant_code || assistantState?.id || assisId
 
     const curl = () => {
         return `curl -X POST "${window.location.protocol}//${window.location.host}/api/v2/assistant/chat/completions" \\
@@ -40,7 +43,7 @@ const ApiAccess = ({ }) => {
 -H "Content-Type: application/json" \\
 -H "X-API-Key: 你的_api_key" \\
 -d '{
-  "model": "${assisId}",
+  "model": "${displayAssistantId}",
   "messages": [
     {
       "role": "user",
@@ -56,7 +59,7 @@ const ApiAccess = ({ }) => {
     const python = () => {
         return `from openai import OpenAI
 base_url = "${window.location.protocol}//${window.location.host}/api/v2/assistant"
-model = "${assisId}"
+model = "${displayAssistantId}"
 client = OpenAI(base_url=base_url, api_key="你的_api_key")
 # Round 1
 messages = [{"role": "user", "content": "9.11 and 9.8, 谁更大?"}]
@@ -171,7 +174,7 @@ for chunk in response:
                         <TableBody>
                             <TableRow>
                                 <TableCell className='align-top pt-6'>
-                                    <JsonItem name="model" type="string" desc={t('api.assistantId')} required example={assisId}></JsonItem>
+                                    <JsonItem name="model" type="string" desc="助手ID，可填 assistant_code 或真实 assistant.id" required example={displayAssistantId}></JsonItem>
                                     <JsonItem name="messages" type="array [object {2}] " desc={t('api.messageList')} required>
                                         <JsonItem name="role" type="string" desc="" required example="user" line></JsonItem>
                                         <JsonItem name="content" type="string" desc="" required example="你好" line></JsonItem>
@@ -186,7 +189,7 @@ for chunk in response:
                                         style={oneDark}
                                     >
                                         {`{
-  "model": "${assisId}",
+  "model": "${displayAssistantId}",
   "messages": [
     {
       "role": "user",

@@ -33,7 +33,7 @@ export default function chatAssitantShare() {
         };
     }, [assitId, legacyTheme])
 
-    const wsUrl = `/api/v2/assistant/chat/${assitId}`
+    const wsUrl = `/api/v2/assistant/chat/${assitId}?`
 
     const [data] = useState<any>({ id: assitId, chatId: generateUUID(32), type: AppNumType.ASSISTANT })
 

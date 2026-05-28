@@ -12,7 +12,7 @@ from bisheng.api.v1.schemas import (AssistantInfo, AssistantSimpleInfo, Assistan
                                     StreamData)
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum, ApplicationTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
-from bisheng.common.errcode.assistant import (AssistantInitError, AssistantNameRepeatError,
+from bisheng.common.errcode.assistant import (AssistantCodeExistsError, AssistantInitError, AssistantNameRepeatError,
                                               AssistantNotEditError, AssistantNotExistsError)
 from bisheng.common.errcode.http_error import UnAuthorizedError
 from bisheng.common.schemas.telemetry.event_data_schema import NewApplicationEventData
@@ -38,6 +38,30 @@ from bisheng.utils import get_request_ip
 
 class AssistantService(BaseService, AssistantUtils):
     UserCache: InMemoryCache = InMemoryCache()
+
+    @staticmethod
+    def normalize_assistant_code(assistant_code: Optional[str]) -> Optional[str]:
+        if assistant_code is None:
+            return None
+        assistant_code = assistant_code.strip()
+        if not assistant_code:
+            return None
+        if len(assistant_code) > 128:
+            raise ValueError('assistant_code length must be less than or equal to 128')
+        return assistant_code
+
+    @classmethod
+    def check_assistant_code_available(cls,
+                                       assistant_code: Optional[str],
+                                       current_assistant_id: Optional[str] = None) -> Optional[str]:
+        assistant_code = cls.normalize_assistant_code(assistant_code)
+        if not assistant_code:
+            return None
+        exist = (AssistantDao.get_assistant_by_assistant_code(assistant_code)
+                 or AssistantDao.get_one_assistant(assistant_code))
+        if exist and exist.id != current_assistant_id:
+            raise AssistantCodeExistsError()
+        return assistant_code
 
     @classmethod
     def get_assistant(cls,
@@ -100,7 +124,7 @@ class AssistantService(BaseService, AssistantUtils):
         Put the database's assistantmodelSimplified After processing, it returns to the front-end format
         """
         simple_dict = one.model_dump(include={
-            'id', 'name', 'desc', 'logo', 'status', 'user_id', 'create_time', 'update_time'
+            'id', 'assistant_code', 'name', 'desc', 'logo', 'status', 'user_id', 'create_time', 'update_time'
         })
         simple_dict['user_name'] = cls.get_user_name(one.user_id)
         return AssistantSimpleInfo(**simple_dict)
@@ -108,7 +132,7 @@ class AssistantService(BaseService, AssistantUtils):
     @classmethod
     async def get_assistant_info(cls, assistant_id: str, login_user: UserPayload,
                                  share_link: Union['ShareLink', None] = None) -> AssistantInfo:
-        assistant = await AssistantDao.aget_one_assistant(assistant_id)
+        assistant = await AssistantDao.aget_assistant_by_id_or_assistant_code(assistant_id)
         if not assistant or assistant.is_delete:
             raise AssistantNotExistsError()
         # Check if you have permission to access the information
@@ -123,7 +147,7 @@ class AssistantService(BaseService, AssistantUtils):
         flow_list = []
         knowledge_list = []
 
-        links = await AssistantLinkDao.get_assistant_link(assistant_id)
+        links = await AssistantLinkDao.get_assistant_link(assistant.id)
         for one in links:
             if one.tool_id:
                 tool_list.append(one.tool_id)
@@ -143,7 +167,7 @@ class AssistantService(BaseService, AssistantUtils):
 
     @classmethod
     async def get_one_assistant(cls, assistant_id: str) -> Optional[Assistant]:
-        assistant = await AssistantDao.aget_one_assistant(assistant_id)
+        assistant = await AssistantDao.aget_assistant_by_id_or_assistant_code(assistant_id)
         return assistant
 
     # Create Assistant
@@ -154,6 +178,7 @@ class AssistantService(BaseService, AssistantUtils):
         # Check if there are any duplicate names under
         if cls.judge_name_repeat(assistant.name, assistant.user_id):
             raise AssistantNameRepeatError()
+        assistant.assistant_code = cls.check_assistant_code_available(assistant.assistant_code)
 
         logger.info(f"assistant original prompt id: {assistant.id}, desc: {assistant.prompt}")
 
@@ -212,7 +237,7 @@ class AssistantService(BaseService, AssistantUtils):
     # Delete Assistant
     @classmethod
     def delete_assistant(cls, request: Request, login_user: UserPayload, assistant_id: str) -> bool:
-        assistant = AssistantDao.get_one_assistant(assistant_id)
+        assistant = AssistantDao.get_assistant_by_id_or_assistant_code(assistant_id)
         if not assistant:
             raise AssistantNotExistsError()
 
@@ -245,7 +270,7 @@ class AssistantService(BaseService, AssistantUtils):
     @classmethod
     async def auto_update_stream(cls, assistant_id: str, prompt: str, login_user: UserPayload):
         """ Regenerate Assistant Prompts and Tool Selection, Only call the model capability without modifying the database data """
-        assistant = AssistantDao.get_one_assistant(assistant_id)
+        assistant = AssistantDao.get_assistant_by_id_or_assistant_code(assistant_id)
         assistant.prompt = prompt
 
         # Inisialisasillm
@@ -283,13 +308,17 @@ class AssistantService(BaseService, AssistantUtils):
     async def update_assistant(cls, request: Request, login_user: UserPayload, req: AssistantUpdateReq) \
             -> AssistantInfo:
         """ Update Assistant Information """
-        assistant = AssistantDao.get_one_assistant(req.id)
+        assistant = AssistantDao.get_assistant_by_id_or_assistant_code(req.id)
         if not assistant:
             raise AssistantNotExistsError()
 
         cls.check_update_permission(assistant, login_user)
+        req_data = req.model_dump(exclude_unset=True)
+        has_assistant_code = 'assistant_code' in req_data
 
         # Update Assistant Data
+        if has_assistant_code:
+            assistant.assistant_code = cls.check_assistant_code_available(req_data.get('assistant_code'), assistant.id)
         if req.name and req.name != assistant.name:
             # Check if there are any duplicate names under
             if cls.judge_name_repeat(req.name, assistant.user_id):
@@ -342,7 +371,7 @@ class AssistantService(BaseService, AssistantUtils):
     async def update_status(cls, request: Request, login_user: UserPayload, assistant_id: str,
                             status: int) -> bool:
         """ Update Assistant Status """
-        assistant = AssistantDao.get_one_assistant(assistant_id)
+        assistant = AssistantDao.get_assistant_by_id_or_assistant_code(assistant_id)
         if not assistant:
             raise AssistantNotExistsError()
         # Determine permissions
@@ -370,7 +399,7 @@ class AssistantService(BaseService, AssistantUtils):
     @classmethod
     def update_prompt(cls, assistant_id: str, prompt: str, user_payload: UserPayload) -> bool:
         """ Update assistant prompts """
-        assistant = AssistantDao.get_one_assistant(assistant_id)
+        assistant = AssistantDao.get_assistant_by_id_or_assistant_code(assistant_id)
         if not assistant:
             raise AssistantNotExistsError()
 
@@ -387,26 +416,26 @@ class AssistantService(BaseService, AssistantUtils):
     def update_flow_list(cls, assistant_id: str, flow_list: List[str],
                          user_payload: UserPayload) -> bool:
         """  Update Assistant Skills List """
-        assistant = AssistantDao.get_one_assistant(assistant_id)
+        assistant = AssistantDao.get_assistant_by_id_or_assistant_code(assistant_id)
         if not assistant:
             raise AssistantNotExistsError()
 
         cls.check_update_permission(assistant, user_payload)
 
-        AssistantLinkDao.update_assistant_flow(assistant_id, flow_list=flow_list)
+        AssistantLinkDao.update_assistant_flow(assistant.id, flow_list=flow_list)
         return True
 
     @classmethod
     def update_tool_list(cls, assistant_id: str, tool_list: List[int],
                          user_payload: UserPayload) -> bool:
         """  Update Assistant Tool List """
-        assistant = AssistantDao.get_one_assistant(assistant_id)
+        assistant = AssistantDao.get_assistant_by_id_or_assistant_code(assistant_id)
         if not assistant:
             raise AssistantNotExistsError()
 
         cls.check_update_permission(assistant, user_payload)
 
-        AssistantLinkDao.update_assistant_tool(assistant_id, tool_list=tool_list)
+        AssistantLinkDao.update_assistant_tool(assistant.id, tool_list=tool_list)
         return True
 
     @classmethod

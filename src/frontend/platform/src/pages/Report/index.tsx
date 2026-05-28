@@ -13,7 +13,7 @@ export default function Report() {
     const { t } = useTranslation()
 
     const navigate = useNavigate()
-    const { docx, loading, createDocx, importDocx } = useReport()
+    const { docx, loading, flowId, createDocx, importDocx } = useReport()
 
     // inset var
     const iframeRef = useRef(null)
@@ -57,7 +57,7 @@ export default function Report() {
                 }
             </div>
             <div className="w-[240px] border px-4 pt-4 overflow-y-auto bg-accent">
-                <LabelPanne onInset={handleInset}></LabelPanne>
+                <LabelPanne flowId={flowId} onInset={handleInset}></LabelPanne>
             </div>
         </div>
     </div >
@@ -71,13 +71,15 @@ const useReport = () => {
         key: '',
         path: ''
     })
-    // 获取编辑的文档
+    const [flowId, setFlowId] = useState('')
     const { id } = useParams()
+    // 获取编辑的文档
     useEffect(() => {
         setLoading(true);
         /** 新建or编辑 key 由后端生成 */
-        getReportFormApi(id).then(({ version_key, temp_url }) => {
+        getReportFormApi(id).then(({ version_key, temp_url, flow_id }) => {
             setLoading(false);
+            setFlowId(flow_id)
             setDocx({
                 key: version_key,
                 path: temp_url
@@ -122,6 +124,7 @@ const useReport = () => {
 
     return {
         loading,
+        flowId,
         docx,
         createDocx: handleCreate,
         importDocx: handleImport

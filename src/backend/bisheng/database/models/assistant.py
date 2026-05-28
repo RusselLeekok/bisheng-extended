@@ -2,7 +2,7 @@ from datetime import datetime
 from enum import Enum
 from typing import List, Optional, Tuple
 
-from sqlalchemy import JSON, Column, DateTime, Text, and_, func, or_, text
+from sqlalchemy import JSON, Column, DateTime, String, Text, and_, func, or_, text
 from sqlmodel import Field, select, col
 
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum
@@ -25,6 +25,10 @@ class AssistantBase(SQLModelSerializable):
     name: str = Field(default='', description='The assistant name.')
     logo: str = Field(default='', description='logoimage URL')
     desc: str = Field(default='', sa_column=Column(Text), description='Assistant description')
+    assistant_code: Optional[str] = Field(
+        default=None,
+        sa_column=Column(String(length=128), unique=True, nullable=True, index=True)
+    )
     system_prompt: str = Field(default='', sa_column=Column(Text), description='System Prompt')
     prompt: str = Field(default='', sa_column=Column(Text), description='User Visible Descriptor')
     guide_word: Optional[str] = Field(default='', sa_column=Column(Text), description='Ice Breaker ')
@@ -96,10 +100,32 @@ class AssistantDao(AssistantBase):
             return session.exec(statement).first()
 
     @classmethod
+    def get_assistant_by_assistant_code(cls, assistant_code: str) -> Assistant:
+        with get_sync_db_session() as session:
+            statement = select(Assistant).where(Assistant.assistant_code == assistant_code,
+                                                Assistant.is_delete == 0)
+            return session.exec(statement).first()
+
+    @classmethod
+    def get_assistant_by_id_or_assistant_code(cls, assistant_id: str) -> Assistant:
+        return cls.get_one_assistant(assistant_id) or cls.get_assistant_by_assistant_code(assistant_id)
+
+    @classmethod
     async def aget_one_assistant(cls, assistant_id: str) -> Assistant:
         statement = select(Assistant).where(Assistant.id == assistant_id)
         async with get_async_db_session() as session:
             return (await session.exec(statement)).first()
+
+    @classmethod
+    async def aget_assistant_by_assistant_code(cls, assistant_code: str) -> Assistant:
+        statement = select(Assistant).where(Assistant.assistant_code == assistant_code,
+                                            Assistant.is_delete == 0)
+        async with get_async_db_session() as session:
+            return (await session.exec(statement)).first()
+
+    @classmethod
+    async def aget_assistant_by_id_or_assistant_code(cls, assistant_id: str) -> Assistant:
+        return await cls.aget_one_assistant(assistant_id) or await cls.aget_assistant_by_assistant_code(assistant_id)
 
     @classmethod
     def get_assistants_by_ids(cls, assistant_ids: List[str]) -> List[Assistant]:

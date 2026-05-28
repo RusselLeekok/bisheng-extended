@@ -47,9 +47,10 @@ export default function chatShare({ type = AppNumType.SKILL }) {
         const paramStr = params.length > 0 ? `${params.join('&')}` : '';
 
         return `/api/v2/chat/ws/${flowId}?type=L1&${paramStr}`
-    }, [libId, tweak, type])
+    }, [flowId, libId, tweak, type])
 
-    const [data] = useState<any>({ id: flowId, chatId: generateUUID(32), type })
+    const chatId = useMemo(() => generateUUID(32), [flowId])
+    const data = useMemo<any>(() => ({ id: flowId, chatId, type }), [flowId, chatId, type])
 
     if (!flowId) return <div>请选择会话</div>
 

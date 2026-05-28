@@ -79,25 +79,44 @@ def _sanitize_theme(theme: Dict[str, Optional[str]]) -> Dict[str, str]:
     return clean_theme
 
 
+async def _resolve_resource_id(resource_type: str, resource_id: str) -> str:
+    if resource_type == 'assistant':
+        assistant = await AssistantDao.aget_assistant_by_id_or_assistant_code(resource_id)
+        if not assistant or assistant.is_delete:
+            raise HTTPException(status_code=404, detail='resource not found')
+        return assistant.id
+
+    if resource_type == 'flow':
+        flow = await FlowDao.aget_flow_by_id_or_workflow_code(resource_id)
+    else:
+        flow = await FlowDao.aget_flow_by_id(resource_id)
+    if not flow:
+        raise HTTPException(status_code=404, detail='resource not found')
+
+    expected_flow_type = FlowType.WORKFLOW.value if resource_type == 'flow' else FlowType.FLOW.value
+    if flow.flow_type != expected_flow_type:
+        raise HTTPException(status_code=404, detail='resource not found')
+    return flow.id
+
+
 async def _check_write_permission(resource_type: str, resource_id: str, login_user: UserPayload) -> None:
     if resource_type == 'assistant':
-        assistant = await AssistantDao.aget_one_assistant(resource_id)
+        assistant = await AssistantDao.aget_assistant_by_id_or_assistant_code(resource_id)
         if not assistant or assistant.is_delete:
             raise HTTPException(status_code=404, detail='resource not found')
         if not await login_user.async_access_check(assistant.user_id, assistant.id, AccessType.ASSISTANT_WRITE):
             raise HTTPException(status_code=403, detail='permission denied')
         return
 
-    flow = await FlowDao.aget_flow_by_id(resource_id)
+    if resource_type == 'flow':
+        flow = await FlowDao.aget_flow_by_id_or_workflow_code(resource_id)
+    else:
+        flow = await FlowDao.aget_flow_by_id(resource_id)
     if not flow:
         raise HTTPException(status_code=404, detail='resource not found')
 
-    if resource_type == 'skill':
-        expected_flow_type = FlowType.FLOW.value
-        access_type = AccessType.FLOW_WRITE
-    else:
-        expected_flow_type = FlowType.WORKFLOW.value
-        access_type = AccessType.WORKFLOW_WRITE
+    expected_flow_type = FlowType.WORKFLOW.value if resource_type == 'flow' else FlowType.FLOW.value
+    access_type = AccessType.WORKFLOW_WRITE if resource_type == 'flow' else AccessType.FLOW_WRITE
 
     if flow.flow_type != expected_flow_type:
         raise HTTPException(status_code=404, detail='resource not found')
@@ -108,6 +127,7 @@ async def _check_write_permission(resource_type: str, resource_id: str, login_us
 @router.get('/{resource_type}/{resource_id}')
 async def get_share_theme(resource_type: str, resource_id: str):
     _validate_resource_type(resource_type)
+    resource_id = await _resolve_resource_id(resource_type, resource_id)
     config = await ShareThemeConfigDao.get_by_resource(resource_type, resource_id)
     return resp_200(data={'theme': config.theme_config if config else {}})
 
@@ -120,6 +140,7 @@ async def save_share_theme(*,
                            login_user: UserPayload = Depends(UserPayload.get_login_user)):
     _validate_resource_type(resource_type)
     await _check_write_permission(resource_type, resource_id, login_user)
+    resource_id = await _resolve_resource_id(resource_type, resource_id)
     clean_theme = _sanitize_theme(req.theme)
     config = await ShareThemeConfigDao.upsert(resource_type, resource_id, clean_theme, login_user.user_id)
     return resp_200(data={'theme': config.theme_config})

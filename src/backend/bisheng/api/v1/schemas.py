@@ -247,10 +247,12 @@ class AssistantCreateReq(BaseModel):
     name: str = Field(max_length=50, description='The assistant name.')
     prompt: str = Field(min_length=20, max_length=1000, description='Helper Prompt')
     logo: str = Field(description='logoRelative address of the file')
+    assistant_code: Optional[str] = Field(default=None, description='Custom assistant ID')
 
 
 class AssistantUpdateReq(BaseModel):
     id: str = Field(description='assistantID')
+    assistant_code: Optional[str] = Field(default=None, description='Custom assistant ID')
     name: Optional[str] = Field('', description='The assistant name. Leave empty to not update')
     desc: Optional[str] = Field('', description='Assistant description Leave empty to not update')
     logo: Optional[str] = Field('', description='logoRelative address of the file, empty to not update')
@@ -276,6 +278,7 @@ class AssistantUpdateReq(BaseModel):
 
 class AssistantSimpleInfo(BaseModel):
     id: str
+    assistant_code: Optional[str] = None
     name: str
     desc: str
     logo: str

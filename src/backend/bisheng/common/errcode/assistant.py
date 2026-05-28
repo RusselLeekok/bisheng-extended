@@ -51,6 +51,11 @@ class AssistantAutoLLMError(BaseErrorCode):
     Msg: str = 'Assistant portrait auto-optimization model is not configured'
 
 
+class AssistantCodeExistsError(BaseErrorCode):
+    Code: int = 10425
+    Msg: str = '助手ID已存在'
+
+
 # Other errors
 class AssistantOtherError(BaseErrorCode):
     Code: int = 10499
