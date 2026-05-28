@@ -21,6 +21,9 @@ from bisheng.services.utils import initialize_services, teardown_services
 from bisheng.utils.http_middleware import CustomMiddleware, WebSocketLoggingMiddleware
 from bisheng.utils.threadpool import thread_pool
 
+# 测试指令
+# python .\test_mineru_api.py --base-url https://mineru.net agent-file --file "C:\Users\sz966\Downloads\file.pdf"
+
 _celery_worker_process: subprocess.Popen | None = None
 _linsight_worker_process: subprocess.Popen | None = None
 _BACKEND_ROOT = Path(__file__).resolve().parents[1]

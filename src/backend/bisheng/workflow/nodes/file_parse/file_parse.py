@@ -1,3 +1,4 @@
+import re
 from typing import Any, Dict, Iterable
 
 from bisheng.workflow.nodes.base import BaseNode
@@ -6,6 +7,8 @@ from bisheng.workflow.nodes.input.input import InputNode, ParseModeEnum
 
 class FileParseNode(InputNode):
     """Parse uploaded file URLs into text content using the input node parser."""
+
+    FILE_URL_PATTERN = re.compile(r'https?://\S+', re.IGNORECASE)
 
     def __init__(self, *args, **kwargs):
         BaseNode.__init__(self, *args, **kwargs)
@@ -34,6 +37,8 @@ class FileParseNode(InputNode):
         value = value.strip()
         if not value:
             return []
+        if self.FILE_URL_PATTERN.search(value):
+            return value
 
         try:
             variable_value = self.get_other_node_variable(value)
@@ -45,7 +50,9 @@ class FileParseNode(InputNode):
         if not value:
             return []
         if isinstance(value, str):
-            return [value]
+            value = value.strip()
+            matched = self.FILE_URL_PATTERN.search(value)
+            return [matched.group(0)] if matched else [value]
         if isinstance(value, dict):
             for key in ('url', 'file_url', 'file_path', 'path'):
                 if value.get(key):

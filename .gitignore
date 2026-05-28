@@ -276,4 +276,5 @@ src/backend/minio
 Logs/
 
 CLAUDE.md
+AGENTS.md
 !src/backend/bisheng/telemetry_search/**/*.pyc

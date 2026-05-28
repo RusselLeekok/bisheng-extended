@@ -75,3 +75,18 @@ def test_file_parse_node_calls_parse_upload_file_with_resolved_file_url():
     assert call_value == ["http://example.com/a.pdf"]
     assert call_key_info["file_parse_mode"] == ParseModeEnum.EXTRACT_TEXT
     assert call_key_info["file_content"] == "file_content"
+
+
+def test_file_parse_node_extracts_url_from_label_prefixed_text():
+    node = create_file_parse_node(file_url="file_url:https://example.com/a.docx")
+    node.parse_upload_file = MagicMock(return_value={
+        "file_metadata": [],
+        "file_content": "",
+        "file_path": ["https://example.com/a.docx"],
+        "image_file": [],
+    })
+
+    node._run("exec_id")
+
+    _, _, call_value = node.parse_upload_file.call_args.args
+    assert call_value == ["https://example.com/a.docx"]

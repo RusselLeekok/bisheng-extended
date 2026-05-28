@@ -275,7 +275,7 @@
   "sqlAgentToolIntro": "## SQLAgent Database Tool Intro\n1. Use natural language to accurately describe the user's query needs, and use this description as the value for the 'query' parameter to invoke the sqlagent tool;\n2. If the user has multiple query requirements, invoke sqlagent multiple times separately.",
   "node": {
     "file_parse": {
-      "name": "Parse File Content",
+      "name": "File Parse",
       "description": "Parse a file URL and output the extracted text content.",
       "输入": "Input",
       "输出": "Output",

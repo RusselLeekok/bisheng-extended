@@ -440,8 +440,10 @@ def file_download(file_path: str):
                 raise ValueError('Check the url of your file; returned status code %s' % r.status_code)
             # OthersContent-Dispositionheader to find the filename
             content_disposition = r.headers.get('Content-Disposition')
-            if content_disposition:
-                filename = unquote(content_disposition).split('filename=')[-1].strip("\"'")
+            if content_disposition and 'filename=' in content_disposition:
+                header_filename = unquote(content_disposition).split('filename=')[-1].strip("\"'")
+                if header_filename:
+                    filename = header_filename
             file_content = r.content
 
         file_path = save_download_file(file_content, 'bisheng', filename)

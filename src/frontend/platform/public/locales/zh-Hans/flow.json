@@ -276,7 +276,7 @@
   "sqlAgentToolIntro": "## sqlagent 数据库工具介绍\n1. 使用自然语言精确的描述用户查询需求，将该描述作为参数 query 的值，调用 sqlagent 工具；\n2. 如果用户有多条查询需求，多次调用sqlagent。",
   "node": {
     "file_parse": {
-      "name": "解析文件内容",
+      "name": "文件解析",
       "description": "输入文件 URL，解析并输出文件文本内容。",
       "输入": "输入",
       "输出": "输出",
