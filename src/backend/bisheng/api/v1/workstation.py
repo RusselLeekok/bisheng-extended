@@ -1334,17 +1334,20 @@ async def getFileContent(filepath_local: str, file_name, invoke_user_id: int):
     """
     Get file contents
     """
-    raw_texts, _, _, _ = await knowledge_imp.async_read_chunk_text(
-        invoke_user_id,
-        filepath_local,
-        file_name,
-        ['\n\n', '\n'],
-        ['after', 'after'],
-        1000,
-        0,
+    from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest, TempFilePipeline
+
+    pipeline_result = await TempFilePipeline(FileParseRequest(
+        invoke_user_id=invoke_user_id,
+        input_file=filepath_local,
+        file_name=file_name,
+        separator=['\n\n', '\n'],
+        separator_rule=['after', 'after'],
+        chunk_size=1000,
+        chunk_overlap=0,
         excel_rule=ExcelRule(),
-        no_summary=True
-    )
+        no_summary=True,
+    )).arun()
+    raw_texts = pipeline_result.texts
     return knowledge_imp.KnowledgeUtils.chunk2promt(''.join(raw_texts), {'source': file_name})
 
 

@@ -449,15 +449,17 @@ class KnowledgeService(KnowledgeUtils):
         file_ext = file_name.split(".")[-1].lower()
         file_name = cls.get_upload_file_original_name(file_name)
 
-        # Split text
-        texts, metadatas, parse_type, partitions, chunking_warning = await async_read_chunk_text(
-            login_user.user_id,
-            filepath,
-            file_name,
-            req_data.separator,
-            req_data.separator_rule,
-            req_data.chunk_size,
-            req_data.chunk_overlap,
+        # Split text through the preview pipeline while preserving the legacy return shape.
+        from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest, PreviewFilePipeline
+
+        pipeline_request = FileParseRequest(
+            invoke_user_id=login_user.user_id,
+            input_file=filepath,
+            file_name=file_name,
+            separator=req_data.separator,
+            separator_rule=req_data.separator_rule,
+            chunk_size=req_data.chunk_size,
+            chunk_overlap=req_data.chunk_overlap,
             knowledge_id=req_data.knowledge_id,
             force_ocr=req_data.force_ocr,
             enable_formula=req_data.enable_formula,
@@ -470,8 +472,13 @@ class KnowledgeService(KnowledgeUtils):
             semantic_max_chunk_size=req_data.semantic_max_chunk_size,
             semantic_chunk_overlap=req_data.semantic_chunk_overlap,
             semantic_max_chars_per_request=req_data.semantic_max_chars_per_request,
-            return_chunking_warning=True,
         )
+        pipeline_result = await PreviewFilePipeline(pipeline_request).arun()
+        texts = pipeline_result.texts
+        metadatas = pipeline_result.metadatas
+        parse_type = pipeline_result.parse_type
+        partitions = pipeline_result.partitions
+        chunking_warning = pipeline_result.chunking_warning
         if len(texts) == 0:
             raise ValueError("File resolution is empty")
         res = []

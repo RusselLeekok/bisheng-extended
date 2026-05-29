@@ -659,14 +659,16 @@ def add_file_embedding(
     semantic_min_chunk_size = _normalize_min_chunk_size(semantic_min_chunk_size)
     # # extract text from file
     try:
-        texts, metadatas, parse_type, partitions, chunking_warning = read_chunk_text(
-            db_file.user_id,
-            filepath,
-            db_file.file_name,
-            separator,
-            separator_rule,
-            chunk_size,
-            chunk_overlap,
+        from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest, KnowledgeFilePipeline
+
+        pipeline_result = KnowledgeFilePipeline(FileParseRequest(
+            invoke_user_id=db_file.user_id,
+            input_file=filepath,
+            file_name=db_file.file_name,
+            separator=separator,
+            separator_rule=separator_rule,
+            chunk_size=chunk_size,
+            chunk_overlap=chunk_overlap,
             knowledge_id=knowledge_id,
             retain_images=retain_images,
             enable_formula=enable_formula,
@@ -678,8 +680,12 @@ def add_file_embedding(
             semantic_max_chunk_size=semantic_max_chunk_size,
             semantic_chunk_overlap=semantic_chunk_overlap,
             semantic_max_chars_per_request=semantic_max_chars_per_request,
-            return_chunking_warning=True,
-        )
+        )).run()
+        texts = pipeline_result.texts
+        metadatas = pipeline_result.metadatas
+        parse_type = pipeline_result.parse_type
+        partitions = pipeline_result.partitions
+        chunking_warning = pipeline_result.chunking_warning
     except EtlException as e:
         db_file.parse_type = ParseType.ETL4LM.value
         raise FileParseException(str(e)) from e
@@ -1465,7 +1471,7 @@ async def _async_split_documents_by_strategy(
     ), ""
 
 
-def read_chunk_text(
+def _legacy_read_chunk_text(
         invoke_user_id: int,
         input_file: str,
         file_name: str,
@@ -1751,7 +1757,104 @@ def read_chunk_text(
     return raw_texts, metadatas, parse_type, partitions
 
 
-async def async_read_chunk_text(
+def _build_file_parse_request(
+        invoke_user_id: int,
+        input_file: str,
+        file_name: str,
+        separator: Optional[List[str]],
+        separator_rule: Optional[List[str]],
+        chunk_size: int,
+        chunk_overlap: int,
+        knowledge_id: Optional[int] = None,
+        retain_images: int = 1,
+        enable_formula: int = 1,
+        force_ocr: int = 1,
+        filter_page_header_footer: int = 0,
+        excel_rule: ExcelRule = None,
+        no_summary: bool = False,
+        chunking_strategy: int = 2,
+        semantic_min_chunk_size: int = KNOWLEDGE_MIN_CHUNK_SIZE,
+        semantic_max_chunk_size: int = 1200,
+        semantic_chunk_overlap: int = 80,
+        semantic_max_chars_per_request: int = 100000,
+):
+    from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest
+
+    return FileParseRequest(
+        invoke_user_id=invoke_user_id,
+        input_file=input_file,
+        file_name=file_name,
+        separator=separator,
+        separator_rule=separator_rule,
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        knowledge_id=knowledge_id,
+        retain_images=retain_images,
+        enable_formula=enable_formula,
+        force_ocr=force_ocr,
+        filter_page_header_footer=filter_page_header_footer,
+        excel_rule=excel_rule,
+        no_summary=no_summary,
+        chunking_strategy=chunking_strategy,
+        semantic_min_chunk_size=semantic_min_chunk_size,
+        semantic_max_chunk_size=semantic_max_chunk_size,
+        semantic_chunk_overlap=semantic_chunk_overlap,
+        semantic_max_chars_per_request=semantic_max_chars_per_request,
+    )
+
+
+def read_chunk_text(
+        invoke_user_id: int,
+        input_file: str,
+        file_name: str,
+        separator: Optional[List[str]],
+        separator_rule: Optional[List[str]],
+        chunk_size: int,
+        chunk_overlap: int,
+        knowledge_id: Optional[int] = None,
+        retain_images: int = 1,
+        enable_formula: int = 1,
+        force_ocr: int = 1,
+        filter_page_header_footer: int = 0,
+        excel_rule: ExcelRule = None,
+        no_summary: bool = False,
+        chunking_strategy: int = 2,
+        semantic_min_chunk_size: int = KNOWLEDGE_MIN_CHUNK_SIZE,
+        semantic_max_chunk_size: int = 1200,
+        semantic_chunk_overlap: int = 80,
+        semantic_max_chars_per_request: int = 100000,
+        return_chunking_warning: bool = False,
+) -> (List[str], List[dict], str, Any):  # type: ignore
+    from bisheng.knowledge.rag.file_parse_pipeline import FileParsePipeline
+
+    request = _build_file_parse_request(
+        invoke_user_id,
+        input_file,
+        file_name,
+        separator,
+        separator_rule,
+        chunk_size,
+        chunk_overlap,
+        knowledge_id=knowledge_id,
+        retain_images=retain_images,
+        enable_formula=enable_formula,
+        force_ocr=force_ocr,
+        filter_page_header_footer=filter_page_header_footer,
+        excel_rule=excel_rule,
+        no_summary=no_summary,
+        chunking_strategy=chunking_strategy,
+        semantic_min_chunk_size=semantic_min_chunk_size,
+        semantic_max_chunk_size=semantic_max_chunk_size,
+        semantic_chunk_overlap=semantic_chunk_overlap,
+        semantic_max_chars_per_request=semantic_max_chars_per_request,
+    )
+    result = FileParsePipeline(request).run()
+    if return_chunking_warning:
+        return result.texts, result.metadatas, result.parse_type, result.partitions, result.chunking_warning
+    return result.texts, result.metadatas, result.parse_type, result.partitions
+
+
+async def _legacy_async_read_chunk_text(
         invoke_user_id: int,
         input_file: str,
         file_name: str,
@@ -2025,6 +2128,57 @@ async def async_read_chunk_text(
     if return_chunking_warning:
         return raw_texts, metadatas, parse_type, partitions, chunking_warning
     return raw_texts, metadatas, parse_type, partitions
+
+
+async def async_read_chunk_text(
+        invoke_user_id: int,
+        input_file: str,
+        file_name: str,
+        separator: Optional[List[str]],
+        separator_rule: Optional[List[str]],
+        chunk_size: int,
+        chunk_overlap: int,
+        knowledge_id: Optional[int] = None,
+        retain_images: int = 1,
+        enable_formula: int = 1,
+        force_ocr: int = 1,
+        filter_page_header_footer: int = 0,
+        excel_rule: ExcelRule = None,
+        no_summary: bool = False,
+        chunking_strategy: int = 2,
+        semantic_min_chunk_size: int = KNOWLEDGE_MIN_CHUNK_SIZE,
+        semantic_max_chunk_size: int = 1200,
+        semantic_chunk_overlap: int = 80,
+        semantic_max_chars_per_request: int = 100000,
+        return_chunking_warning: bool = False,
+) -> (List[str], List[Metadata], str, Any):  # type: ignore
+    from bisheng.knowledge.rag.file_parse_pipeline import FileParsePipeline
+
+    request = _build_file_parse_request(
+        invoke_user_id,
+        input_file,
+        file_name,
+        separator,
+        separator_rule,
+        chunk_size,
+        chunk_overlap,
+        knowledge_id=knowledge_id,
+        retain_images=retain_images,
+        enable_formula=enable_formula,
+        force_ocr=force_ocr,
+        filter_page_header_footer=filter_page_header_footer,
+        excel_rule=excel_rule,
+        no_summary=no_summary,
+        chunking_strategy=chunking_strategy,
+        semantic_min_chunk_size=semantic_min_chunk_size,
+        semantic_max_chunk_size=semantic_max_chunk_size,
+        semantic_chunk_overlap=semantic_chunk_overlap,
+        semantic_max_chars_per_request=semantic_max_chars_per_request,
+    )
+    result = await FileParsePipeline(request).arun()
+    if return_chunking_warning:
+        return result.texts, result.metadatas, result.parse_type, result.partitions, result.chunking_warning
+    return result.texts, result.metadatas, result.parse_type, result.partitions
 
 
 def text_knowledge(
