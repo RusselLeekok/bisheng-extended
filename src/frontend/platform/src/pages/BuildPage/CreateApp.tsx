@@ -315,14 +315,14 @@ ${t('build.exampleTwo', { ns: 'bs' })}
                         </div>
                         {appType === AppType.ASSISTANT && <div className="mb-6">
                             <label htmlFor="assistant_code" className="bisheng-label">
-                                助手ID
+                                助手code
                             </label>
                             <Input
                                 id="assistant_code"
                                 name="assistant_code"
                                 maxLength={128}
                                 showCount
-                                placeholder="请输入助手ID，非必填"
+                                placeholder="请输入助手code，非必填"
                                 className="mt-3"
                                 value={formData.assistant_code}
                                 onChange={handleChange}
@@ -331,19 +331,31 @@ ${t('build.exampleTwo', { ns: 'bs' })}
                         </div>}
                         {appType === AppType.FLOW && <div className="mb-6">
                             <label htmlFor="workflow_code" className="bisheng-label">
-                                流程ID
+                                流程code
                             </label>
                             <Input
                                 id="workflow_code"
                                 name="workflow_code"
                                 maxLength={128}
                                 showCount
-                                placeholder="请输入流程ID，非必填"
+                                placeholder="请输入流程code，非必填"
                                 className="mt-3"
                                 value={formData.workflow_code}
                                 onChange={handleChange}
                             />
                             {errors.workflow_code && <p className="bisheng-tip mt-1">{errors.workflow_code}</p>}
+                        </div>}
+                        {appType === AppType.FLOW && isEditMode && formData.workflow_id && <div className="mb-6">
+                            <label htmlFor="workflow_id" className="bisheng-label">
+                                流程ID
+                            </label>
+                            <Input
+                                id="workflow_id"
+                                name="workflow_id"
+                                className="mt-3"
+                                value={formData.workflow_id}
+                                disabled
+                            />
                         </div>}
                         <div className="mb-6">
                             <label htmlFor="desc" className="bisheng-label">

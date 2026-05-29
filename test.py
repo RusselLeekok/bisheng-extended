@@ -8,7 +8,7 @@ import requests
 # 不打印完整 traceback，只展示异常消息。
 sys.tracebacklimit = 0
 
-WORKFLOW_CODE = "fab639dc25114ae7a7daa194eea5ce47"
+WORKFLOW_CODE = "article-assistant"
 URL = "http://localhost:3001/api/v2/workflow/invoke"
 REQUEST_TIMEOUT = 180
 
