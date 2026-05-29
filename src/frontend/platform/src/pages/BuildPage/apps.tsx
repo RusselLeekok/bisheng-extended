@@ -372,7 +372,7 @@ export default function apps() {
                             className="flex items-center gap-1 text-sm text-muted-foreground"
                             onClick={(e) => e.stopPropagation()}
                         >
-                            <span className="shrink-0">流程ID:</span>
+                            <span className="shrink-0">流程code:</span>
                             <span
                                 className="min-w-0 flex-1 truncate"
                                 title={getAppResourceId(item)}
@@ -730,7 +730,7 @@ export default function apps() {
                         {batchSelectMode && <TableHead className="w-[44px]"></TableHead>}
                         <TableHead className="w-[280px]">{t('build.appName')}</TableHead>
                         <TableHead className="w-[100px]">{t('build.appType')}</TableHead>
-                        <TableHead className="w-[260px]">{t('build.workflow')}ID/{t('build.assistant')}ID</TableHead>
+                        <TableHead className="w-[260px]">{t('build.workflow')}code/{t('build.assistant')}code</TableHead>
                         <TableHead className="w-[140px]">{t('skills.createdBy')}</TableHead>
                         <TableHead className="w-[120px]">{t('chat.allLabels')}</TableHead>
                         <TableHead className="w-[150px]">{t('build.version')}</TableHead>

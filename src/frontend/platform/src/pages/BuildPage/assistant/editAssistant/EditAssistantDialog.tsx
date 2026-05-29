@@ -151,11 +151,11 @@ export default function EditAssistantDialog({ logo, viewLogo, name, desc, assist
                 {errors.name && <p className="bisheng-tip mt-1">{errors.name}</p>}
             </div>
             <div className="">
-                <label htmlFor="assistant_code" className="bisheng-label">助手ID</label>
+                <label htmlFor="assistant_code" className="bisheng-label">助手code</label>
                 <Input
                     id="assistant_code"
                     name="assistant_code"
-                    placeholder="请输入助手ID，非必填"
+                    placeholder="请输入助手code，非必填"
                     maxLength={128}
                     showCount
                     className="mt-2"
@@ -164,6 +164,16 @@ export default function EditAssistantDialog({ logo, viewLogo, name, desc, assist
                 />
                 {errors.assistant_code && <p className="bisheng-tip mt-1">{errors.assistant_code}</p>}
             </div>
+            {formData.assistant_id && <div className="">
+                <label htmlFor="assistant_id" className="bisheng-label">助手ID</label>
+                <Input
+                    id="assistant_id"
+                    name="assistant_id"
+                    className="mt-2"
+                    value={formData.assistant_id}
+                    disabled
+                />
+            </div>}
             <div className="">
                 <label htmlFor="desc" className="bisheng-label">{t('build.assistantDesc')}</label>
                 <Textarea
