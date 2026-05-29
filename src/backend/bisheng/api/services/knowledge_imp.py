@@ -25,6 +25,7 @@ from sqlalchemy import func, or_
 from sqlmodel import select
 
 from bisheng.api.services.etl4lm_loader import Etl4lmLoader
+from bisheng.api.services.mineru_loader import MineruLoader
 from bisheng.api.services.libreoffice_converter import (
     convert_doc_to_docx,
     convert_ppt_to_pdf, convert_ppt_to_pptx,
@@ -1514,7 +1515,9 @@ def read_chunk_text(
     partitions = []
     texts = []
     chunking_warning = ""
-    etl_for_lm_url = settings.get_knowledge().etl4lm.url
+    knowledge_conf = settings.get_knowledge()
+    loader_provider = getattr(knowledge_conf, "loader_provider", "etl4lm")
+    etl_for_lm_url = knowledge_conf.etl4lm.url
     file_extension_name = file_name.split(".")[-1].lower()
 
     if file_extension_name in ["xls", "xlsx", "csv"]:
@@ -1601,12 +1604,37 @@ def read_chunk_text(
         loader = filetype_load_map[file_extension_name](file_path=input_file, encoding="utf-8")
         documents = loader.load()
     else:
-        if etl_for_lm_url:
+        if file_extension_name == "pdf" and loader_provider == "mineru" and knowledge_conf.mineru.url:
+            if is_pdf_damaged(input_file):
+                raise KnowledgeFileDamagedError()
+            mineru_settings = knowledge_conf.mineru
+            parse_type = ParseType.MINERU.value
+            try:
+                loader = MineruLoader(
+                    file_name=file_name,
+                    file_path=input_file,
+                    url=mineru_settings.url,
+                    timeout=mineru_settings.timeout,
+                    headers=mineru_settings.headers,
+                    request_kwargs=mineru_settings.request_kwargs,
+                    knowledge_id=knowledge_id,
+                )
+                documents = loader.load()
+            except Exception as e:
+                raise EtlException(str(e)) from e
+            if loader.local_image_dir and retain_images == 1:
+                put_images_to_minio(
+                    local_image_dir=loader.local_image_dir,
+                    knowledge_id=knowledge_id,
+                    doc_id=loader.doc_id,
+                )
+            partitions = parse_partitions(loader.partitions)
+        elif etl_for_lm_url:
             if file_extension_name in ["pdf"]:
                 # Determine if the document is damaged
                 if is_pdf_damaged(input_file):
                     raise KnowledgeFileDamagedError()
-            etl4lm_settings = settings.get_knowledge().etl4lm
+            etl4lm_settings = knowledge_conf.etl4lm
             parse_type = ParseType.ETL4LM.value
             try:
                 loader = Etl4lmLoader(
@@ -1769,7 +1797,9 @@ async def async_read_chunk_text(
     partitions = []
     texts = []
     chunking_warning = ""
-    etl_for_lm_url = (await settings.async_get_knowledge()).etl4lm.url
+    knowledge_conf = await settings.async_get_knowledge()
+    loader_provider = getattr(knowledge_conf, "loader_provider", "etl4lm")
+    etl_for_lm_url = knowledge_conf.etl4lm.url
     file_extension_name = file_name.split(".")[-1].lower()
 
     if file_extension_name in ["xls", "xlsx", "csv"]:
@@ -1856,12 +1886,34 @@ async def async_read_chunk_text(
         loader = filetype_load_map[file_extension_name](file_path=input_file, encoding="utf-8")
         documents = await loader.aload()
     else:
-        if etl_for_lm_url:
+        if file_extension_name == "pdf" and loader_provider == "mineru" and knowledge_conf.mineru.url:
+            if is_pdf_damaged(input_file):
+                raise Exception('The file is damaged.')
+            mineru_settings = knowledge_conf.mineru
+            loader = MineruLoader(
+                file_name=file_name,
+                file_path=input_file,
+                url=mineru_settings.url,
+                timeout=mineru_settings.timeout,
+                headers=mineru_settings.headers,
+                request_kwargs=mineru_settings.request_kwargs,
+                knowledge_id=knowledge_id,
+            )
+            documents = await loader.aload()
+            parse_type = ParseType.MINERU.value
+            if loader.local_image_dir and retain_images == 1:
+                await async_images_to_minio(
+                    local_image_dir=loader.local_image_dir,
+                    knowledge_id=knowledge_id,
+                    doc_id=loader.doc_id,
+                )
+            partitions = parse_partitions(loader.partitions)
+        elif etl_for_lm_url:
             if file_extension_name in ["pdf"]:
                 # Determine if the document is damaged
                 if is_pdf_damaged(input_file):
                     raise Exception('The file is damaged.')
-            etl4lm_settings = (await settings.async_get_knowledge()).etl4lm
+            etl4lm_settings = knowledge_conf.etl4lm
             loader = Etl4lmLoader(
                 file_name,
                 input_file,

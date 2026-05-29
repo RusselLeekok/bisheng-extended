@@ -214,6 +214,14 @@ class Etl4lmConf(BaseModel):
     ocr_sdk_url: str = Field(default='', description='etl4lm ocr sdkService Address')
 
 
+class MineruConf(BaseModel):
+    """ MinerU Configure """
+    url: str = Field(default='', description='MinerU service address')
+    timeout: int = Field(default=60, description='MinerU service request timeout (sec)')
+    headers: Dict = Field(default_factory=dict, description='MinerU service request headers')
+    request_kwargs: Dict = Field(default_factory=dict, description='MinerU service request arguments')
+
+
 class KnowledgeVectorSearchConf(BaseModel):
     """ Knowledge vector search configuration """
     result_count: int = Field(default=50, ge=0, description='Maximum vector search chunks per knowledge base')
@@ -268,7 +276,9 @@ class KnowledgeRetrievalConf(BaseModel):
 
 class KnowledgeConf(BaseModel):
     """ Knowledge Configure """
+    loader_provider: str = Field(default='etl4lm', description='PDF loader provider: etl4lm or mineru')
     etl4lm: Etl4lmConf = Field(default_factory=Etl4lmConf)
+    mineru: MineruConf = Field(default_factory=MineruConf)
     retrieval: KnowledgeRetrievalConf = Field(default_factory=KnowledgeRetrievalConf)
     chunk_log_enabled: bool = Field(default=False, description='Whether to log knowledge chunk content')
     embedding_similarity_threshold: float = Field(default=0.65, ge=0.0, le=1.0, description='Embedding chunking similarity threshold')

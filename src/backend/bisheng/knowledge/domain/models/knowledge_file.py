@@ -35,6 +35,7 @@ class ParseType(Enum):
 
     # 1.3.0After the enumeration, the previous belongs to the file parsed on the version
     ETL4LM = 'etl4lm'  # etl4lmService Insights, includingpdfLayout Analysis for
+    MINERU = 'mineru'  # MinerU service parsing
     UN_ETL4LM = 'un_etl4lm'  # Nonetl4lmService parsing, nobboxContent, only source files andmdDoc.
 
 
