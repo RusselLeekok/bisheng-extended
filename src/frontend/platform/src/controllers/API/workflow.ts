@@ -616,6 +616,90 @@ const workflowTemplate = [
         ]
     },
     {
+        "id": "question_classifier_xxx",
+        "name": "true",
+        "description": "true",
+        "type": "question_classifier",
+        "v": "1",
+        "group_params": [
+            {
+                "name": "分类设置",
+                "params": [
+                    {
+                        "key": "input_text",
+                        "label": "true",
+                        "type": "var_select",
+                        "test": "var",
+                        "value": "",
+                        "required": true,
+                        "placeholder": "true"
+                    },
+                    {
+                        "key": "model_id",
+                        "label": "true",
+                        "type": "bisheng_model",
+                        "value": "",
+                        "required": true,
+                        "placeholder": "true"
+                    },
+                    {
+                        "key": "temperature",
+                        "label": "true",
+                        "type": "slide",
+                        "scope": [
+                            0,
+                            2
+                        ],
+                        "step": 0.1,
+                        "value": 0
+                    },
+                    {
+                        "key": "instruction",
+                        "label": "true",
+                        "type": "textarea",
+                        "value": "",
+                        "placeholder": "true",
+                        "help": "true"
+                    },
+                    {
+                        "key": "classes",
+                        "label": "true",
+                        "type": "question_classifier_classes",
+                        "required": true,
+                        "value": [
+                            {
+                                "id": "class_default",
+                                "label": "",
+                                "description": ""
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "name": "输出",
+                "params": [
+                    {
+                        "key": "output",
+                        "label": "true",
+                        "type": "var",
+                        "value": [
+                            {
+                                "key": "class_name",
+                                "label": "class_name"
+                            },
+                            {
+                                "key": "class_label",
+                                "label": "class_label"
+                            }
+                        ],
+                        "help": "true"
+                    }
+                ]
+            }
+        ]
+    },
+    {
         "id": "agent_xxx",
         "name": "true",
         "description": "true",

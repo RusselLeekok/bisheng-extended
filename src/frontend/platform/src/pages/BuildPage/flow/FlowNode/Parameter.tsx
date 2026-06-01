@@ -16,6 +16,7 @@ import MetadataFilter from "./component/MetadataFilter";
 import ModelItem from "./component/ModelItem";
 import OutputItem from "./component/OutputItem";
 import QARerankSwitch from "./component/QARerankSwitch";
+import QuestionClassifierItem from "./component/QuestionClassifierItem";
 import ReportItem from "./component/ReportItem";
 import RetrievalWeightSlider from "./component/RetrievalWeightSlider";
 import SelectItem from "./component/SelectItem";
@@ -252,6 +253,14 @@ export default function Parameter({
                 onChange={handleOnNewValue}
                 onValidate={bindValidate}
                 onVarEvent={bindVarValidate}
+                i18nPrefix={i18nPrefix}
+            />;
+        case 'question_classifier_classes':
+            return <QuestionClassifierItem
+                node={node}
+                data={item}
+                onChange={handleOnNewValue}
+                onValidate={bindValidate}
                 i18nPrefix={i18nPrefix}
             />;
         case 'report':

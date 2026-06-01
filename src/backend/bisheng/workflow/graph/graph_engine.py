@@ -109,8 +109,8 @@ class GraphEngine:
                  for node_id in target_node_ids})
             return
 
-        # condition And output Need to connect behind the node langgraphright of privacy edge_condition
-        if node_instance.type == NodeType.CONDITION.value:
+        # condition-like nodes need conditional edges.
+        if node_instance.is_condition_node():
             self.graph_builder.add_conditional_edges(
                 node_instance.id, node_instance.route_node,
                 {node_id: node_id
@@ -151,7 +151,7 @@ class GraphEngine:
 
         # in the precursor node Contains The downstream node of this node does not need to wait, it needs to be excludedoutputAndconditionNode, because the two nodes are connected to this node through the conditional edge
         if not all_source_node_prev:
-            return [], [one for one in source_ids if not one.startswith(('output_', 'condition_'))]
+            return [], [one for one in source_ids if not one.startswith(('output_', 'condition_', 'question_classifier_'))]
 
         # Determine if there is aconditionNode oroutputNode (selective interaction) to this node Two unique paths
         all_branches = []

@@ -138,7 +138,7 @@ export interface WorkflowNode {
   /** Description */
   description: string;
   /** Node type, */
-  type: string; // 'start' | 'output' | 'code' | 'llm' | 'rag' | 'qa_retriever' | 'agent' | 'end' | 'condition' | 'input' | 'report' | 'tool';
+  type: string; // 'start' | 'output' | 'code' | 'llm' | 'rag' | 'qa_retriever' | 'agent' | 'end' | 'condition' | 'question_classifier' | 'input' | 'report' | 'tool';
   group_params: {
     /** group name */
     name?: string;

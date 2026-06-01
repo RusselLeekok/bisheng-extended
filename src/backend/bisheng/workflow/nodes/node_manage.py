@@ -8,6 +8,7 @@ from bisheng.workflow.nodes.input.input import InputNode
 from bisheng.workflow.nodes.knowledge_retriever.knowledge_retriever import KnowledgeRetriever
 from bisheng.workflow.nodes.llm.llm import LLMNode
 from bisheng.workflow.nodes.output.output import OutputNode
+from bisheng.workflow.nodes.question_classifier.question_classifier import QuestionClassifierNode
 from bisheng.workflow.nodes.qa_retriever.qa_retriever import QARetrieverNode
 from bisheng.workflow.nodes.rag.rag import RagNode
 from bisheng.workflow.nodes.report.report import ReportNode
@@ -27,6 +28,7 @@ NODE_CLASS_MAP = {
     NodeType.REPORT.value: ReportNode,
     NodeType.QA_RETRIEVER.value: QARetrieverNode,
     NodeType.CONDITION.value: ConditionNode,
+    NodeType.QUESTION_CLASSIFIER.value: QuestionClassifierNode,
     NodeType.AGENT.value: AgentNode,
     NodeType.CODE.value: CodeNode,
     NodeType.VARIABLE_ASSIGN.value: VariableAssignNode,

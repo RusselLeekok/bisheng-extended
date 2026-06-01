@@ -14,6 +14,7 @@ class NodeType(Enum):
     CODE = "code"
     VARIABLE_ASSIGN = "variable_assign"
     CONDITION = "condition"
+    QUESTION_CLASSIFIER = "question_classifier"
     LLM = "llm"
     OUTPUT = "output"
     FAKE_OUTPUT = "fake_output"
