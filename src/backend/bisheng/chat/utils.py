@@ -12,6 +12,7 @@ from langchain.schema.document import Document
 from loguru import logger
 
 from bisheng.api.v1.schemas import ChatMessage
+from bisheng.chat.stop import GenerationStopped
 from bisheng.core.database import get_sync_db_session, get_async_db_session
 from bisheng.database.models.message import ChatMessageDao
 from bisheng.database.models.recall_chunk import RecallChunk
@@ -62,6 +63,8 @@ async def process_graph(langchain_object,
             **kwargs)
         logger.debug('Generated result and intermediate_steps')
         return result, intermediate_steps, source_document
+    except GenerationStopped:
+        raise
     except Exception as e:
         # Log stack trace
         logger.exception(e)

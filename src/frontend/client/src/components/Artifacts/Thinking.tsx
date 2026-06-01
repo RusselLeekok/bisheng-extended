@@ -1,5 +1,5 @@
 import { useState, useMemo, memo, useCallback, useEffect, useRef } from 'react';
-import { Atom, ChevronDown } from 'lucide-react';
+import { Atom, ChevronDown, Loader2, Check } from 'lucide-react';
 import type { MouseEvent, FC } from 'react';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -18,13 +18,126 @@ const CONTENT_STYLES = {
   text: 'whitespace-pre-wrap leading-[26px]',
 } as const;
 
-export const ThinkingContent: FC<{ children: React.ReactNode; isPart?: boolean }> = memo(
-  ({ isPart, children }) => (
-    <div className={CONTENT_STYLES.wrapper}>
-      <div className={isPart === true ? CONTENT_STYLES.partBorder : CONTENT_STYLES.border} />
-      <p className={CONTENT_STYLES.text}>{children}</p>
-    </div>
-  ),
+export const ThinkingContent: FC<{ children: React.ReactNode; isPart?: boolean; isThinking?: boolean }> = memo(
+  ({ isPart, isThinking = false, children }) => {
+    const formattedContent = useMemo(() => {
+      if (typeof children !== 'string') {
+        return children;
+      }
+      
+      const lines = children.split('\n');
+      
+      // 找出最后一个动作行的索引
+      let lastActionIndex = -1;
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const line = lines[i];
+        if (line.includes('联网搜索') || line.includes('检索知识库') || line.includes('调用工具')) {
+          lastActionIndex = i;
+          break;
+        }
+      }
+
+      return lines.map((line, idx) => {
+        const hasWebSearch = line.includes('联网搜索');
+        const hasKnowledgeSearch = line.includes('检索知识库');
+        const hasToolCall = line.includes('调用工具');
+        const isCurrentAction = idx === lastActionIndex && isThinking;
+
+        if (hasWebSearch) {
+          const cleanText = line.replace(/^[🔍🔎🔎\s]+/, '').trim();
+          return (
+            <div 
+              key={idx} 
+              className={cn(
+                "flex items-center gap-2 text-text-primary font-medium my-2 text-sm dark:text-gray-100",
+                isCurrentAction && "animate-pulse"
+              )}
+            >
+              {isCurrentAction ? (
+                <Loader2 className="h-4 w-4 animate-spin text-blue-500 shrink-0" />
+              ) : (
+                <Check className="h-4 w-4 text-blue-500 shrink-0" />
+              )}
+              <span>{cleanText}</span>
+            </div>
+          );
+        }
+
+        if (hasKnowledgeSearch) {
+          const cleanText = line.replace(/^[📚\s]+/, '').trim();
+          return (
+            <div 
+              key={idx} 
+              className={cn(
+                "flex items-center gap-2 text-text-primary font-medium my-2 text-sm dark:text-gray-100",
+                isCurrentAction && "animate-pulse"
+              )}
+            >
+              {isCurrentAction ? (
+                <Loader2 className="h-4 w-4 animate-spin text-green-500 shrink-0" />
+              ) : (
+                <Check className="h-4 w-4 text-green-500 shrink-0" />
+              )}
+              <span>{cleanText}</span>
+            </div>
+          );
+        }
+
+        if (hasToolCall) {
+          const cleanText = line.replace(/^[⚙️\s]+/, '').trim();
+          return (
+            <div 
+              key={idx} 
+              className={cn(
+                "flex items-center gap-2 text-text-primary font-medium my-2 text-sm dark:text-gray-100",
+                isCurrentAction && "animate-pulse"
+              )}
+            >
+              {isCurrentAction ? (
+                <Loader2 className="h-4 w-4 animate-spin text-purple-500 shrink-0" />
+              ) : (
+                <Check className="h-4 w-4 text-purple-500 shrink-0" />
+              )}
+              <span>{cleanText}</span>
+            </div>
+          );
+        }
+
+        let displayText = line;
+        let isReasonLine = false;
+
+        if (line.includes('查询词:') || line.includes('查询词：')) {
+          displayText = line.replace(/.*查询词[：:]\s*/, '').trim();
+        } else if (line.includes('原因:') || line.includes('原因：')) {
+          displayText = line.replace(/.*原因[：:]\s*/, '').trim();
+          isReasonLine = true;
+        }
+
+        if (!displayText) {
+          return <div key={idx} className="h-2" />;
+        }
+
+        return (
+          <div 
+            key={idx} 
+            className={cn(
+              "leading-[26px] pl-6",
+              isReasonLine ? "text-text-tertiary text-xs opacity-80 mt-0.5" : "text-text-secondary"
+            )}
+          >
+            {displayText}
+          </div>
+        );
+      });
+    }, [children, isThinking]);
+
+    return (
+      <div className={CONTENT_STYLES.wrapper}>
+        <div className={isPart === true ? CONTENT_STYLES.partBorder : CONTENT_STYLES.border} />
+        <div className={CONTENT_STYLES.text}>{formattedContent}</div>
+      </div>
+    );
+  },
 );
 
 export const ThinkingButton = memo(
@@ -87,7 +200,7 @@ const Thinking: React.ElementType = memo(
         }}
       >
         <div className="overflow-hidden">
-          <ThinkingContent isPart={true}>{children}</ThinkingContent>
+          <ThinkingContent isPart={true} isThinking={isThinking}>{children}</ThinkingContent>
         </div>
       </div>
     </>

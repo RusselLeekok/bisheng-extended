@@ -179,7 +179,7 @@ export default function Management() {
 
 // model list（embeddings llm）
 export function useModel(type = 'llm') {
-    const { data, isLoading, refetch } = useQuery({
+    const { data, isLoading, isFetching, refetch } = useQuery({
         queryKey: type === 'llm' ? "QueryModelsKey" : "QueryAssistantModelsKey",
         queryFn: () => type === 'llm' ? getModelListApi() : getAssistantModelList(),
         select: (data) => {
@@ -238,6 +238,7 @@ export function useModel(type = 'llm') {
         asrModel,
         ttsModel,
         isLoading,
+        isFetching,
         rerank,
         refetch
     }

@@ -89,6 +89,9 @@ export interface ChatConfigForm {
         enabled: boolean;
         prompt: string;
     };
+    toolCalling?: {
+        enabled: boolean;
+    };
 }
 
 export default function index({ formData: parentFormData, setFormData: parentSetFormData }) {
@@ -164,6 +167,9 @@ export default function index({ formData: parentFormData, setFormData: parentSet
         fileUpload: {
             enabled: true,
             prompt: ''
+        },
+        toolCalling: {
+            enabled: false,
         },
         linsightConfig: {
             linsight_entry: true,

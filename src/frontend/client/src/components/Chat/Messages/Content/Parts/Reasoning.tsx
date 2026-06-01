@@ -9,7 +9,7 @@ type ReasoningProps = {
 };
 
 const Reasoning = memo(({ reasoning }: ReasoningProps) => {
-  const { isExpanded, nextType } = useMessageContext();
+  const { isExpanded, nextType, isSubmitting, isLast } = useMessageContext();
   const reasoningText = useMemo(() => {
     return reasoning
       .replace(/^<think>\s*/, '')
@@ -32,7 +32,7 @@ const Reasoning = memo(({ reasoning }: ReasoningProps) => {
       }}
     >
       <div className="overflow-hidden">
-        <ThinkingContent isPart={true}>{reasoningText}</ThinkingContent>
+        <ThinkingContent isPart={true} isThinking={isLast && isSubmitting}>{reasoningText}</ThinkingContent>
       </div>
     </div>
   );

@@ -13,6 +13,7 @@ from bisheng.api.services.assistant_agent import AssistantAgent
 from bisheng.api.services.audit_log import AuditLogService
 from bisheng.api.v1.callback import AsyncGptsDebugCallbackHandler
 from bisheng.api.v1.schemas import ChatMessage, ChatResponse
+from bisheng.chat.stop import GenerationStopped, stop_registry
 from bisheng.chat.types import WorkType
 from bisheng.chat.tool_link_restore import (extract_code_interpreter_file_links,
                                             restore_tool_file_links, url_path_basename)
@@ -363,6 +364,7 @@ class ChatClient:
     async def stop_handle_message(self, message: Dict[any, any]):
         # Abort Streaming Output, Because the latest taskidis to abort the task.id, you can't cancel yourself
         logger.info(f'need stop agent, client_key: {self.client_key}, message: {message}')
+        stop_registry.stop(self.client_id, self.chat_id)
 
         # Processing function before abort
         thread_pool.cancel_task(self.task_ids[:-1])
@@ -399,6 +401,7 @@ class ChatClient:
             return
 
         try:
+            stop_registry.clear(self.client_id, self.chat_id)
             await self.send_response('processing', 'begin', '')
             # Empty the streaming queue to prevent contamination of the previous answer
             await self.clear_stream_queue()
@@ -459,6 +462,8 @@ class ChatClient:
             logger.info(f'gptsAgentOver assistant_id:{self.client_id} chat_id:{self.chat_id} question:{input_msg}')
             logger.info(f'gptsAgentOver assistant_id:{self.client_id} chat_id:{self.chat_id} answer:{answer}')
 
+        except GenerationStopped:
+            logger.info(f'gpts generation stopped client_key={self.client_key}')
         except BaseErrorCode as e:
             logger.exception('handle gpts message error: ')
             await self.send_response('system', 'start', '')

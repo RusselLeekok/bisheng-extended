@@ -574,6 +574,9 @@ export type BsConfig = {
     enabled: boolean;
     prompt: string;
   };
+  toolCalling?: {
+    enabled: boolean;
+  };
   host: '',
   linsight_invitation_code: boolean
   linsight_cache_dir: string

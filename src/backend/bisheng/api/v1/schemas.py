@@ -384,6 +384,10 @@ class WSPrompt(BaseModel):
     bingUrl: Optional[str] = None
 
 
+class WSToolCallingConfig(BaseModel):
+    enabled: bool = False
+
+
 class LinsightConfig(BaseModel):
     """
     Ideas Management Configuration
@@ -406,6 +410,7 @@ class WorkstationConfig(BaseModel):
     webSearch: Optional[WSPrompt] = None
     knowledgeBase: Optional[WSPrompt] = None
     fileUpload: Optional[WSPrompt] = None
+    toolCalling: Optional[WSToolCallingConfig] = Field(default_factory=WSToolCallingConfig)
     systemPrompt: Optional[str] = None
     applicationCenterWelcomeMessage: Optional[str] = Field(default='', max_length=1000,
                                                            pattern=r'^[\u4e00-\u9fff\w\s\.,;:!@#$%^&*()\-_=+\[\]{}|\\\'"<>/?`~·！￥（）【】、《》，。；：“”‘’？]+$',

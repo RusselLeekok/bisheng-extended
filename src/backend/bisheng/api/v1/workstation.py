@@ -1,11 +1,11 @@
-﻿import asyncio
+import asyncio
 import base64
 import json
 import time
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Optional, Union, List, Type, Tuple
+from typing import Any, Awaitable, Callable, Optional, Union, List, Type, Tuple
 from urllib.parse import unquote
 from uuid import uuid4
 
@@ -13,7 +13,8 @@ import aiofiles
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from langchain_core.documents import Document
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import StructuredTool
 from loguru import logger
 from sse_starlette import EventSourceResponse
 
@@ -32,6 +33,7 @@ from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum, Appl
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode import BaseErrorCode
 from bisheng.common.errcode.http_error import ServerError, UnAuthorizedError
+from bisheng.common.errcode.llm import ToolCallingNotEnabledError
 from bisheng.common.errcode.workstation import WebSearchToolNotFoundError, ConversationNotFoundError, \
     AgentAlreadyExistsError
 from bisheng.common.schemas.telemetry.event_data_schema import NewMessageSessionEventData, ApplicationAliveEventData, \
@@ -963,6 +965,353 @@ async def _iterative_web_search_context(
     return context_text, all_web_list
 
 
+def _has_knowledge_ids(use_knowledge_base: Any) -> bool:
+    if not use_knowledge_base:
+        return False
+    return bool(
+        getattr(use_knowledge_base, 'personal_knowledge_ids', None)
+        or getattr(use_knowledge_base, 'organization_knowledge_ids', None)
+    )
+
+
+def _model_tool_calling_enabled(llm: BishengLLM) -> bool:
+    model_config = llm.get_model_info_config() if hasattr(llm, 'get_model_info_config') else {}
+    return bool(model_config.get('enable_tool_calling', False))
+
+
+def _tool_calling_enabled(ws_config: WorkstationConfig, data: APIChatCompletion) -> bool:
+    if data.files:
+        return False
+    tool_calling = getattr(ws_config, 'toolCalling', None)
+    if not getattr(tool_calling, 'enabled', False):
+        return False
+    can_use_web_search = bool(
+        data.search_enabled
+        and ws_config.webSearch
+        and ws_config.webSearch.enabled
+    )
+    return can_use_web_search
+
+
+def _tool_call_args(tool_call: dict) -> dict:
+    args = tool_call.get('args') or tool_call.get('arguments') or {}
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except json.JSONDecodeError:
+            args = {'query': args}
+    if not isinstance(args, dict):
+        args = {'query': str(args)}
+    return args
+
+
+async def _run_iterative_web_search_for_tool(
+        llm: BishengLLM,
+        history_messages: list[BaseMessage],
+        original_question: str,
+        initial_query: str,
+        login_user: UserPayload,
+        on_search: Callable[[int, str, str], Awaitable[None]] | None = None,
+        max_rounds: int = 3,
+        per_round_results: int = 8,
+        max_total_chars: int = 60000) -> tuple[str, list[dict]]:
+    question = (original_question or '').strip()
+    initial_query = (initial_query or '').strip() or question
+    planner_question = question
+    if initial_query and initial_query != question:
+        planner_question = f'用户原始问题：{question}\n当前工具查询意图：{initial_query}'
+
+    searched_queries: list[str] = []
+    all_web_list: list[dict] = []
+    seen_urls: set[str] = set()
+    stop_reason = 'max_rounds_reached'
+
+    for round_index in range(1, max_rounds + 1):
+        if round_index == 1:
+            need_search = True
+            search_query = initial_query
+            reason = 'tool_initial_query'
+        else:
+            current_web_context = _format_web_search_context(all_web_list)
+            need_search, search_query, reason = await _plan_next_web_search(
+                llm=llm,
+                history_messages=history_messages,
+                question=planner_question,
+                searched_queries=searched_queries,
+                web_context=current_web_context,
+            )
+
+        logger.debug(
+            'daily_tool_web_iterative_plan round={} need_search={} query={} reason={}',
+            round_index, need_search, search_query[:200] if search_query else '', reason,
+        )
+
+        if not need_search:
+            stop_reason = reason or 'sufficient_context'
+            break
+        search_query = (search_query or '').strip()
+        if not search_query:
+            stop_reason = 'empty_query'
+            break
+        if search_query in searched_queries:
+            stop_reason = 'duplicate_query'
+            break
+
+        searched_queries.append(search_query)
+        if on_search:
+            await on_search(round_index, search_query, reason)
+        try:
+            _, round_web_list = await asyncio.wait_for(
+                webSearch(search_query, user_id=login_user.user_id, top_k=per_round_results),
+                timeout=20.0,
+            )
+        except asyncio.TimeoutError:
+            logger.warning('daily_tool_web_iterative_timeout round={} query={}', round_index, search_query)
+            continue
+
+        new_results = [r for r in round_web_list if r.get('url') and r['url'] not in seen_urls]
+        for r in new_results:
+            seen_urls.add(r['url'])
+        all_web_list.extend(new_results)
+
+        accumulated_chars = sum(len(r.get('snippet', '') or '') for r in all_web_list)
+        logger.debug(
+            'daily_tool_web_iterative_result round={} query={} raw_results={} new_results={} '
+            'total_results={} accumulated_chars={}',
+            round_index, search_query[:200], len(round_web_list), len(new_results),
+            len(all_web_list), accumulated_chars,
+        )
+
+        if accumulated_chars >= max_total_chars:
+            stop_reason = 'max_chars_reached'
+            break
+    else:
+        stop_reason = 'max_rounds_reached'
+
+    logger.debug(
+        'daily_tool_web_iterative_done stop_reason={} searched_count={} total_results={}',
+        stop_reason, len(searched_queries), len(all_web_list),
+    )
+
+    context_text = _format_web_search_context(all_web_list)
+    if max_total_chars > 0:
+        context_text = context_text[:max_total_chars]
+    if searched_queries:
+        query_summary = '\n'.join(f'- {query}' for query in searched_queries)
+        context_text = f'[web search queries]\n{query_summary}\n\n{context_text}'
+    return context_text, all_web_list
+
+
+def _tool_result_followup_prompt(tool_name: str) -> str:
+    if tool_name == 'web_search':
+        return (
+            '请基于刚才 web_search 的结果判断是否足够回答用户原始问题。'
+            '如果仍缺少关键信息、时效核验、来源交叉验证，或问题中的多个实体、地区、时间维度尚未覆盖，'
+            '请继续调用 web_search，并换用更具体、互补的 query。'
+            '如果信息已经足够，请停止调用工具并直接给出最终回答。不要解释这个判断过程。'
+        )
+    return ''
+
+
+async def _should_force_web_search(llm: BishengLLM, question: str) -> bool:
+    question = (question or '').strip()
+    if not question:
+        return False
+    try:
+        search_res = await llm.ainvoke(promptSearch % question)
+        return _is_web_search_needed(getattr(search_res, 'content', search_res))
+    except Exception as exc:
+        logger.debug('daily_tool_calling_force_search_decision_failed error={}', exc)
+        return False
+
+
+async def _run_daily_tool_calling(
+        llm: BishengLLM,
+        inputs: list[BaseMessage],
+        data: APIChatCompletion,
+        ws_config: WorkstationConfig,
+        login_user: UserPayload,
+        max_token: int,
+        max_steps: int = 6):
+    tools = []
+    web_list: list[dict] = []
+    source_documents = []
+
+    if data.search_enabled and ws_config.webSearch and ws_config.webSearch.enabled:
+        planner_history_messages = [
+            message for message in inputs
+            if not isinstance(message, (SystemMessage, ToolMessage))
+        ]
+        seen_web_urls: set[str] = set()
+        web_search_events: list[str] = []
+
+        async def web_search(query: str) -> str:
+            """联网搜索。用于查询最新事实、政策法规、具体数据、实时信息和外部网页信息。"""
+            async def on_search(round_index: int, search_query: str, reason: str) -> None:
+                if round_index <= 1:
+                    return
+                search_reason = (reason or '当前搜索结果不足以完整回答用户问题，需要补充核验。').strip()
+                web_search_events.append(
+                    f"🔎 正在补充联网搜索...\n   查询词: \"{search_query}\"\n   原因: {search_reason}\n"
+                )
+
+            search_context, search_results = await _run_iterative_web_search_for_tool(
+                llm=llm,
+                history_messages=planner_history_messages,
+                original_question=data.text,
+                initial_query=query,
+                login_user=login_user,
+                on_search=on_search,
+            )
+            new_results = [r for r in search_results if r.get('url') and r['url'] not in seen_web_urls]
+            for result in new_results:
+                seen_web_urls.add(result['url'])
+            web_list.extend(new_results)
+            return search_context or '未检索到相关网页结果。'
+
+        tools.append(StructuredTool.from_function(
+            coroutine=web_search,
+            name='web_search',
+            description=(
+                "联网搜索工具，用于检索互联网公开信息，获取最新、实时、准确、可验证的外部事实。"
+                "每一轮用户消息中，只要问题涉及事实性信息、最新动态、当前状态、政策法规、新闻事件、价格、"
+                "数据、时间安排、产品规格、技术版本、人物/公司/机构信息、网页内容、引用来源，"
+                "或模型知识可能过期、不确定、需要核验，就必须主动调用本工具。"
+                "即使上一轮已经搜索过，只要当前轮仍依赖外部事实或最新信息，也必须再次至少调用一次。"
+                "历史搜索结果只能作为理解上下文和优化搜索词的参考，不得直接替代当前轮搜索。"
+                "【检索词生成规则】如果用户当前提问非常简短或包含代词指代（如“国内能用吗”、“怎么买”、“好用吗”、“它是什么”等），"
+                "你必须结合前面的历史对话上下文，提炼出真正的核心实体与追问意图（例如将“国内能用吗”与先前讨论的“特斯拉 FSD”合并），"
+                "生成独立、具体、语义完整、适合搜索引擎检索的中文关键词作为 query 参数调用。严禁直接使用模糊的指代词作为搜索词。"
+            )
+        ))
+
+    if not tools:
+        res = await llm.ainvoke(inputs)
+        reasoning_content = (
+            res.additional_kwargs.get('reasoning_content')
+            or res.additional_kwargs.get('reasoning')
+            or ''
+        )
+        if reasoning_content:
+            yield 'reasoning', reasoning_content
+        if res.content:
+            yield 'text', res.content
+        yield 'final', res
+        yield 'metadata', (web_list, source_documents or None)
+        return
+
+    bound_llm = llm.bind_tools(tools)
+    tool_by_name = {tool.name: tool for tool in tools}
+    messages = list(inputs)
+    final_message: AIMessage | None = None
+
+    for step_index in range(max_steps):
+        result = await bound_llm.ainvoke(messages)
+        tool_calls = getattr(result, 'tool_calls', None) or []
+        reasoning_content = (
+            result.additional_kwargs.get('reasoning_content')
+            or result.additional_kwargs.get('reasoning')
+            or ''
+        )
+        if reasoning_content:
+            yield 'reasoning', reasoning_content
+
+        if not tool_calls:
+            if step_index == 0 and data.search_enabled and 'web_search' in tool_by_name:
+                forced_query = (data.text or '').strip()
+                if not await _should_force_web_search(llm, forced_query):
+                    final_message = result
+                    if result.content:
+                        yield 'text', result.content
+                    break
+                forced_tool_call_id = uuid4().hex
+                yield 'reasoning', f"🔍 正在联网搜索...\n   \"{forced_query}\"\n"
+                try:
+                    tool_result = await tool_by_name['web_search'].ainvoke({'query': forced_query})
+                    while web_search_events:
+                        yield 'reasoning', web_search_events.pop(0)
+                except Exception as exc:
+                    logger.exception('daily_tool_calling_forced_web_search_failed args={}', {'query': forced_query})
+                    tool_result = f'工具调用失败：{exc}'
+                messages.append(AIMessage(
+                    content='',
+                    tool_calls=[{
+                        'name': 'web_search',
+                        'args': {'query': forced_query},
+                        'id': forced_tool_call_id,
+                    }],
+                ))
+                messages.append(ToolMessage(
+                    name='web_search',
+                    content=str(tool_result),
+                    tool_call_id=forced_tool_call_id,
+                ))
+                followup_prompt = _tool_result_followup_prompt('web_search')
+                if followup_prompt:
+                    messages.append(HumanMessage(content=followup_prompt))
+                continue
+            final_message = result
+            if result.content:
+                yield 'text', result.content
+            break
+
+        if result.content:
+            yield 'reasoning', result.content + '\n'
+
+        for tool_call in tool_calls:
+            tool_name = tool_call.get('name')
+            args = _tool_call_args(tool_call)
+            query = args.get('query') or args.get('arguments') or args.get('prompt') or ''
+            if tool_name == 'web_search':
+                explain = f"🔍 正在联网搜索...\n   \"{query}\"\n"
+            else:
+                explain = f"⚙️ 正在调用工具 [{tool_name}]...\n   {args}\n"
+            yield 'reasoning', explain
+
+        messages.append(result)
+        followup_prompts = []
+        for tool_call in tool_calls:
+            tool_name = tool_call.get('name')
+            tool = tool_by_name.get(tool_name)
+            args = _tool_call_args(tool_call)
+            if not tool:
+                tool_result = f'未知工具：{tool_name}'
+            else:
+                try:
+                    tool_result = await tool.ainvoke(args)
+                    if tool_name == 'web_search':
+                        while web_search_events:
+                            yield 'reasoning', web_search_events.pop(0)
+                except Exception as exc:
+                    logger.exception('daily_tool_calling_tool_failed name={} args={}', tool_name, args)
+                    tool_result = f'工具调用失败：{exc}'
+            messages.append(ToolMessage(
+                name=tool_name or '',
+                content=str(tool_result),
+                tool_call_id=tool_call.get('id') or uuid4().hex,
+            ))
+            followup_prompt = _tool_result_followup_prompt(tool_name or '')
+            if followup_prompt:
+                followup_prompts.append(followup_prompt)
+        if followup_prompts:
+            messages.append(HumanMessage(content='\n'.join(followup_prompts)))
+
+    if final_message is None:
+        final_message = await llm.ainvoke(messages)
+        reasoning_content = (
+            final_message.additional_kwargs.get('reasoning_content')
+            or final_message.additional_kwargs.get('reasoning')
+            or ''
+        )
+        if reasoning_content:
+            yield 'reasoning', reasoning_content
+        if final_message.content:
+            yield 'text', final_message.content
+
+    yield 'final', final_message
+    yield 'metadata', (web_list, source_documents or None)
+
+
 def _format_web_search_context(all_web_list: list[dict]) -> str:
     """Format accumulated web search results for the final prompt."""
     parts = []
@@ -1498,8 +1847,14 @@ async def chat_completions(
             max_input_tokens = bisheng_settings.get_max_input_tokens()
             context_text = ''
             render_prompt = lambda context: data.text
+            daily_tool_calling_enabled = _tool_calling_enabled(wsConfig, data)
+            if daily_tool_calling_enabled and not _model_tool_calling_enabled(bishengllm):
+                model_name = getattr(bishengllm, 'model_name', None) or data.model
+                raise ToolCallingNotEnabledError(
+                    msg=f'模型「{model_name}」未开启 Tool calling，不能使用日常模式 Tool Calling'
+                )
             # Prepare prompt based on different modes (search, knowledge base, files)
-            if data.search_enabled:
+            if data.search_enabled and not daily_tool_calling_enabled:
                 stepId = f'step_${uuid4().hex}'
                 yield step_message(stepId, runId, index, f'msg_{uuid4().hex}')
                 index += 1
@@ -1654,6 +2009,15 @@ async def chat_completions(
                     extra['prompt'] = prompt
                 message.extra = json.dumps(extra, ensure_ascii=False)
                 await ChatMessageDao.ainsert_one(message)
+            elif daily_tool_calling_enabled:
+                extra = json.loads(message.extra) if message.extra else {}
+                extra['prompt'] = (
+                    append_current_time_to_prompt(data.text, current_time_prompt)
+                    if current_time_prompt else data.text
+                )
+                extra['tool_calling'] = True
+                message.extra = json.dumps(extra, ensure_ascii=False)
+                await ChatMessageDao.ainsert_one(message)
 
             if max_input_tokens > 0:
                 history_messages = _fit_history_messages(
@@ -1692,27 +2056,60 @@ async def chat_completions(
                 yield step_message(stepId, runId, index, f'msg_{uuid4().hex}')
                 index += 1
 
-            # Stream LLM response
-            async for chunk in bishengllm.astream(inputs):
-                content = chunk.content
-                reasoning_content = (
-                    chunk.additional_kwargs.get('reasoning_content')
-                    or chunk.additional_kwargs.get('reasoning')
-                    or ''
-                )
-                if reasoning_content:
-                    logger.info('workstation reasoning content: {}', reasoning_content)
+            if daily_tool_calling_enabled:
+                tool_web_list = []
+                tool_source_document = []
+                final_ai_msg = None
 
-                if content:
-                    final_res += content
-                    yield SSEResponse(event='on_message_delta',
-                                      data=delta(id=stepId,
-                                                 delta={'content': [{'type': 'text', 'text': content}]})).toString()
-                if reasoning_content:
-                    reasoning_res += reasoning_content
-                    yield SSEResponse(event='on_reasoning_delta',
-                                      data=delta(id=stepId, delta={
-                                          'content': [{'type': 'think', 'think': reasoning_content}]})).toString()
+                async for event_type, value in _run_daily_tool_calling(
+                    llm=bishengllm,
+                    inputs=inputs,
+                    data=data,
+                    ws_config=wsConfig,
+                    login_user=login_user,
+                    max_token=max_token,
+                ):
+                    if event_type == 'reasoning':
+                        reasoning_res += value
+                        yield SSEResponse(event='on_reasoning_delta',
+                                          data=delta(id=stepId, delta={
+                                              'content': [{'type': 'think', 'think': value}]})).toString()
+                    elif event_type == 'text':
+                        final_res += value
+                        yield SSEResponse(event='on_message_delta',
+                                          data=delta(id=stepId,
+                                                     delta={'content': [{'type': 'text', 'text': value}]})).toString()
+                    elif event_type == 'metadata':
+                        tool_web_list, tool_source_document = value
+                    elif event_type == 'final':
+                        final_ai_msg = value
+
+                if tool_web_list:
+                    web_list.extend(tool_web_list)
+                if tool_source_document:
+                    source_document = tool_source_document
+            else:
+                # Stream LLM response
+                async for chunk in bishengllm.astream(inputs):
+                    content = chunk.content
+                    reasoning_content = (
+                        chunk.additional_kwargs.get('reasoning_content')
+                        or chunk.additional_kwargs.get('reasoning')
+                        or ''
+                    )
+                    if reasoning_content:
+                        logger.info('workstation reasoning content: {}', reasoning_content)
+
+                    if content:
+                        final_res += content
+                        yield SSEResponse(event='on_message_delta',
+                                          data=delta(id=stepId,
+                                                     delta={'content': [{'type': 'text', 'text': content}]})).toString()
+                    if reasoning_content:
+                        reasoning_res += reasoning_content
+                        yield SSEResponse(event='on_reasoning_delta',
+                                          data=delta(id=stepId, delta={
+                                              'content': [{'type': 'think', 'think': reasoning_content}]})).toString()
 
             final_content_for_db = _build_final_content_for_db(final_res, reasoning_res, web_list)
 

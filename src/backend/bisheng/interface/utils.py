@@ -46,14 +46,14 @@ def try_setting_streaming_options(langchain_object, websocket):
         llm = langchain_object.llm_chain.llm
 
     if isinstance(llm, BaseLanguageModel):
+        stream_enabled = settings.get_from_db('llm_request').get(
+            'stream') if 'stream' in settings.get_from_db('llm_request') else ChatConfig.streaming
+        if websocket:
+            stream_enabled = True
         if hasattr(llm, 'streaming') and isinstance(llm.streaming, bool):
-            llm.streaming = settings.get_from_db('llm_request').get(
-                'stream') if 'stream' in settings.get_from_db(
-                'llm_request') else ChatConfig.streaming
+            llm.streaming = stream_enabled
         elif hasattr(llm, 'stream') and isinstance(llm.stream, bool):
-            llm.stream = settings.get_from_db('llm_request').get(
-                'stream') if 'stream' in settings.get_from_db(
-                'llm_request') else ChatConfig.streaming
+            llm.stream = stream_enabled
     return langchain_object
 
 
