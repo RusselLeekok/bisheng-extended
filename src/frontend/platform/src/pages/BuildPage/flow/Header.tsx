@@ -599,7 +599,7 @@ const useNodeEvent = (flow) => {
                         }
                     } else if (node.nodeId.startsWith('output') && node.type === 'input') {
                         !nodeLMap[node.branch] && inputNodeLs.push(node);
-                    } else if ((node.nodeId.startsWith('output') && node.type === 'choose') || node.nodeId.startsWith('condition')) {
+                    } else if ((node.nodeId.startsWith('output') && node.type === 'choose') || node.nodeId.startsWith('condition') || node.nodeId.startsWith('question_classifier')) {
                         !nodeLMap[node.branch] && branchNodeLs.push(node);
                     }
                     nodeLMap[node.branch] = true;
@@ -634,6 +634,14 @@ const useNodeEvent = (flow) => {
         const conditionOutputs = flow.nodes.reduce((res, node) => {
             if (node.data.type === "condition") {
                 node.data.group_params[0].params[0].value.forEach(item => {
+                    res.push({ name: node.data.name, nodeId: node.id, output: item.id });
+                });
+                res.push({ name: node.data.name, nodeId: node.id, output: "right_handle" });
+            } else if (node.data.type === "question_classifier") {
+                const classParam = node.data.group_params
+                    .flatMap(group => group.params || [])
+                    .find(param => param.key === "classes");
+                (classParam?.value || []).forEach(item => {
                     res.push({ name: node.data.name, nodeId: node.id, output: item.id });
                 });
                 res.push({ name: node.data.name, nodeId: node.id, output: "right_handle" });

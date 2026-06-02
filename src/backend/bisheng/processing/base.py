@@ -6,6 +6,7 @@ from loguru import logger
 from sqlmodel import select
 
 from bisheng.api.v1.callback import AsyncStreamingLLMCallbackHandler
+from bisheng.chat.stop import GenerationStopped
 from bisheng.core.database import get_sync_db_session
 from bisheng.database.models.message import ChatMessage
 from bisheng.processing.process import fix_memory_inputs, format_actions
@@ -84,6 +85,8 @@ async def get_result_and_steps(langchain_object, inputs: Union[dict, str], **kwa
         except Exception as exc:
             logger.exception(exc)
             thought = ''
+    except GenerationStopped:
+        raise
     except Exception as exc:
         logger.exception(exc)
         raise ValueError(f'Error: {str(exc)}') from exc

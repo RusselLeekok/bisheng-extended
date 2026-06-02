@@ -1,11 +1,12 @@
-﻿import asyncio
+import asyncio
 import base64
 import json
+import re
 import time
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Optional, Union, List, Type, Tuple
+from typing import Any, Awaitable, Callable, Optional, Union, List, Type, Tuple
 from urllib.parse import unquote
 from uuid import uuid4
 
@@ -13,7 +14,8 @@ import aiofiles
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, File, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from langchain_core.documents import Document
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.tools import StructuredTool
 from loguru import logger
 from sse_starlette import EventSourceResponse
 
@@ -32,6 +34,7 @@ from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum, Appl
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode import BaseErrorCode
 from bisheng.common.errcode.http_error import ServerError, UnAuthorizedError
+from bisheng.common.errcode.llm import ToolCallingNotEnabledError
 from bisheng.common.errcode.workstation import WebSearchToolNotFoundError, ConversationNotFoundError, \
     AgentAlreadyExistsError
 from bisheng.common.schemas.telemetry.event_data_schema import NewMessageSessionEventData, ApplicationAliveEventData, \
@@ -877,7 +880,7 @@ async def _iterative_web_search_context(
         response_message_id: str | None = None,
         max_rounds: int = 4,
         per_round_results: int = 8,
-        max_total_chars: int = 60000) -> tuple[str, list[dict]]:
+        max_total_chars: int = 60000) -> tuple[str, list[dict], list[str]]:
     """
     Iterative multi-round web search.
     Each round: LLM planner decides what to search, executes search, accumulates results.
@@ -960,14 +963,642 @@ async def _iterative_web_search_context(
     context_text = _format_web_search_context(all_web_list)
     if max_total_chars > 0:
         context_text = context_text[:max_total_chars]
-    return context_text, all_web_list
+    return context_text, all_web_list, searched_queries
+
+
+def _has_knowledge_ids(use_knowledge_base: Any) -> bool:
+    if not use_knowledge_base:
+        return False
+    return bool(
+        getattr(use_knowledge_base, 'personal_knowledge_ids', None)
+        or getattr(use_knowledge_base, 'organization_knowledge_ids', None)
+    )
+
+
+def _model_tool_calling_enabled(llm: BishengLLM) -> bool:
+    model_config = llm.get_model_info_config() if hasattr(llm, 'get_model_info_config') else {}
+    return bool(model_config.get('enable_tool_calling', False))
+
+
+def _tool_calling_enabled(ws_config: WorkstationConfig, data: APIChatCompletion) -> bool:
+    if data.files:
+        return False
+    tool_calling = getattr(ws_config, 'toolCalling', None)
+    if not getattr(tool_calling, 'enabled', False):
+        return False
+    can_use_web_search = bool(
+        data.search_enabled
+        and ws_config.webSearch
+        and ws_config.webSearch.enabled
+    )
+    return can_use_web_search
+
+
+def _tool_call_args(tool_call: dict) -> dict:
+    args = tool_call.get('args') or tool_call.get('arguments') or {}
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except json.JSONDecodeError:
+            args = {'query': args}
+    if not isinstance(args, dict):
+        args = {'query': str(args)}
+    return args
+
+
+async def _run_iterative_web_search_for_tool(
+        llm: BishengLLM,
+        history_messages: list[BaseMessage],
+        original_question: str,
+        initial_query: str,
+        login_user: UserPayload,
+        on_search: Callable[[int, str, str], Awaitable[None]] | None = None,
+        max_rounds: int = 3,
+        per_round_results: int = 8,
+        max_total_chars: int = 60000) -> tuple[str, list[dict], list[str]]:
+    question = (original_question or '').strip()
+    initial_query = (initial_query or '').strip() or question
+    planner_question = question
+    if initial_query and initial_query != question:
+        planner_question = f'用户原始问题：{question}\n当前工具查询意图：{initial_query}'
+
+    searched_queries: list[str] = []
+    all_web_list: list[dict] = []
+    seen_urls: set[str] = set()
+    stop_reason = 'max_rounds_reached'
+
+    for round_index in range(1, max_rounds + 1):
+        if round_index == 1:
+            need_search = True
+            search_query = initial_query
+            reason = 'tool_initial_query'
+        else:
+            current_web_context = _format_web_search_context(all_web_list)
+            need_search, search_query, reason = await _plan_next_web_search(
+                llm=llm,
+                history_messages=history_messages,
+                question=planner_question,
+                searched_queries=searched_queries,
+                web_context=current_web_context,
+            )
+
+        logger.debug(
+            'daily_tool_web_iterative_plan round={} need_search={} query={} reason={}',
+            round_index, need_search, search_query[:200] if search_query else '', reason,
+        )
+
+        if not need_search:
+            stop_reason = reason or 'sufficient_context'
+            break
+        search_query = (search_query or '').strip()
+        if not search_query:
+            stop_reason = 'empty_query'
+            break
+        if search_query in searched_queries:
+            stop_reason = 'duplicate_query'
+            break
+
+        searched_queries.append(search_query)
+        if on_search:
+            await on_search(round_index, search_query, reason)
+        try:
+            _, round_web_list = await asyncio.wait_for(
+                webSearch(search_query, user_id=login_user.user_id, top_k=per_round_results),
+                timeout=20.0,
+            )
+        except asyncio.TimeoutError:
+            logger.warning('daily_tool_web_iterative_timeout round={} query={}', round_index, search_query)
+            continue
+
+        new_results = [r for r in round_web_list if r.get('url') and r['url'] not in seen_urls]
+        for r in new_results:
+            seen_urls.add(r['url'])
+        all_web_list.extend(new_results)
+
+        accumulated_chars = sum(len(r.get('snippet', '') or '') for r in all_web_list)
+        logger.debug(
+            'daily_tool_web_iterative_result round={} query={} raw_results={} new_results={} '
+            'total_results={} accumulated_chars={}',
+            round_index, search_query[:200], len(round_web_list), len(new_results),
+            len(all_web_list), accumulated_chars,
+        )
+
+        if accumulated_chars >= max_total_chars:
+            stop_reason = 'max_chars_reached'
+            break
+    else:
+        stop_reason = 'max_rounds_reached'
+
+    logger.debug(
+        'daily_tool_web_iterative_done stop_reason={} searched_count={} total_results={}',
+        stop_reason, len(searched_queries), len(all_web_list),
+    )
+
+    context_text = _format_web_search_context(all_web_list)
+    if max_total_chars > 0:
+        context_text = context_text[:max_total_chars]
+    if searched_queries:
+        query_summary = '\n'.join(f'- {query}' for query in searched_queries)
+        context_text = f'[web search queries]\n{query_summary}\n\n{context_text}'
+    return context_text, all_web_list, searched_queries
+
+
+def _tool_result_followup_prompt(tool_name: str) -> str:
+    if tool_name == 'web_search':
+        return (
+            '请基于刚才 web_search 的结果判断是否足够回答用户原始问题。'
+            '如果仍缺少关键信息、时效核验、来源交叉验证，或问题中的多个实体、地区、时间维度尚未覆盖，'
+            '请继续调用 web_search，并换用更具体、互补的 query。'
+            '如果信息已经足够，请停止调用工具并直接给出最终回答。不要解释这个判断过程。\n\n'
+            + _web_search_answer_rules_prompt()
+        )
+    return ''
+
+
+def _web_search_answer_rules_prompt() -> str:
+    return (
+        '联网搜索回答规则：\n'
+        '- web_search 返回的每个结果格式为 [webpage $X begin]...[webpage $X end]，X 是网页编号。\n'
+        '- 回答中如引用某个网页，请在对应句子末尾使用 [citation:X]，不要包含 $。\n'
+        '- 如果一句话综合多个网页，请写成 [citation:1][citation:3]；不要把引用集中放在答案末尾。\n'
+        '- 只使用与用户问题直接相关的搜索结果，忽略无关内容。\n'
+        '- 优先综合多个相关网页，避免反复引用同一个网页。\n'
+        '- 如果搜索结果不足以确认事实，请明确说明不确定性。\n'
+        '- 列举类问题最多给出 10 个关键项，并提示用户可查看搜索来源获得完整信息。\n'
+        '- 长回答要结构化；分点时尽量控制在 5 个主点以内。\n'
+        '- 除非用户要求，否则回答语言与用户提问一致。\n'
+        '- 不要在正文单独列出搜索关键词，系统会记录实际检索 query。'
+    )
+
+
+async def _should_force_web_search(llm: BishengLLM, question: str) -> bool:
+    question = (question or '').strip()
+    if not question:
+        return False
+    try:
+        search_res = await llm.ainvoke(promptSearch % question)
+        return _is_web_search_needed(getattr(search_res, 'content', search_res))
+    except Exception as exc:
+        logger.debug('daily_tool_calling_force_search_decision_failed error={}', exc)
+        return False
+
+
+async def _run_daily_tool_calling(
+        llm: BishengLLM,
+        inputs: list[BaseMessage],
+        data: APIChatCompletion,
+        ws_config: WorkstationConfig,
+        login_user: UserPayload,
+        max_token: int,
+        max_steps: int = 6):
+    tools = []
+    web_list: list[dict] = []
+    web_search_queries: list[str] = []
+    source_documents = []
+
+    if data.search_enabled and ws_config.webSearch and ws_config.webSearch.enabled:
+        planner_history_messages = [
+            message for message in inputs
+            if not isinstance(message, (SystemMessage, ToolMessage))
+        ]
+        seen_web_urls: set[str] = set()
+        web_search_events: list[str] = []
+
+        async def web_search(query: str) -> str:
+            """联网搜索。用于查询最新事实、政策法规、具体数据、实时信息和外部网页信息。"""
+            async def on_search(round_index: int, search_query: str, reason: str) -> None:
+                if round_index <= 1:
+                    return
+                search_reason = (reason or '当前搜索结果不足以完整回答用户问题，需要补充核验。').strip()
+                web_search_events.append(
+                    f"🔎 正在补充联网搜索...\n   查询词: \"{search_query}\"\n   原因: {search_reason}\n"
+                )
+
+            search_context, search_results, searched_queries = await _run_iterative_web_search_for_tool(
+                llm=llm,
+                history_messages=planner_history_messages,
+                original_question=data.text,
+                initial_query=query,
+                login_user=login_user,
+                on_search=on_search,
+            )
+            for search_query in searched_queries:
+                if search_query not in web_search_queries:
+                    web_search_queries.append(search_query)
+            new_results = [r for r in search_results if r.get('url') and r['url'] not in seen_web_urls]
+            for result in new_results:
+                seen_web_urls.add(result['url'])
+            web_list.extend(new_results)
+            return search_context or '未检索到相关网页结果。'
+
+        tools.append(StructuredTool.from_function(
+            coroutine=web_search,
+            name='web_search',
+            description=(
+                "联网搜索工具，用于检索互联网公开信息，获取最新、实时、准确、可验证的外部事实。"
+                "每一轮用户消息中，只要问题涉及事实性信息、最新动态、当前状态、政策法规、新闻事件、价格、"
+                "数据、时间安排、产品规格、技术版本、人物/公司/机构信息、网页内容、引用来源，"
+                "或模型知识可能过期、不确定、需要核验，就必须主动调用本工具。"
+                "即使上一轮已经搜索过，只要当前轮仍依赖外部事实或最新信息，也必须再次至少调用一次。"
+                "历史搜索结果只能作为理解上下文和优化搜索词的参考，不得直接替代当前轮搜索。"
+                "【检索词生成规则】如果用户当前提问非常简短或包含代词指代（如“国内能用吗”、“怎么买”、“好用吗”、“它是什么”等），"
+                "你必须结合前面的历史对话上下文，提炼出真正的核心实体与追问意图（例如将“国内能用吗”与先前讨论的“特斯拉 FSD”合并），"
+                "生成独立、具体、语义完整、适合搜索引擎检索的中文关键词作为 query 参数调用。严禁直接使用模糊的指代词作为搜索词。"
+            )
+        ))
+
+    if not tools:
+        res = await llm.ainvoke(inputs)
+        reasoning_content = (
+            res.additional_kwargs.get('reasoning_content')
+            or res.additional_kwargs.get('reasoning')
+            or ''
+        )
+        if reasoning_content:
+            yield 'reasoning', reasoning_content
+        if res.content:
+            yield 'text', res.content
+        yield 'final', res
+        yield 'metadata', (web_list, source_documents or None, web_search_queries)
+        return
+
+    bound_llm = llm.bind_tools(tools)
+    tool_by_name = {tool.name: tool for tool in tools}
+    messages = list(inputs)
+    final_message: AIMessage | None = None
+
+    for step_index in range(max_steps):
+        result = await bound_llm.ainvoke(messages)
+        tool_calls = getattr(result, 'tool_calls', None) or []
+        reasoning_content = (
+            result.additional_kwargs.get('reasoning_content')
+            or result.additional_kwargs.get('reasoning')
+            or ''
+        )
+        if reasoning_content:
+            yield 'reasoning', reasoning_content
+
+        if not tool_calls:
+            if step_index == 0 and data.search_enabled and 'web_search' in tool_by_name:
+                forced_query = (data.text or '').strip()
+                if not await _should_force_web_search(llm, forced_query):
+                    final_message = result
+                    if result.content:
+                        yield 'text', result.content
+                    break
+                forced_tool_call_id = uuid4().hex
+                yield 'reasoning', f"🔍 正在联网搜索...\n   \"{forced_query}\"\n"
+                try:
+                    tool_result = await tool_by_name['web_search'].ainvoke({'query': forced_query})
+                    while web_search_events:
+                        yield 'reasoning', web_search_events.pop(0)
+                except Exception as exc:
+                    logger.exception('daily_tool_calling_forced_web_search_failed args={}', {'query': forced_query})
+                    tool_result = f'工具调用失败：{exc}'
+                messages.append(AIMessage(
+                    content='',
+                    tool_calls=[{
+                        'name': 'web_search',
+                        'args': {'query': forced_query},
+                        'id': forced_tool_call_id,
+                    }],
+                ))
+                messages.append(ToolMessage(
+                    name='web_search',
+                    content=str(tool_result),
+                    tool_call_id=forced_tool_call_id,
+                ))
+                followup_prompt = _tool_result_followup_prompt('web_search')
+                if followup_prompt:
+                    messages.append(HumanMessage(content=followup_prompt))
+                continue
+            final_message = result
+            if result.content:
+                yield 'text', result.content
+            break
+
+        if result.content:
+            yield 'reasoning', result.content + '\n'
+
+        for tool_call in tool_calls:
+            tool_name = tool_call.get('name')
+            args = _tool_call_args(tool_call)
+            query = args.get('query') or args.get('arguments') or args.get('prompt') or ''
+            if tool_name == 'web_search':
+                explain = f"🔍 正在联网搜索...\n   \"{query}\"\n"
+            else:
+                explain = f"⚙️ 正在调用工具 [{tool_name}]...\n   {args}\n"
+            yield 'reasoning', explain
+
+        messages.append(result)
+        followup_prompts = []
+        for tool_call in tool_calls:
+            tool_name = tool_call.get('name')
+            tool = tool_by_name.get(tool_name)
+            args = _tool_call_args(tool_call)
+            if not tool:
+                tool_result = f'未知工具：{tool_name}'
+            else:
+                try:
+                    tool_result = await tool.ainvoke(args)
+                    if tool_name == 'web_search':
+                        while web_search_events:
+                            yield 'reasoning', web_search_events.pop(0)
+                except Exception as exc:
+                    logger.exception('daily_tool_calling_tool_failed name={} args={}', tool_name, args)
+                    tool_result = f'工具调用失败：{exc}'
+            messages.append(ToolMessage(
+                name=tool_name or '',
+                content=str(tool_result),
+                tool_call_id=tool_call.get('id') or uuid4().hex,
+            ))
+            followup_prompt = _tool_result_followup_prompt(tool_name or '')
+            if followup_prompt:
+                followup_prompts.append(followup_prompt)
+        if followup_prompts:
+            messages.append(HumanMessage(content='\n'.join(followup_prompts)))
+
+    if final_message is None:
+        final_message = await llm.ainvoke(messages)
+        reasoning_content = (
+            final_message.additional_kwargs.get('reasoning_content')
+            or final_message.additional_kwargs.get('reasoning')
+            or ''
+        )
+        if reasoning_content:
+            yield 'reasoning', reasoning_content
+        if final_message.content:
+            yield 'text', final_message.content
+
+    yield 'final', final_message
+    yield 'metadata', (web_list, source_documents or None, web_search_queries)
+
+
+_WEB_EVIDENCE_CONFIDENCE = {
+    'exactQuote': 0.90,
+    'content_quote': 0.82,
+    'snippet_quote': 0.75,
+    'snippet_summary': 0.62,
+    'title_only_summary': 0.45,
+}
+
+
+def _clean_web_text(text: Any) -> str:
+    text = str(text or '')
+    text = re.sub(r'<[^>]+>', ' ', text)
+    text = re.sub(r'\s+', ' ', text)
+    return text.strip()
+
+
+def _truncate_web_text(text: str, max_chars: int = 300) -> str:
+    text = _clean_web_text(text)
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars].rstrip() + '...'
+
+
+def _web_keywords(*texts: Any) -> set[str]:
+    joined = ' '.join(_clean_web_text(text).lower() for text in texts if text)
+    words = re.findall(r'[\u4e00-\u9fff]{2,}|[a-zA-Z0-9][a-zA-Z0-9_-]{1,}', joined)
+    stop_words = {'http', 'https', 'www', 'com', 'cn', 'the', 'and', 'for', 'with'}
+    return {word for word in words if word not in stop_words}
+
+
+def _split_evidence_sentences(text: str) -> list[str]:
+    text = _clean_web_text(text)
+    if not text:
+        return []
+    return [
+        sentence.strip()
+        for sentence in re.split(r'(?<=[。！？!?；;])\s*|\n+', text)
+        if sentence.strip()
+    ]
+
+
+def _select_relevant_sentence(text: str, keywords: set[str]) -> str:
+    sentences = _split_evidence_sentences(text)
+    if not sentences:
+        return ''
+    if not keywords:
+        return sentences[0]
+
+    def score(sentence: str) -> int:
+        lowered = sentence.lower()
+        return sum(1 for keyword in keywords if keyword in lowered)
+
+    best = max(sentences, key=score)
+    return best if score(best) > 0 else ''
+
+
+def _build_web_evidence_item(result: dict, user_query: str, search_queries: list[str]) -> dict | None:
+    title = _clean_web_text(result.get('title'))
+    url = result.get('url') or ''
+    keywords = _web_keywords(user_query, title, *search_queries)
+
+    exact_quote = _clean_web_text(result.get('exactQuote') or result.get('exact_quote'))
+    if exact_quote:
+        return {
+            'url': url,
+            'title': title,
+            'quote_or_summary': _truncate_web_text(exact_quote),
+            'confidence': _WEB_EVIDENCE_CONFIDENCE['exactQuote'],
+            'source_type': 'exactQuote',
+        }
+
+    content_quote = _select_relevant_sentence(result.get('content') or '', keywords)
+    if content_quote:
+        return {
+            'url': url,
+            'title': title,
+            'quote_or_summary': _truncate_web_text(content_quote),
+            'confidence': _WEB_EVIDENCE_CONFIDENCE['content_quote'],
+            'source_type': 'content_quote',
+        }
+
+    snippet = _clean_web_text(result.get('snippet'))
+    snippet_quote = _select_relevant_sentence(snippet, keywords)
+    if snippet_quote:
+        return {
+            'url': url,
+            'title': title,
+            'quote_or_summary': _truncate_web_text(snippet_quote),
+            'confidence': _WEB_EVIDENCE_CONFIDENCE['snippet_quote'],
+            'source_type': 'snippet_quote',
+        }
+    if snippet:
+        return {
+            'url': url,
+            'title': title,
+            'quote_or_summary': _truncate_web_text(snippet),
+            'confidence': _WEB_EVIDENCE_CONFIDENCE['snippet_summary'],
+            'source_type': 'snippet_summary',
+        }
+    if title:
+        return {
+            'url': url,
+            'title': title,
+            'quote_or_summary': f'搜索结果标题显示：{_truncate_web_text(title, 180)}',
+            'confidence': _WEB_EVIDENCE_CONFIDENCE['title_only_summary'],
+            'source_type': 'title_only_summary',
+        }
+    return None
+
+
+def _build_web_metadata(user_query: str, web_list: list[dict] | dict | None,
+                        search_queries: list[str] | None = None) -> dict | list:
+    if isinstance(web_list, dict):
+        return web_list
+    if not web_list:
+        return []
+
+    retrieved_at = datetime.now().astimezone().isoformat()
+    normalized_queries: list[str] = []
+    for query in search_queries or []:
+        query = _clean_web_text(query)
+        if query and query not in normalized_queries:
+            normalized_queries.append(query)
+
+    search_results: list[dict] = []
+    evidence_by_url: dict[str, dict] = {}
+    seen_urls: set[str] = set()
+    for result in web_list:
+        if not isinstance(result, dict):
+            continue
+        url = result.get('url') or ''
+        if not url or url in seen_urls:
+            continue
+        seen_urls.add(url)
+        title = _clean_web_text(result.get('title'))
+        snippet = _truncate_web_text(result.get('snippet'), 500)
+        search_results.append({
+            'title': title,
+            'url': url,
+            'retrieved_at': retrieved_at,
+            'snippet': snippet,
+            'used': True,
+        })
+
+        evidence = _build_web_evidence_item(result, user_query, normalized_queries)
+        if evidence:
+            existing = evidence_by_url.get(url)
+            if not existing or evidence['confidence'] > existing['confidence']:
+                evidence_by_url[url] = evidence
+
+    return {
+        'user_query': user_query,
+        'search_queries': normalized_queries,
+        'search_results': search_results,
+        'evidence': list(evidence_by_url.values()),
+    }
+
+
+def _extract_web_metadata(content: str | None) -> dict | None:
+    if not content:
+        return None
+    match = re.search(r':::web\s*([\s\S]*?)\s*:::', content)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(1).strip())
+    except Exception:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _format_previous_web_evidence_block(web_metadata_list: list[dict], max_evidence: int = 6) -> str:
+    lines = []
+    evidence_count = 0
+    for metadata in web_metadata_list:
+        if evidence_count >= max_evidence:
+            break
+        user_query = _clean_web_text(metadata.get('user_query'))
+        search_queries = [
+            _clean_web_text(query)
+            for query in metadata.get('search_queries') or []
+            if _clean_web_text(query)
+        ]
+        evidence_list = metadata.get('evidence') or []
+        if not user_query and not search_queries and not evidence_list:
+            continue
+        lines.append(f'上一轮用户问题：{user_query or "未知"}')
+        if search_queries:
+            lines.append('上一轮实际检索：')
+            lines.extend(f'- {query}' for query in search_queries[:6])
+        if evidence_list:
+            lines.append('上一轮可复用证据：')
+            for evidence in evidence_list:
+                if evidence_count >= max_evidence:
+                    break
+                if not isinstance(evidence, dict):
+                    continue
+                quote = _truncate_web_text(evidence.get('quote_or_summary'), 260)
+                if not quote:
+                    continue
+                title = _clean_web_text(evidence.get('title'))
+                url = evidence.get('url') or ''
+                confidence = evidence.get('confidence')
+                source_type = evidence.get('source_type') or ''
+                detail = f'{evidence_count + 1}. {quote}'
+                if title:
+                    detail += f' 来源标题: {title}'
+                if url:
+                    detail += f' 来源: {url}'
+                if confidence is not None:
+                    detail += f' 置信度: {confidence}'
+                if source_type:
+                    detail += f' 类型: {source_type}'
+                lines.append(detail)
+                evidence_count += 1
+        lines.append('')
+    if not lines:
+        return ''
+    return (
+        '[previous web evidence]\n'
+        + '\n'.join(lines).strip()
+        + '\n[/previous web evidence]\n\n'
+        + '注意：以上是历史联网检索摘要，仅用于理解上下文；如果当前问题需要最新或新事实，仍应继续调用 web_search。\n\n'
+    )
+
+
+async def _load_previous_web_evidence_context(
+        conversation_id: str,
+        exclude_message_id: Any | None = None,
+        recent_assistant_messages: int = 6,
+        max_evidence: int = 6) -> str:
+    messages = await ChatMessageDao.aget_messages_by_chat_id(
+        conversation_id,
+        ['answer'],
+        recent_assistant_messages + 6,
+        newest_first=True,
+    )
+    metadata_list: list[dict] = []
+    for message in messages:
+        if _same_message_id(message.id, exclude_message_id):
+            continue
+        metadata = _extract_web_metadata(message.message)
+        if metadata:
+            metadata_list.append(metadata)
+        if len(metadata_list) >= recent_assistant_messages:
+            break
+    return _format_previous_web_evidence_block(
+        list(reversed(metadata_list)),
+        max_evidence=max_evidence,
+    )
 
 
 def _format_web_search_context(all_web_list: list[dict]) -> str:
     """Format accumulated web search results for the final prompt."""
     parts = []
     for i, r in enumerate(all_web_list):
-        parts.append(f'[webpage ${i} begin]\n{r.get("snippet", "")}\n[webpage ${i} end]')
+        snippet = (
+            r.get('exactQuote')
+            or r.get('exact_quote')
+            or r.get('content')
+            or r.get('snippet')
+            or r.get('title')
+            or ''
+        )
+        parts.append(f'[webpage ${i} begin]\n{snippet}\n[webpage ${i} end]')
     return "\n\n".join(parts)
 
 
@@ -1326,7 +1957,15 @@ async def webSearch(query: str, user_id: int, top_k: int = 6):
     search_list = search_list[:top_k]
     search_res = ""
     for index, one in enumerate(search_list):
-        search_res += f'[webpage ${index} begin]\n${one.get("snippet")}\n[webpage ${index} end]\n\n'
+        snippet = (
+            one.get('exactQuote')
+            or one.get('exact_quote')
+            or one.get('content')
+            or one.get('snippet')
+            or one.get('title')
+            or ''
+        )
+        search_res += f'[webpage ${index} begin]\n${snippet}\n[webpage ${index} end]\n\n'
     return search_res, search_list
 
 
@@ -1334,17 +1973,20 @@ async def getFileContent(filepath_local: str, file_name, invoke_user_id: int):
     """
     Get file contents
     """
-    raw_texts, _, _, _ = await knowledge_imp.async_read_chunk_text(
-        invoke_user_id,
-        filepath_local,
-        file_name,
-        ['\n\n', '\n'],
-        ['after', 'after'],
-        1000,
-        0,
+    from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest, TempFilePipeline
+
+    pipeline_result = await TempFilePipeline(FileParseRequest(
+        invoke_user_id=invoke_user_id,
+        input_file=filepath_local,
+        file_name=file_name,
+        separator=['\n\n', '\n'],
+        separator_rule=['after', 'after'],
+        chunk_size=1000,
+        chunk_overlap=0,
         excel_rule=ExcelRule(),
-        no_summary=True
-    )
+        no_summary=True,
+    )).arun()
+    raw_texts = pipeline_result.texts
     return knowledge_imp.KnowledgeUtils.chunk2promt(''.join(raw_texts), {'source': file_name})
 
 
@@ -1466,11 +2108,12 @@ async def chat_completions(
         logger.exception(f'Error in chat completions setup: {e}')
         return EventSourceResponse(iter([ServerError(exception=e).to_sse_event_instance()]))
 
-    def _build_final_content_for_db(final_res, reasoning_res, web_list):
+    def _build_final_content_for_db(final_res, reasoning_res, web_list, web_search_queries):
         if reasoning_res:
             final_res = ''':::thinking\n''' + reasoning_res + '''\n:::''' + final_res
         if web_list:
-            final_res = ''':::web\n''' + json.dumps(web_list, ensure_ascii=False) + '''\n:::''' + final_res
+            web_metadata = _build_web_metadata(data.text, web_list, web_search_queries)
+            final_res = ''':::web\n''' + json.dumps(web_metadata, ensure_ascii=False) + '''\n:::''' + final_res
         return final_res
 
     async def event_stream():
@@ -1478,6 +2121,7 @@ async def chat_completions(
 
         prompt = data.text
         web_list = []
+        web_search_queries = []
         error = False
         final_res = ''  # Accumulates the final response for the user
         reasoning_res = ''  # Accumulates the reasoning process
@@ -1495,8 +2139,14 @@ async def chat_completions(
             max_input_tokens = bisheng_settings.get_max_input_tokens()
             context_text = ''
             render_prompt = lambda context: data.text
+            daily_tool_calling_enabled = _tool_calling_enabled(wsConfig, data)
+            if daily_tool_calling_enabled and not _model_tool_calling_enabled(bishengllm):
+                model_name = getattr(bishengllm, 'model_name', None) or data.model
+                raise ToolCallingNotEnabledError(
+                    msg=f'模型「{model_name}」未开启 Tool calling，不能使用日常模式 Tool Calling'
+                )
             # Prepare prompt based on different modes (search, knowledge base, files)
-            if data.search_enabled:
+            if data.search_enabled and not daily_tool_calling_enabled:
                 stepId = f'step_${uuid4().hex}'
                 yield step_message(stepId, runId, index, f'msg_{uuid4().hex}')
                 index += 1
@@ -1506,7 +2156,7 @@ async def chat_completions(
 
                 if _is_web_search_needed(getattr(searchRes, 'content', searchRes)):
                     logger.debug(f'Web search needed for prompt: {data.text}')
-                    context_text, web_list = await _iterative_web_search_context(
+                    context_text, web_list, web_search_queries = await _iterative_web_search_context(
                         llm=bishengllm,
                         conversation_id=conversationId,
                         question=data.text,
@@ -1620,6 +2270,18 @@ async def chat_completions(
                     )
                 )[:-1]
 
+            previous_web_evidence_context = await _load_previous_web_evidence_context(
+                conversation_id=conversationId,
+                exclude_message_id=data.responseMessageId,
+            )
+            if previous_web_evidence_context:
+                render_prompt = (
+                    lambda context,
+                    base_render_prompt=render_prompt,
+                    previous_web_evidence_context=previous_web_evidence_context:
+                    previous_web_evidence_context + base_render_prompt(context)
+                )
+
             current_time_prompt = ''
             should_append_current_time = is_new_conv and not messages_contain_current_time_prompt(history_messages)
             if should_append_current_time:
@@ -1649,6 +2311,15 @@ async def chat_completions(
                     )
                 else:
                     extra['prompt'] = prompt
+                message.extra = json.dumps(extra, ensure_ascii=False)
+                await ChatMessageDao.ainsert_one(message)
+            elif daily_tool_calling_enabled:
+                extra = json.loads(message.extra) if message.extra else {}
+                extra['prompt'] = (
+                    append_current_time_to_prompt(data.text, current_time_prompt)
+                    if current_time_prompt else data.text
+                )
+                extra['tool_calling'] = True
                 message.extra = json.dumps(extra, ensure_ascii=False)
                 await ChatMessageDao.ainsert_one(message)
 
@@ -1689,29 +2360,67 @@ async def chat_completions(
                 yield step_message(stepId, runId, index, f'msg_{uuid4().hex}')
                 index += 1
 
-            # Stream LLM response
-            async for chunk in bishengllm.astream(inputs):
-                content = chunk.content
-                reasoning_content = (
-                    chunk.additional_kwargs.get('reasoning_content')
-                    or chunk.additional_kwargs.get('reasoning')
-                    or ''
-                )
-                if reasoning_content:
-                    logger.info('workstation reasoning content: {}', reasoning_content)
+            if daily_tool_calling_enabled:
+                tool_web_list = []
+                tool_source_document = []
+                tool_web_search_queries = []
+                final_ai_msg = None
 
-                if content:
-                    final_res += content
-                    yield SSEResponse(event='on_message_delta',
-                                      data=delta(id=stepId,
-                                                 delta={'content': [{'type': 'text', 'text': content}]})).toString()
-                if reasoning_content:
-                    reasoning_res += reasoning_content
-                    yield SSEResponse(event='on_reasoning_delta',
-                                      data=delta(id=stepId, delta={
-                                          'content': [{'type': 'think', 'think': reasoning_content}]})).toString()
+                async for event_type, value in _run_daily_tool_calling(
+                    llm=bishengllm,
+                    inputs=inputs,
+                    data=data,
+                    ws_config=wsConfig,
+                    login_user=login_user,
+                    max_token=max_token,
+                ):
+                    if event_type == 'reasoning':
+                        reasoning_res += value
+                        yield SSEResponse(event='on_reasoning_delta',
+                                          data=delta(id=stepId, delta={
+                                              'content': [{'type': 'think', 'think': value}]})).toString()
+                    elif event_type == 'text':
+                        final_res += value
+                        yield SSEResponse(event='on_message_delta',
+                                          data=delta(id=stepId,
+                                                     delta={'content': [{'type': 'text', 'text': value}]})).toString()
+                    elif event_type == 'metadata':
+                        tool_web_list, tool_source_document, tool_web_search_queries = value
+                    elif event_type == 'final':
+                        final_ai_msg = value
 
-            final_content_for_db = _build_final_content_for_db(final_res, reasoning_res, web_list)
+                if tool_web_list:
+                    web_list.extend(tool_web_list)
+                if tool_web_search_queries:
+                    for search_query in tool_web_search_queries:
+                        if search_query not in web_search_queries:
+                            web_search_queries.append(search_query)
+                if tool_source_document:
+                    source_document = tool_source_document
+            else:
+                # Stream LLM response
+                async for chunk in bishengllm.astream(inputs):
+                    content = chunk.content
+                    reasoning_content = (
+                        chunk.additional_kwargs.get('reasoning_content')
+                        or chunk.additional_kwargs.get('reasoning')
+                        or ''
+                    )
+                    if reasoning_content:
+                        logger.info('workstation reasoning content: {}', reasoning_content)
+
+                    if content:
+                        final_res += content
+                        yield SSEResponse(event='on_message_delta',
+                                          data=delta(id=stepId,
+                                                     delta={'content': [{'type': 'text', 'text': content}]})).toString()
+                    if reasoning_content:
+                        reasoning_res += reasoning_content
+                        yield SSEResponse(event='on_reasoning_delta',
+                                          data=delta(id=stepId, delta={
+                                              'content': [{'type': 'think', 'think': reasoning_content}]})).toString()
+
+            final_content_for_db = _build_final_content_for_db(final_res, reasoning_res, web_list, web_search_queries)
 
         except BaseErrorCode as e:
             error = True

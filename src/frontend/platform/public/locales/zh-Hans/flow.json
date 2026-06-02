@@ -105,6 +105,13 @@
   "addCondition": "添加条件",
   "addBranch": "添加分支",
   "conditionBranchCannotBeEmpty": "条件分支不可为空",
+  "questionClassifierClassesCannotBeEmpty": "分类分支不可为空",
+  "questionClassifierClassLabelPlaceholder": "分类标题",
+  "questionClassifierClassDescPlaceholder": "描述该分类的匹配场景",
+  "questionClassifierClassDescLabel": "场景描述",
+  "questionClassifierAddClass": "添加分类",
+  "questionClassifierClass": "分类",
+  "questionClassifierElseTip": "当以上分类条件均不匹配时，将执行此分支",
   "maxOptionsError": "最多添加 30 个选项",
   "emptyOptionError": "选项内容不可为空",
   "duplicateOptionError": "选项内容重复",
@@ -734,6 +741,35 @@
     "condition": {
       "name": "条件分支",
       "description": "根据条件表达式执行不同的分支。"
+    },
+    "question_classifier": {
+      "name": "问题分类器",
+      "description": "使用大模型对用户输入进行分类，并按分类结果执行不同分支。",
+      "分类设置": "分类设置",
+      "输出": "输出",
+      "input_text": {
+        "label": "输入变量",
+        "placeholder": "请选择需要分类的文本变量"
+      },
+      "model_id": {
+        "label": "模型",
+        "placeholder": "请在模型管理中配置 LLM 模型"
+      },
+      "temperature": {
+        "label": "温度"
+      },
+      "instruction": {
+        "label": "分类指令",
+        "placeholder": "可选，填写分类规则或边界说明",
+        "help": "用于补充说明分类判断标准，帮助模型在多个分类之间做出选择。"
+      },
+      "classes": {
+        "label": "分类"
+      },
+      "output": {
+        "label": "输出变量",
+        "help": "输出 class_name 和 class_label。"
+      }
     },
     "end": {
       "name": "结束",

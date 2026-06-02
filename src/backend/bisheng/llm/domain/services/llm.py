@@ -47,7 +47,11 @@ class LLMService:
         for one in llm_models:
             if one.server_id not in server_dicts:
                 server_dicts[one.server_id] = []
-            server_dicts[one.server_id].append(LLMModelInfo(**one.model_dump(exclude={'config'})))
+            model_info = LLMModelInfo(**one.model_dump(exclude={'config'}))
+            model_info.config = {
+                'enable_tool_calling': (one.config or {}).get('enable_tool_calling', False)
+            }
+            server_dicts[one.server_id].append(model_info)
 
         for one in ret:
             one.models = server_dicts.get(one.id, [])

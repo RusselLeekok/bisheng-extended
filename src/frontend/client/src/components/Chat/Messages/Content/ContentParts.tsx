@@ -150,6 +150,8 @@ const ContentParts = memo(
                   partIndex: idx,
                   isExpanded,
                   nextType: content[idx + 1]?.type,
+                  isSubmitting,
+                  isLast,
                 }}
               >
                 <Part

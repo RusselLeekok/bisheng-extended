@@ -789,7 +789,9 @@ class LinsightWorkbenchImpl:
         """
         # Read file contents
         try:
-            texts, _, parse_type, _ = await async_read_chunk_text(
+            from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest, TempFilePipeline
+
+            pipeline_result = await TempFilePipeline(FileParseRequest(
                 invoke_user_id=invoke_user_id,
                 input_file=file_path,
                 file_name=original_filename,
@@ -797,8 +799,10 @@ class LinsightWorkbenchImpl:
                 separator_rule=['after', 'after'],
                 chunk_size=1000,
                 chunk_overlap=100,
-                no_summary=True
-            )
+                no_summary=True,
+            )).arun()
+            texts = pipeline_result.texts
+            parse_type = pipeline_result.parse_type
 
             # BuatmarkdownContents
             markdown_content = "\n".join(texts)

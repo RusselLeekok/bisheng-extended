@@ -8,6 +8,7 @@ import ChatFile from "./ChatFile";
 import MessageButtons from "./MessageButtons";
 import MessageSource from "./MessageSource";
 import useLocalize from "~/hooks/useLocalize";
+import { ThinkingContent } from "~/components/Artifacts/Thinking";
 
 
 export const ReasoningLog = ({ loading, msg = '' }) => {
@@ -44,12 +45,10 @@ export const ReasoningLog = ({ loading, msg = '' }) => {
                         <span>{t('com_bs_reasoning_done')}</span>
                     </div>
                 }
-                <ChevronDown className={open && 'rotate-180'} />
+                <ChevronDown className={open ? 'rotate-180' : ''} />
             </div>
             <div className={cn('bg-[#F5F6F8] dark:bg-[#313336] px-4 py-2 overflow-hidden text-sm ', open ? 'h-auto' : 'h-0 p-0')}>
-                {msg.split('\n').map((line, index) => (
-                    <p className="text-md mb-1 text-muted-foreground" key={index}>{line}</p>
-                ))}
+                <ThinkingContent isPart={true} isThinking={loading}>{msg}</ThinkingContent>
             </div>
         </div>
     </div>

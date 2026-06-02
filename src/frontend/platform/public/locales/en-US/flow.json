@@ -105,6 +105,13 @@
   "addCondition": "Add Condition",
   "addBranch": "Add Branch",
   "conditionBranchCannotBeEmpty": "Condition branch cannot be empty",
+  "questionClassifierClassesCannotBeEmpty": "Classification branches cannot be empty",
+  "questionClassifierClassLabelPlaceholder": "Class title",
+  "questionClassifierClassDescPlaceholder": "Describe when this class should match",
+  "questionClassifierClassDescLabel": "Scenario Description",
+  "questionClassifierAddClass": "Add Class",
+  "questionClassifierClass": "Class",
+  "questionClassifierElseTip": "Executed when no other classes match",
   "maxOptionsError": "You can add up to 30 options",
   "emptyOptionError": "Option content cannot be empty",
   "duplicateOptionError": "Option content is duplicate",
@@ -710,6 +717,35 @@
     "condition": {
       "name": "Condition",
       "description": "Executes different branches based on a condition expression."
+    },
+    "question_classifier": {
+      "name": "Question Classifier",
+      "description": "Uses an LLM to classify user input and route to different branches.",
+      "分类设置": "Classification Settings",
+      "输出": "Output",
+      "input_text": {
+        "label": "Input Variable",
+        "placeholder": "Select the text variable to classify"
+      },
+      "model_id": {
+        "label": "Model",
+        "placeholder": "Configure an LLM model"
+      },
+      "temperature": {
+        "label": "Temperature"
+      },
+      "instruction": {
+        "label": "Instruction",
+        "placeholder": "Optional classification rules or boundary descriptions",
+        "help": "Additional instructions for the model when deciding among classes."
+      },
+      "classes": {
+        "label": "Classes"
+      },
+      "output": {
+        "label": "Output Variables",
+        "help": "Stores class_name and class_label."
+      }
     },
     "end": {
       "name": "End",

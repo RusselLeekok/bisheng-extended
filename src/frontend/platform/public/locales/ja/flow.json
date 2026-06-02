@@ -103,6 +103,13 @@
   "addCondition": "条件を追加",
   "addBranch": "分岐を追加",
   "conditionBranchCannotBeEmpty": "条件分岐は空にできません",
+  "questionClassifierClassesCannotBeEmpty": "分類分岐は空にできません",
+  "questionClassifierClassLabelPlaceholder": "分類タイトル",
+  "questionClassifierClassDescPlaceholder": "この分類に該当する条件を説明してください",
+  "questionClassifierClassDescLabel": "シナリオ説明",
+  "questionClassifierAddClass": "分類を追加",
+  "questionClassifierClass": "分類",
+  "questionClassifierElseTip": "他のどの分類にも一致しない場合に実行されます",
   "maxOptionsError": "最大で30個のオプションを追加できます",
   "emptyOptionError": "オプション内容は空にできません",
   "duplicateOptionError": "オプション内容が重複しています",
@@ -701,6 +708,35 @@
     "condition": {
       "name": "条件分岐",
       "description": "条件式に基づいて異なる分岐を実行します。"
+    },
+    "question_classifier": {
+      "name": "質問分類器",
+      "description": "LLM を使ってユーザー入力を分類し、分類結果に応じて分岐します。",
+      "分类设置": "分類設定",
+      "输出": "出力",
+      "input_text": {
+        "label": "入力変数",
+        "placeholder": "分類するテキスト変数を選択してください"
+      },
+      "model_id": {
+        "label": "モデル",
+        "placeholder": "LLM モデルを設定してください"
+      },
+      "temperature": {
+        "label": "温度"
+      },
+      "instruction": {
+        "label": "分類指示",
+        "placeholder": "任意。分類ルールや境界条件を入力してください",
+        "help": "モデルが分類を選択するための補足指示です。"
+      },
+      "classes": {
+        "label": "分類"
+      },
+      "output": {
+        "label": "出力変数",
+        "help": "class_name と class_label を出力します。"
+      }
     },
     "end": {
       "name": "終了",

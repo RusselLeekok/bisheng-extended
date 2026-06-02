@@ -5,6 +5,8 @@ type MessageContext = {
   partIndex?: number;
   isExpanded: boolean;
   conversationId?: string | null;
+  isSubmitting?: boolean;
+  isLast?: boolean;
 };
 
 export const MessageContext = createContext<MessageContext>({} as MessageContext);

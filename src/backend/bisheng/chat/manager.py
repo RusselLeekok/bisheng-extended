@@ -17,6 +17,7 @@ from bisheng.api.v1.schemas import ChatMessage, ChatResponse, FileResponse
 from bisheng.chat.client import ChatClient
 from bisheng.chat.clients.workflow_client import WorkflowClient
 from bisheng.chat.types import IgnoreException, WorkType
+from bisheng.chat.stop import stop_registry
 from bisheng.chat.utils import process_node_data
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum, ApplicationTypeEnum
 from bisheng.common.dependencies.user_deps import UserPayload
@@ -619,6 +620,7 @@ class ChatManager:
             step_resp.intermediate_steps = 'File parsing complete, start generating report'
             await self.send_json(client_id, chat_id, step_resp)
         elif payload.get('action') == 'stop':
+            stop_registry.stop(client_id, chat_id)
             action = 'stop'
         elif 'action' in payload:
             action = 'autogen'

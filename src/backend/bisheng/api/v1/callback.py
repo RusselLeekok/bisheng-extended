@@ -13,6 +13,7 @@ from langchain.schema.messages import BaseMessage
 from langchain_core.messages import ToolMessage
 
 from bisheng.api.v1.schemas import ChatResponse
+from bisheng.chat.stop import GenerationStopped, stop_registry
 from bisheng.database.models.message import ChatMessage as ChatMessageModel
 from bisheng.database.models.message import ChatMessageDao
 from loguru import logger
@@ -32,6 +33,7 @@ class AsyncStreamingLLMCallbackHandler(AsyncCallbackHandler):
         self.flow_id = flow_id
         self.chat_id = chat_id
         self.user_id = user_id
+        self.raise_error = True
 
         # Cache for tool calls intool_endWhen stitching the start and end together, store it in the database
         self.tool_cache = {}
@@ -45,7 +47,12 @@ class AsyncStreamingLLMCallbackHandler(AsyncCallbackHandler):
         # Queue for Streaming Output
         self.stream_queue: Queue = kwargs.get('stream_queue')
 
+    def _raise_if_stopped(self) -> None:
+        if stop_registry.stopped(self.flow_id, self.chat_id):
+            raise GenerationStopped(f'generation stopped flow_id={self.flow_id} chat_id={self.chat_id}')
+
     async def on_llm_new_token(self, token: str, **kwargs: Any) -> None:
+        self._raise_if_stopped()
         chunk = kwargs.get('chunk')
         # azureOccasionally returns aNone
         if token is None and chunk is None:
@@ -85,6 +92,9 @@ class AsyncStreamingLLMCallbackHandler(AsyncCallbackHandler):
 
     async def on_llm_error(self, error: Union[Exception, KeyboardInterrupt], **kwargs: Any) -> Any:
         """Run when LLM errors."""
+        if isinstance(error, GenerationStopped):
+            logger.info(f'on_llm_error generation stopped flow_id={self.flow_id} chat_id={self.chat_id}')
+            return
         logger.debug(f'on_llm_error error={error} kwargs={kwargs}')
 
     async def on_chain_start(self, serialized: Dict[str, Any], inputs: Dict[str, Any],
@@ -274,10 +284,16 @@ class StreamingLLMCallbackHandler(BaseCallbackHandler):
         self.flow_id = flow_id
         self.chat_id = chat_id
         self.user_id = user_id
+        self.raise_error = True
 
         self.stream_queue: Queue = kwargs.get('stream_queue')
 
+    def _raise_if_stopped(self) -> None:
+        if stop_registry.stopped(self.flow_id, self.chat_id):
+            raise GenerationStopped(f'generation stopped flow_id={self.flow_id} chat_id={self.chat_id}')
+
     def on_llm_new_token(self, token: str, **kwargs: Any) -> None:
+        self._raise_if_stopped()
         # azureOccasionally returns aNone
         if token is None:
             return
@@ -472,6 +488,9 @@ class AsyncGptsDebugCallbackHandler(AsyncGptsLLMCallbackHandler):
 
     async def on_llm_error(self, error: Union[Exception, KeyboardInterrupt], **kwargs: Any) -> Any:
         """Run when LLM errors."""
+        if isinstance(error, GenerationStopped):
+            logger.info(f'on_llm_error generation stopped flow_id={self.flow_id} chat_id={self.chat_id}')
+            return
         logger.debug(f'on_llm_error error={error} kwargs={kwargs}')
         resp = ChatResponse(type='end',
                             category='processing',

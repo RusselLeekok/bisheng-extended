@@ -11,6 +11,7 @@ from sqlmodel import select
 
 from bisheng.api.utils import build_input_keys_response
 from bisheng.api.v1.schemas import ChatMessage, ChatResponse
+from bisheng.chat.stop import GenerationStopped, stop_registry
 from bisheng.chat.manager import ChatManager
 from bisheng.chat.utils import judge_source, process_graph, process_source_document
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum, ApplicationTypeEnum
@@ -53,6 +54,7 @@ class Handler:
             if action not in self.handler_dict:
                 raise Exception(f'unknown action {action}')
             if action != 'stop':
+                stop_registry.clear(client_id, chat_id)
                 # Empty the streaming output queue to prevent the previous answer from contaminating this answer
                 while not self.stream_queue.empty():
                     self.stream_queue.get()
@@ -79,6 +81,7 @@ class Handler:
     async def process_stop(self, session: ChatManager, client_id: str, chat_id: str, payload: Dict,
                            user_id):
         key = get_cache_key(client_id, chat_id)
+        stop_registry.stop(client_id, chat_id)
         langchain_object = session.in_memory_cache.get(key)
         action = payload.get('action')
         if isinstance(langchain_object, AutoGenChain):
@@ -267,6 +270,12 @@ class Handler:
             #     questions = self.recommend_question(langchain_object,
             #                                         langchain_object.memory.buffer)
 
+        except GenerationStopped:
+            logger.info(f'generation stopped key={key}')
+            await self.flush_break_answer(session, client_id, chat_id, user_id)
+            close_resp = ChatResponse(type='close', user_id=user_id)
+            await session.send_json(client_id, chat_id, close_resp)
+            return
         except Exception as e:
             # Log stack trace
             logger.exception(e)
@@ -329,6 +338,44 @@ class Handler:
             )
 
         return result
+
+    async def flush_break_answer(self, session: ChatManager, client_id: str, chat_id: str,
+                                 user_id: int = None):
+        answer = ''
+        reasoning_answer = ''
+        while not self.stream_queue.empty():
+            msg = self.stream_queue.get()
+            if msg.get('type') == 'answer':
+                answer += msg.get('content', '')
+            elif msg.get('type') == 'reasoning':
+                reasoning_answer += msg.get('content', '')
+        if reasoning_answer.strip():
+            chat_message = ChatMessageDB(flow_id=client_id, chat_id=chat_id,
+                                         message=reasoning_answer,
+                                         category='answer',
+                                         type='end',
+                                         user_id=user_id,
+                                         remark='break_answer',
+                                         is_bot=True)
+            if chat_id:
+                db_message = ChatMessageDao.insert_one(chat_message)
+                await session.send_json(client_id, chat_id,
+                                        ChatMessage(**db_message.model_dump(),
+                                                    message_id=db_message.id), add=False)
+
+        if answer.strip():
+            chat_message = ChatMessageDB(flow_id=client_id, chat_id=chat_id,
+                                         message=answer,
+                                         category='answer',
+                                         type='end',
+                                         user_id=user_id,
+                                         remark='break_answer',
+                                         is_bot=True)
+            if chat_id:
+                db_message = ChatMessageDao.insert_one(chat_message)
+                await session.send_json(client_id, chat_id,
+                                        ChatMessage(**db_message.model_dump(),
+                                                    message_id=db_message.id), add=False)
 
     async def process_file(self, session: ChatManager, client_id: str, chat_id: str, payload: dict,
                            user_id: int):

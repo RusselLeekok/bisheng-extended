@@ -274,12 +274,26 @@ class InputNode(BaseNode):
         metadatas = []
         try:
             file_rule = FileProcessBase(knowledge_id=0)
-            texts, metadatas, _, _ = read_chunk_text(self.user_id, filepath, file_name, file_rule.separator,
-                                                     file_rule.separator_rule,
-                                                     file_rule.chunk_size, 0, None,
-                                                     file_rule.retain_images, file_rule.enable_formula,
-                                                     file_rule.force_ocr,
-                                                     file_rule.filter_page_header_footer, file_rule.excel_rule)
+            from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest, TempFilePipeline
+
+            pipeline_result = TempFilePipeline(FileParseRequest(
+                invoke_user_id=self.user_id,
+                input_file=filepath,
+                file_name=file_name,
+                separator=file_rule.separator,
+                separator_rule=file_rule.separator_rule,
+                chunk_size=file_rule.chunk_size,
+                chunk_overlap=0,
+                knowledge_id=None,
+                retain_images=file_rule.retain_images,
+                enable_formula=file_rule.enable_formula,
+                force_ocr=file_rule.force_ocr,
+                filter_page_header_footer=file_rule.filter_page_header_footer,
+                excel_rule=file_rule.excel_rule,
+                no_summary=True,
+            )).run()
+            texts = pipeline_result.texts
+            metadatas = pipeline_result.metadatas
         except KnowledgeFileNotSupportedError as e:
             logger.warning('input node file type is not support')
             pass

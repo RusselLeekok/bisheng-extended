@@ -128,7 +128,7 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
 
     // 动态计算节点宽度类名
     const nodeWidthClass = useMemo(() => {
-        const baseClasses = ['condition', 'variable_assign'];
+        const baseClasses = ['condition', 'question_classifier', 'variable_assign'];
 
         if (hasKnowledgeSearchEnabled) {
             baseClasses.push('rag');
@@ -298,7 +298,7 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
                                 <span className='truncate block min-h-4'>{node.name}</span>
                             </EditText>
                         </div>
-                        {!['output', 'condition', 'end'].includes(node.type) && <div
+                        {!['output', 'condition', 'question_classifier', 'end'].includes(node.type) && <div
                             className='absolute -right-1 -top-1 cursor-pointer p-2'
                             onClick={() => {
                                 setExpend(!expend)
@@ -324,7 +324,7 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
                 </div>
                 {/* body */}
                 <div className='-nowheel bg-[#F7F8FB] dark:bg-background pb-5 rounded-b-[20px]'>
-                    <div className={expend || ['output', 'condition', 'end'].includes(node.type) ? `` : 'h-0 overflow-hidden'}>
+                    <div className={expend || ['output', 'condition', 'question_classifier', 'end'].includes(node.type) ? `` : 'h-0 overflow-hidden'}>
                         {node.tab && <NodeTabs
                             data={node}
                             onChange={(val) => {
@@ -372,7 +372,7 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
                     node.type !== 'start' && <CustomHandle isLeft node={node} />
                 }
                 {
-                    !['condition', 'output', 'end'].includes(node.type) && <CustomHandle node={node} />
+                    !['condition', 'question_classifier', 'output', 'end'].includes(node.type) && <CustomHandle node={node} />
                 }
             </div>
 

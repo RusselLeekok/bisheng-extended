@@ -11,9 +11,10 @@ import { getWorkstationConfigApi, setWorkstationConfigApi } from "@/controllers/
 import { captureAndAlertRequestErrorHoc } from "@/controllers/request";
 import { t } from "i18next";
 import { Settings } from "lucide-react";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { useModel } from "@/pages/ModelPage/manage";
 import WebSearchForm from "../tools/builtInTool/WebSearchFrom";
 import { FormInput } from "./FormInput";
 import { IconUploadSection } from "./IconUploadSection";
@@ -22,6 +23,14 @@ import Preview from "./Preview";
 import { ToggleSection } from "./ToggleSection";
 import { WebSearchConfig } from "./WebSearchConfig";
 
+const findModelOption = (options, modelId) => {
+    const id = String(modelId)
+    for (const group of options || []) {
+        const match = (group.children || []).find((item) => String(item.value) === id)
+        if (match) return match
+    }
+    return null
+}
 
 export interface FormErrors {
     sidebarSlogan: string;
@@ -107,6 +116,9 @@ export interface ChatConfigForm {
         enabled: boolean;
         prompt: string;
     };
+    toolCalling: {
+        enabled: boolean;
+    };
 }
 export default function index({ formData: parentFormData, setFormData: parentSetFormData }) {
     const sidebarSloganRef = useRef<HTMLDivElement>(null);
@@ -148,6 +160,67 @@ export default function index({ formData: parentFormData, setFormData: parentSet
         modelRefs.current = modelRefs.current.slice(0, formData.models.length);
     }, [formData.models]);
     const [webSearchDialogOpen, setWebSearchDialogOpen] = useState(false);
+    const { llmOptions, isLoading: isModelLoading, isFetching: isModelFetching } = useModel();
+    const toolCallingModelStatus = useMemo(() => {
+        if (isModelLoading || isModelFetching) {
+            return {
+                disabled: true,
+                description: '正在读取模型 Tool calling 能力配置。',
+                canAutoDisable: false
+            };
+        }
+
+        const selectedModels = (formData.models || []).filter(model => model.id);
+        if (!selectedModels.length) {
+            return {
+                disabled: true,
+                description: '请先添加模型，并在模型配置中开启 Tool calling 后再启用该模式。',
+                canAutoDisable: true
+            };
+        }
+
+        const missingModels = selectedModels.filter(model => !findModelOption(llmOptions, model.id));
+        if (missingModels.length > 0) {
+            const names = missingModels.map(model => model.displayName || model.id).join('、');
+            return {
+                disabled: true,
+                description: `模型「${names}」未在可用模型列表中，请确认模型已保存并处于在线状态。`,
+                canAutoDisable: false
+            };
+        }
+
+        const unsupportedModels = selectedModels.filter(model => {
+            const option = findModelOption(llmOptions, model.id);
+            return !option?.config?.enable_tool_calling;
+        });
+
+        if (unsupportedModels.length > 0) {
+            const names = unsupportedModels.map(model => {
+                const option = findModelOption(llmOptions, model.id);
+                return model.displayName || option?.label || model.id;
+            }).join('、');
+            return {
+                disabled: true,
+                description: `模型「${names}」未开启 Tool calling，请先在模型配置中开启后再启用该模式。`,
+                canAutoDisable: true
+            };
+        }
+
+        return {
+            disabled: false,
+            description: '开启后，联网搜索将作为模型可主动调用的工具执行，知识库仍按原流程预检索。',
+            canAutoDisable: false
+        };
+    }, [formData.models, isModelFetching, isModelLoading, llmOptions]);
+
+    useEffect(() => {
+        if (toolCallingModelStatus.canAutoDisable && toolCallingModelStatus.disabled && formData.toolCalling?.enabled) {
+            setFormData(prev => ({
+                ...prev,
+                toolCalling: { ...prev.toolCalling, enabled: false }
+            }));
+        }
+    }, [formData.toolCalling?.enabled, setFormData, toolCallingModelStatus.canAutoDisable, toolCallingModelStatus.disabled]);
     // Redirect non-admin users
     const { user } = useContext(userContext);
     const navigate = useNavigate()
@@ -362,6 +435,16 @@ export default function index({ formData: parentFormData, setFormData: parentSet
                             </div>
                         </ToggleSection> */}
                         <ToggleSection
+                            title="Tool Calling 模式"
+                            enabled={formData.toolCalling?.enabled || false}
+                            disabled={toolCallingModelStatus.disabled}
+                            description={toolCallingModelStatus.description}
+                            onToggle={(enabled) => setFormData(prev => ({
+                                ...prev,
+                                toolCalling: { ...prev.toolCalling, enabled }
+                            }))}
+                        >{null}</ToggleSection>
+                        <ToggleSection
                             title={t('chatConfig.webSea')}
                             enabled={formData.webSearch.enabled}
                             onToggle={(enabled) => toggleFeature('webSearch', enabled)}
@@ -488,6 +571,9 @@ const useChatConfig = (refs: UseChatConfigProps, parentFormData, parentSetFormDa
             prompt: `{file_content}
 {question}`,
         },
+        toolCalling: {
+            enabled: false,
+        },
     });
 
     // Simple deep comparison to avoid circular refresh caused by parent-child mutual setting
@@ -522,7 +608,16 @@ const useChatConfig = (refs: UseChatConfigProps, parentFormData, parentSetFormDa
                     const systemPrompt = res.systemPrompt || defaultSystemPrompt;
 
                     setFormData((prev) => {
-                        return 'menuShow' in res ? res : { ...prev, ...res, systemPrompt }
+                        const normalized = {
+                            ...prev,
+                            ...res,
+                            systemPrompt,
+                            toolCalling: {
+                                enabled: false,
+                                ...res.toolCalling,
+                            },
+                        };
+                        return normalized
                     })
                 }
             });
