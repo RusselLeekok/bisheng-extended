@@ -88,6 +88,7 @@ export default function useChatFunctions({
   const searchType = useRecoilValue(store.searchType);
   // const netSearch = useRecoilValue(store.netSearch);
   const selectedOrgKbs = useRecoilValue(store.selectedOrgKbs);
+  const selectedTags = useRecoilValue(store.selectedTags);
   const enableOrgKb = useRecoilValue(store.enableOrgKb);
   const queryClient = useQueryClient();
   const { getExpiry } = useUserKey(conversation?.endpoint ?? '');
@@ -137,10 +138,23 @@ export default function useChatFunctions({
           .map(kb => kb.id)
           .filter(kb => kb !== PERSONAL_KB_ID && !isPersonalKnowledgeItem(kb))
         : [];
+    const selectedKnowledgeIds = new Set([
+      ...personalKnowledgeIds.map(String),
+      ...organizationKnowledgeIds.map(String),
+    ]);
+    const selectedTagIds = Array.from(
+      new Set(
+        selectedTags
+          .filter(tag => selectedKnowledgeIds.has(String(tag.knowledgeId)))
+          .map(tag => Number(tag.tagId))
+          .filter(tagId => Number.isFinite(tagId)),
+      ),
+    );
 
     const use_knowledge_base = {
       personal_knowledge_enabled: personalKnowledgeIds.length > 0,
       personal_knowledge_ids: personalKnowledgeIds,
+      selected_tag_ids: selectedTagIds,
 
       // 是否用组织知识库
       // enableOrgKb: enableOrgKb,

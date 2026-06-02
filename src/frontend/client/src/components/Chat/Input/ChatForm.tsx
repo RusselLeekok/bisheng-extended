@@ -1,5 +1,5 @@
 import { BookOpen, BrainCircuit, Rotate3DIcon } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useRecoilState, useRecoilValue } from "recoil";
 import { File_Accept } from "~/common";
@@ -49,12 +49,15 @@ import SameSopSpan, { sameSopLabelState } from "./SameSopSpan";
 import SendButton from "./SendButton";
 import StopButton from "./StopButton";
 import { ChatKnowledge } from "./ChatKnowledge";
+import HashTagMention from "./HashTagMention";
 type SelectedOrgKb = {
   id: string | number;
   name: string;
 };
 const PERSONAL_KB_PREFIX = "personal_knowledge_";
 const isPersonalKnowledgeItem = (id: string | number) => String(id).startsWith(PERSONAL_KB_PREFIX);
+const getRawKnowledgeId = (id: string | number) =>
+  isPersonalKnowledgeItem(id) ? String(id).replace(PERSONAL_KB_PREFIX, "") : String(id);
 const DEFAULT_CHAT_INPUT_MAX_LENGTH = 2048;
 
 const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
@@ -78,6 +81,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
   const [selectedOrgKbs, setSelectedOrgKbs] = useRecoilState(
     store.selectedOrgKbs
   );
+  const [selectedTags, setSelectedTags] = useRecoilState(store.selectedTags);
   const [enableOrgKb, setEnableOrgKb] = useRecoilState(store.enableOrgKb);
 
   const [chatStatesMap, setChatStatesMap] = useRecoilState(store.chatStatesMap);
@@ -207,6 +211,17 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
       methods.setValue("text", text, { shouldValidate: true });
     },
   });
+  const handleTextChangeFromHashTag = useCallback(
+    (value: string) => {
+      const text = value.slice(0, chatInputMaxLength);
+      if (textAreaRef.current && textAreaRef.current.value !== text) {
+        textAreaRef.current.value = text;
+      }
+      setInputLength(text.length);
+      methods.setValue("text", text, { shouldValidate: true });
+    },
+    [chatInputMaxLength, methods],
+  );
   const isVisual = useMemo(() => {
     if (!bsConfig?.models || !chatModel?.id) return false;
     const model = bsConfig.models.find(item => item.id == chatModel.id);
@@ -251,6 +266,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
 
       // 清空状态
       setSelectedOrgKbs([]);
+      setSelectedTags([]);
       setEnableOrgKb(false);
       setSearchType("");
       setChatId("new");
@@ -270,6 +286,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
         // 如果已经有保存的状态，恢复它
         console.log("恢复已保存的状态", savedState);
         setSelectedOrgKbs(savedState.selectedOrgKbs || []);
+        setSelectedTags(savedState.selectedTags || []);
         setEnableOrgKb(savedState.enableOrgKb ?? false);
         setSearchType(savedState.searchType ?? "");
       } else {
@@ -277,6 +294,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
         console.log("保存当前状态到新ID");
         const newChatState = {
           selectedOrgKbs: selectedOrgKbs,
+          selectedTags: selectedTags,
           enableOrgKb: enableOrgKb,
           searchType: searchType,
         };
@@ -306,6 +324,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
           ...prev,
           [prevChatId.current]: {
             selectedOrgKbs,
+            selectedTags,
             enableOrgKb,
             searchType,
           },
@@ -317,11 +336,13 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
       if (savedState) {
         console.log("恢复新会话的状态", savedState);
         setSelectedOrgKbs(savedState.selectedOrgKbs || []);
+        setSelectedTags(savedState.selectedTags || []);
         setEnableOrgKb(savedState.enableOrgKb || false);
         setSearchType(savedState.searchType || "");
       } else {
         console.log("新会话没有保存的状态，清空");
         setSelectedOrgKbs([]);
+        setSelectedTags([]);
         setEnableOrgKb(false);
         setSearchType("");
       }
@@ -338,11 +359,13 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
       if (savedState) {
         console.log("恢复保存的状态", savedState);
         setSelectedOrgKbs(savedState.selectedOrgKbs || []);
+        setSelectedTags(savedState.selectedTags || []);
         setEnableOrgKb(savedState.enableOrgKb || false);
         setSearchType(savedState.searchType || "");
       } else {
         console.log("没有保存的状态，清空");
         setSelectedOrgKbs([]);
+        setSelectedTags([]);
         setEnableOrgKb(false);
         setSearchType("");
       }
@@ -355,6 +378,11 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
       prevChatId.current = conversation?.conversationId;
     }
   }, [conversation?.conversationId]);
+
+  useEffect(() => {
+    const activeKnowledgeIds = new Set(selectedOrgKbs.map((kb) => getRawKnowledgeId(kb.id)));
+    setSelectedTags((prev) => prev.filter((tag) => activeKnowledgeIds.has(String(tag.knowledgeId))));
+  }, [selectedOrgKbs, setSelectedTags]);
 
   const endpointSupportsFiles: boolean =
     supportsFiles[endpointType ?? endpoint ?? ""] ?? false;
@@ -456,6 +484,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
         {/* 快捷提示词选择 */}
         {/* <PromptsCommand index={index} textAreaRef={textAreaRef} submitPrompt={submitPrompt} /> */}
         <div
+          data-chat-input-shell="true"
           className={cn(
             "transitional-all relative flex w-full flex-grow flex-col overflow-hidden rounded-3xl bg-surface-tertiary pb-8 z-10 text-text-primary duration-200 border border-transparent",
             isLingsi &&
@@ -526,6 +555,16 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
                 </div>
               </div>
             )}
+          {!isLingsi && bsConfig?.knowledgeBase.enabled && (
+            <HashTagMention
+              disabled={disableInputs || readOnly}
+              isKnowledgeOn={isKnowledgeOn}
+              maxLength={chatInputMaxLength}
+              selectedKnowledge={selectedOrgKbs}
+              textAreaRef={textAreaRef}
+              onTextChange={handleTextChangeFromHashTag}
+            />
+          )}
           <FileFormWrapper
             accept={accept}
             showVoice={showVoice}

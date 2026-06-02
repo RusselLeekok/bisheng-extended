@@ -10,3 +10,13 @@ class TagExistError(BaseErrorCode):
 class TagNotExistError(BaseErrorCode):
     Code: int = 10701
     Msg: str = 'No tags found'
+
+
+class TagNameEmptyError(BaseErrorCode):
+    Code: int = 10702
+    Msg: str = 'Tag name cannot be empty'
+
+
+class TagSchemaNotReadyError(BaseErrorCode):
+    Code: int = 10703
+    Msg: str = 'Knowledge tag schema is not migrated'

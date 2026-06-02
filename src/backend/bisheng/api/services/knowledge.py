@@ -46,6 +46,7 @@ from bisheng.database.models.group_resource import (
     ResourceTypeEnum,
 )
 from bisheng.database.models.role_access import AccessType, RoleAccessDao
+from bisheng.database.models.tag import TagDao, TagScopeEnum
 from bisheng.database.models.user_group import UserGroupDao
 from bisheng.interface.embeddings.custom import FakeEmbedding
 from bisheng.knowledge.domain.knowledge_rag import KnowledgeRag
@@ -877,6 +878,29 @@ class KnowledgeService(KnowledgeUtils):
             pass
         return file_title_map
 
+    @staticmethod
+    def _knowledge_tag_scope(db_knowledge: Knowledge) -> TagScopeEnum:
+        if db_knowledge.type == KnowledgeTypeEnum.PRIVATE.value:
+            return TagScopeEnum.PRIVATE
+        return TagScopeEnum.SHARED
+
+    @classmethod
+    def get_visible_tag_file_ids(cls, db_knowledge: Knowledge, login_user: UserPayload,
+                                 tag_ids: List[int] | None) -> List[int]:
+        if not tag_ids:
+            return []
+        scope = cls._knowledge_tag_scope(db_knowledge)
+        user_id = login_user.user_id if scope == TagScopeEnum.PRIVATE else None
+        visible_tags = TagDao.get_knowledge_tags_by_ids(db_knowledge.id, scope, tag_ids, user_id)
+        if not visible_tags:
+            return []
+        return TagDao.get_knowledge_file_ids_by_tags(
+            db_knowledge.id,
+            scope,
+            [one.id for one in visible_tags],
+            user_id,
+        )
+
     @classmethod
     def get_knowledge_files(
             cls,
@@ -888,6 +912,7 @@ class KnowledgeService(KnowledgeUtils):
             page: int = 1,
             page_size: int = 10,
             file_ids: List[int] = None,
+            tag_ids: List[int] = None,
     ) -> (List[KnowledgeFileResp], int, bool):
         db_knowledge = KnowledgeDao.query_by_id(knowledge_id)
         if not db_knowledge:
@@ -898,17 +923,42 @@ class KnowledgeService(KnowledgeUtils):
         ):
             raise UnAuthorizedError.http_exception()
 
+        filtered_file_ids = file_ids
+        if tag_ids:
+            tag_file_ids = cls.get_visible_tag_file_ids(db_knowledge, login_user, tag_ids)
+            if file_ids:
+                tag_file_id_set = set(tag_file_ids)
+                filtered_file_ids = [file_id for file_id in file_ids if file_id in tag_file_id_set]
+            else:
+                filtered_file_ids = tag_file_ids
+            if not filtered_file_ids:
+                filtered_file_ids = [-1]
+
         res = KnowledgeFileDao.get_file_by_filters(
-            knowledge_id, file_name, status, page, page_size, file_ids
+            knowledge_id, file_name, status, page, page_size, filtered_file_ids
         )
-        total = KnowledgeFileDao.count_file_by_filters(knowledge_id, file_name, status)
+        total = KnowledgeFileDao.count_file_by_filters(knowledge_id, file_name, status, filtered_file_ids)
 
         # get file title from es
         finally_res = []
         file_title_map = cls.get_knowledge_files_title(db_knowledge, res)
+        file_tag_map = {}
+        try:
+            file_tag_map = TagDao.get_knowledge_file_tags(
+                db_knowledge.id,
+                cls._knowledge_tag_scope(db_knowledge),
+                [one.id for one in res],
+                login_user.user_id if db_knowledge.type == KnowledgeTypeEnum.PRIVATE.value else None,
+            )
+        except Exception as exc:
+            logger.warning(f"act=get_knowledge_file_tags knowledge_id={knowledge_id} error={str(exc)}")
         timeout_files = []
         for index, one in enumerate(res):
             finally_res.append(KnowledgeFileResp(**one.model_dump()))
+            finally_res[index].tags = [
+                {"id": tag.id, "name": tag.name, "scope": tag.scope}
+                for tag in file_tag_map.get(str(one.id), [])
+            ]
             # Parsing more than one day, setting status to failed
             if one.status in [KnowledgeFileStatus.PROCESSING.value, KnowledgeFileStatus.WAITING.value] and (
                     datetime.now() - one.update_time).total_seconds() > 86400:
@@ -946,6 +996,7 @@ class KnowledgeService(KnowledgeUtils):
         # <g id="Bold">Medical Treatment:</g>vectordb
         delete_knowledge_file_vectors(file_ids)
         KnowledgeFileDao.delete_batch(file_ids)
+        TagDao.delete_knowledge_file_links(file_ids)
         telemetry_service.log_event_sync(user_id=login_user.user_id,
                                          event_type=BaseTelemetryTypeEnum.DELETE_KNOWLEDGE_FILE,
                                          trace_id=trace_id_var.get())

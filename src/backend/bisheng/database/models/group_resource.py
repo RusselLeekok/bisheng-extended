@@ -17,6 +17,7 @@ class ResourceTypeEnum(Enum):
     WORK_FLOW = 5
     DASHBOARD = 6  # KANBAN
     WORKSTATION = 7  # Workstation
+    KNOWLEDGE_FILE = 8  # Knowledge base file
 
 class GroupResourceBase(SQLModelSerializable):
     group_id: str = Field(index=True)

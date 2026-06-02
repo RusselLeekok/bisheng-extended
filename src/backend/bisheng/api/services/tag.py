@@ -3,19 +3,145 @@ from typing import List
 
 from fastapi import Request
 from loguru import logger
+from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from bisheng.common.dependencies.user_deps import UserPayload
 from bisheng.common.errcode.http_error import UnAuthorizedError, NotFoundError
-from bisheng.common.errcode.tag import TagExistError, TagNotExistError
+from bisheng.common.errcode.tag import TagExistError, TagNotExistError, TagNameEmptyError, TagSchemaNotReadyError
 from bisheng.common.models.config import ConfigDao, ConfigKeyEnum, Config
 from bisheng.database.models.assistant import AssistantDao
 from bisheng.database.models.flow import FlowDao
 from bisheng.database.models.group_resource import ResourceTypeEnum, GroupResourceDao
 from bisheng.database.models.role_access import AccessType
-from bisheng.database.models.tag import TagDao, Tag, TagLink
+from bisheng.database.models.tag import TagDao, Tag, TagLink, TagBusinessTypeEnum, TagScopeEnum
+from bisheng.knowledge.domain.models.knowledge import Knowledge, KnowledgeTypeEnum
+from bisheng.knowledge.domain.models.knowledge_file import KnowledgeFileDao
 
 
 class TagService:
+
+    @staticmethod
+    def _normalize_tag_name(name: str) -> str:
+        normalized_name = (name or '').strip()
+        if not normalized_name:
+            raise TagNameEmptyError.http_exception()
+        return normalized_name
+
+    @staticmethod
+    def _knowledge_tag_scope(knowledge: Knowledge) -> TagScopeEnum:
+        if knowledge.type == KnowledgeTypeEnum.PRIVATE.value:
+            return TagScopeEnum.PRIVATE
+        return TagScopeEnum.SHARED
+
+    @classmethod
+    def _check_knowledge_access(cls, login_user: UserPayload, knowledge: Knowledge,
+                                access_type: AccessType) -> None:
+        if not login_user.access_check(knowledge.user_id, str(knowledge.id), access_type):
+            raise UnAuthorizedError.http_exception()
+
+    @classmethod
+    def _validate_knowledge_files(cls, knowledge_id: int, file_ids: List[int]) -> None:
+        files = KnowledgeFileDao.get_file_by_ids(file_ids)
+        if len(files) != len(set(file_ids)) or any(one.knowledge_id != knowledge_id for one in files):
+            raise NotFoundError.http_exception()
+
+    @staticmethod
+    def _raise_tag_schema_not_ready(exc: Exception):
+        logger.warning("knowledge_tag_schema_not_ready error={}", exc)
+        raise TagSchemaNotReadyError.http_exception()
+
+    @classmethod
+    def get_knowledge_tags(cls, login_user: UserPayload, knowledge: Knowledge) -> List[Tag]:
+        cls._check_knowledge_access(login_user, knowledge, AccessType.KNOWLEDGE)
+        scope = cls._knowledge_tag_scope(knowledge)
+        user_id = login_user.user_id if scope == TagScopeEnum.PRIVATE else None
+        try:
+            TagDao.delete_unused_knowledge_tags(knowledge.id, scope, user_id)
+            return TagDao.get_knowledge_tags(knowledge.id, scope, user_id)
+        except (OperationalError, ProgrammingError) as exc:
+            logger.warning(
+                "knowledge_tag_schema_not_ready knowledge_id={} error={}",
+                knowledge.id,
+                exc,
+            )
+            return []
+
+    @classmethod
+    def create_knowledge_tag(cls, login_user: UserPayload, knowledge: Knowledge, name: str) -> Tag:
+        cls._check_knowledge_access(login_user, knowledge, AccessType.KNOWLEDGE_WRITE)
+        normalized_name = cls._normalize_tag_name(name)
+        scope = cls._knowledge_tag_scope(knowledge)
+        user_id = login_user.user_id if scope == TagScopeEnum.PRIVATE else None
+        try:
+            exist_tag = TagDao.get_knowledge_tag_by_name(knowledge.id, scope, normalized_name, user_id)
+        except (OperationalError, ProgrammingError) as exc:
+            cls._raise_tag_schema_not_ready(exc)
+        if exist_tag:
+            return exist_tag
+        tag_owner_id = login_user.user_id if scope == TagScopeEnum.PRIVATE else 0
+        try:
+            return TagDao.insert_tag(Tag(
+                name=normalized_name,
+                user_id=tag_owner_id,
+                business_type=TagBusinessTypeEnum.KNOWLEDGE.value,
+                business_id=str(knowledge.id),
+                scope=scope.value,
+            ))
+        except (OperationalError, ProgrammingError) as exc:
+            cls._raise_tag_schema_not_ready(exc)
+
+    @classmethod
+    def delete_knowledge_tag(cls, login_user: UserPayload, knowledge: Knowledge, tag_id: int) -> bool:
+        cls._check_knowledge_access(login_user, knowledge, AccessType.KNOWLEDGE_WRITE)
+        scope = cls._knowledge_tag_scope(knowledge)
+        user_id = login_user.user_id if scope == TagScopeEnum.PRIVATE else None
+        try:
+            tag_info = TagDao.get_knowledge_tags_by_ids(knowledge.id, scope, [tag_id], user_id)
+        except (OperationalError, ProgrammingError) as exc:
+            cls._raise_tag_schema_not_ready(exc)
+        if not tag_info:
+            raise TagNotExistError.http_exception()
+        return TagDao.delete_tag(tag_id)
+
+    @classmethod
+    def replace_knowledge_file_tags(cls, login_user: UserPayload, knowledge: Knowledge,
+                                    file_id: int, tag_ids: List[int]) -> List[Tag]:
+        cls._check_knowledge_access(login_user, knowledge, AccessType.KNOWLEDGE_WRITE)
+        cls._validate_knowledge_files(knowledge.id, [file_id])
+        scope = cls._knowledge_tag_scope(knowledge)
+        user_id = login_user.user_id if scope == TagScopeEnum.PRIVATE else None
+        try:
+            valid_tags = TagDao.get_knowledge_tags_by_ids(knowledge.id, scope, tag_ids, user_id)
+        except (OperationalError, ProgrammingError) as exc:
+            cls._raise_tag_schema_not_ready(exc)
+        if len(valid_tags) != len(set(tag_ids)):
+            raise TagNotExistError.http_exception()
+        try:
+            TagDao.replace_knowledge_file_tags(file_id, [one.id for one in valid_tags], login_user.user_id)
+        except (OperationalError, ProgrammingError) as exc:
+            cls._raise_tag_schema_not_ready(exc)
+        return valid_tags
+
+    @classmethod
+    def append_knowledge_file_tags(cls, login_user: UserPayload, knowledge: Knowledge,
+                                   file_ids: List[int], tag_ids: List[int]) -> List[Tag]:
+        cls._check_knowledge_access(login_user, knowledge, AccessType.KNOWLEDGE_WRITE)
+        if not file_ids:
+            return []
+        cls._validate_knowledge_files(knowledge.id, file_ids)
+        scope = cls._knowledge_tag_scope(knowledge)
+        user_id = login_user.user_id if scope == TagScopeEnum.PRIVATE else None
+        try:
+            valid_tags = TagDao.get_knowledge_tags_by_ids(knowledge.id, scope, tag_ids, user_id)
+        except (OperationalError, ProgrammingError) as exc:
+            cls._raise_tag_schema_not_ready(exc)
+        if len(valid_tags) != len(set(tag_ids)):
+            raise TagNotExistError.http_exception()
+        try:
+            TagDao.append_knowledge_file_tags(file_ids, [one.id for one in valid_tags], login_user.user_id)
+        except (OperationalError, ProgrammingError) as exc:
+            cls._raise_tag_schema_not_ready(exc)
+        return valid_tags
 
     @classmethod
     def get_all_tag(cls,

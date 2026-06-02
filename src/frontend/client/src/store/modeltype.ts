@@ -5,6 +5,12 @@ export type SelectedOrgKb = {
   id: string | number;
   name: string;
 };
+
+export type SelectedKnowledgeTag = {
+  tagId: string | number;
+  name: string;
+  knowledgeId: string | number;
+};
 const modelType = atomWithLocalStorage('modelType', '');
 const searchType = atomWithLocalStorage('searchType', '');
 const isSearch = atomWithLocalStorage('isSearch', false);
@@ -14,6 +20,11 @@ const enableThinking = atomWithLocalStorage('enableThinking', false);
 
 const selectedOrgKbs = atom<SelectedOrgKb[]>({
   key: 'selectedOrgKbs',
+  default: []
+});
+
+const selectedTags = atom<SelectedKnowledgeTag[]>({
+  key: 'selectedTags',
   default: []
 });
 
@@ -39,6 +50,7 @@ export default {
   chatModel,
   enableThinking,
   selectedOrgKbs,
+  selectedTags,
   enableOrgKb,
   chatId,
   chatStatesMap,

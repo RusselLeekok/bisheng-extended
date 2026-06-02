@@ -108,6 +108,10 @@ export function getPersonalKnowledgeList({ page = 1, name = '', page_size = 200 
   return request.get(`/api/v1/knowledge?page_num=${page}&page_size=${page_size}&type=2&name=${name}`);
 }
 
+export function getKnowledgeTags(knowledgeId: string | number): Promise<any> {
+  return request.get(`/api/v1/knowledge/${knowledgeId}/tags`);
+}
+
 // 获取linsight剩余次数
 export function inviteCode() {
   return request.get('/api/v1/invite/code');

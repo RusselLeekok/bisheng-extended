@@ -18,6 +18,9 @@ export const paramsSerializer = (params) => {
         return null; // 只返回非undefined的值
       }
       if (Array.isArray(value)) {
+        if (value.length === 0) {
+          return null;
+        }
         return value.map(val => `${key}=${val}`).join('&');
       }
       return `${key}=${value}`;
@@ -201,7 +204,7 @@ export async function copyQaDatabase(knowledge_id, knowledge_name) {
 /**
  * 获取知识库下文件列表
  */
-export async function readFileByLibDatabase({ id, page, pageSize = 20, name = '', status, file_ids }) {
+export async function readFileByLibDatabase({ id, page, pageSize = 20, name = '', status, file_ids, tag_ids }) {
   if (Array.isArray(status)) {
     if (status?.includes(1)) { // 4合并到解析中
       status.push(4)
@@ -214,8 +217,9 @@ export async function readFileByLibDatabase({ id, page, pageSize = 20, name = ''
     page_num: page,
     page_size: pageSize,
     file_name: name,
-    status: status === 999 ? undefined : status,
-    file_ids,
+    status: status === 999 || (Array.isArray(status) && status.length === 0) ? undefined : status,
+    file_ids: Array.isArray(file_ids) && file_ids.length === 0 ? undefined : file_ids,
+    tag_ids: Array.isArray(tag_ids) && tag_ids.length === 0 ? undefined : tag_ids,
   }
   const response: { data: any[], total: number, writeable: any } = await axios.get(`/api/v1/knowledge/file_list/${id}`, {
     params, paramsSerializer
@@ -223,6 +227,37 @@ export async function readFileByLibDatabase({ id, page, pageSize = 20, name = ''
 
   return response
   // return { data, writeable, pages: Math.ceil(total / pageSize) }
+}
+
+export async function getKnowledgeTagsApi(knowledgeId: string | number) {
+  return await axios.get(`/api/v1/knowledge/${knowledgeId}/tags`);
+}
+
+export async function createKnowledgeTagApi(knowledgeId: string | number, name: string) {
+  return await axios.post(`/api/v1/knowledge/${knowledgeId}/tags`, { name });
+}
+
+export async function deleteKnowledgeTagApi(knowledgeId: string | number, tagId: string | number) {
+  return await axios.delete(`/api/v1/knowledge/${knowledgeId}/tags/${tagId}`);
+}
+
+export async function updateKnowledgeFileTagsApi(
+  knowledgeId: string | number,
+  fileId: string | number,
+  tagIds: Array<string | number>
+) {
+  return await axios.post(`/api/v1/knowledge/${knowledgeId}/files/${fileId}/tags`, { tag_ids: tagIds });
+}
+
+export async function batchAddKnowledgeFileTagsApi(
+  knowledgeId: string | number,
+  fileIds: Array<string | number>,
+  tagIds: Array<string | number>
+) {
+  return await axios.post(`/api/v1/knowledge/${knowledgeId}/files/batch-tags`, {
+    file_ids: fileIds,
+    tag_ids: tagIds,
+  });
 }
 /**
  * 添加元数据

@@ -1,5 +1,6 @@
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "../../../components/bs-ui/button";
+import { Badge } from "../../../components/bs-ui/badge";
 import {
     Table,
     TableBody,
@@ -13,16 +14,26 @@ import { FileIcon } from "@/components/bs-icons/file";
 import { LoadingIcon } from "@/components/bs-icons/loading";
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 import { Checkbox } from "@/components/bs-ui/checkBox";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/bs-ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/bs-ui/tooltip";
 import Tip from "@/components/bs-ui/tooltip/tip";
 import { truncateString } from "@/util/utils";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@radix-ui/react-dropdown-menu";
-import { CircleAlertIcon, ClipboardPenLine, Filter, RotateCw, Trash2 } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/bs-ui/dropdownMenu";
+import { ChevronDown, CircleAlertIcon, ClipboardPenLine, Filter, RotateCw, Tag, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { SearchInput } from "../../../components/bs-ui/input";
+import { Input, SearchInput } from "../../../components/bs-ui/input";
 import AutoPagination from "../../../components/bs-ui/pagination/autoPagination";
-import { deleteFile, getKnowledgeDetailApi, readFileByLibDatabase, retryKnowledgeFileApi } from "../../../controllers/API";
+import {
+    batchAddKnowledgeFileTagsApi,
+    createKnowledgeTagApi,
+    deleteFile,
+    getKnowledgeDetailApi,
+    getKnowledgeTagsApi,
+    readFileByLibDatabase,
+    retryKnowledgeFileApi,
+    updateKnowledgeFileTagsApi
+} from "../../../controllers/API";
 import { captureAndAlertRequestErrorHoc } from "../../../controllers/request";
 import { useTable } from "../../../util/hook";
 import useKnowledgeStore from "../useKnowledgeStore";
@@ -101,6 +112,89 @@ export const StatusIndicator: React.FC<StatusIndicatorProps> = ({ status, remark
     return BadgeContent;
 };
 
+interface KnowledgeTag {
+    id: number;
+    name: string;
+    scope?: string;
+}
+
+const formatFileSize = (size?: number) => {
+    if (size === undefined || size === null) return "-";
+    if (size < 1024) return `${size}B`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(2)}KB`;
+    return `${(size / 1024 / 1024).toFixed(2)}MB`;
+};
+
+function FileTagDialog({
+    open,
+    onOpenChange,
+    tags,
+    initialTagIds,
+    title,
+    onSave,
+}: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    tags: KnowledgeTag[];
+    initialTagIds: number[];
+    title: string;
+    onSave: (tagIds: number[], newTagName: string) => void;
+}) {
+    const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+    const [newTagName, setNewTagName] = useState("");
+
+    useEffect(() => {
+        if (open) {
+            setSelectedTagIds(initialTagIds);
+            setNewTagName("");
+        }
+    }, [open, initialTagIds]);
+
+    const toggleTag = (tagId: number) => {
+        setSelectedTagIds(prev =>
+            prev.includes(tagId) ? prev.filter(id => id !== tagId) : [...prev, tagId]
+        );
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="sm:max-w-[520px]">
+                <DialogHeader>
+                    <DialogTitle>{title}</DialogTitle>
+                </DialogHeader>
+                <div className="space-y-4">
+                    <div className="flex flex-wrap gap-2 max-h-56 overflow-y-auto">
+                        {tags.map(tag => (
+                            <button
+                                key={tag.id}
+                                type="button"
+                                onClick={() => toggleTag(tag.id)}
+                                className={`rounded-md border px-2 py-1 text-sm ${selectedTagIds.includes(tag.id)
+                                    ? "border-primary bg-primary text-primary-foreground"
+                                    : "border-input bg-background"
+                                    }`}
+                            >
+                                {tag.name}
+                            </button>
+                        ))}
+                        {tags.length === 0 && <span className="text-sm text-muted-foreground">暂无标签</span>}
+                    </div>
+                    <Input
+                        value={newTagName}
+                        onChange={(e) => setNewTagName(e.target.value)}
+                        placeholder="新建标签"
+                        maxLength={32}
+                    />
+                </div>
+                <DialogFooter>
+                    <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
+                    <Button onClick={() => onSave(selectedTagIds, newTagName)}>保存</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 export default function Files({ onPreview, personalMode = false }) {
     const { t } = useTranslation('knowledge')
     const { id } = useParams()
@@ -122,6 +216,13 @@ export default function Files({ onPreview, personalMode = false }) {
     const [selectedFilters, setSelectedFilters] = useState<number[]>([]);
     const [tempFilters, setTempFilters] = useState<number[]>([]);
     const [isFilterOpen, setIsFilterOpen] = useState(false);
+    const [knowledgeTags, setKnowledgeTags] = useState<KnowledgeTag[]>([]);
+    const [selectedTagFilters, setSelectedTagFilters] = useState<number[]>([]);
+    const [tempTagFilters, setTempTagFilters] = useState<number[]>([]);
+    const [isTagFilterOpen, setIsTagFilterOpen] = useState(false);
+    const [tagDialogOpen, setTagDialogOpen] = useState(false);
+    const [tagDialogMode, setTagDialogMode] = useState<"single" | "batch">("single");
+    const [currentTagFile, setCurrentTagFile] = useState<Record<string, any> | null>(null);
     const [metadataFields, setMetadataFields] = useState<Array<{ field_name: string; field_type: string }>>([]);
     // Polling during parsing
     const timerRef = useRef(null)
@@ -142,6 +243,7 @@ export default function Files({ onPreview, personalMode = false }) {
         } else {
             params.status = [];
         }
+        params.tag_ids = selectedTagFilters;
 
         filterData(params);
         setIsFilterOpen(false);
@@ -153,8 +255,48 @@ export default function Files({ onPreview, personalMode = false }) {
         const emptyFilters: number[] = [];
         setTempFilters(emptyFilters);
         setSelectedFilters(emptyFilters);
-        filterData({ status: [] });
+        filterData({ status: [], tag_ids: selectedTagFilters });
         setIsFilterOpen(false);
+        setSelectedFileObjs([]);
+        setIsAllSelected(false);
+    };
+
+    const loadTags = () => {
+        if (!id) return;
+        getKnowledgeTagsApi(id).then((res: any) => {
+            setKnowledgeTags(res?.data || res || []);
+        }).catch(() => {
+            setKnowledgeTags([]);
+        });
+    };
+
+    const applyTagFilters = () => {
+        setSelectedTagFilters([...tempTagFilters]);
+        filterData({
+            status: selectedFilters,
+            tag_ids: tempTagFilters,
+        });
+        setIsTagFilterOpen(false);
+        setSelectedFileObjs([]);
+        setIsAllSelected(false);
+    };
+
+    const resetTagFilters = () => {
+        setTempTagFilters([]);
+        setSelectedTagFilters([]);
+        filterData({ status: selectedFilters, tag_ids: [] });
+        setIsTagFilterOpen(false);
+        setSelectedFileObjs([]);
+        setIsAllSelected(false);
+    };
+
+    const toggleTagFilter = (tagId: number) => {
+        const nextTagFilters = selectedTagFilters.includes(tagId)
+            ? selectedTagFilters.filter(id => id !== tagId)
+            : [...selectedTagFilters, tagId];
+        setSelectedTagFilters(nextTagFilters);
+        setTempTagFilters(nextTagFilters);
+        filterData({ status: selectedFilters, tag_ids: nextTagFilters });
         setSelectedFileObjs([]);
         setIsAllSelected(false);
     };
@@ -247,6 +389,54 @@ export default function Files({ onPreview, personalMode = false }) {
         }
     }
 
+    const openSingleTagDialog = (file: Record<string, any>) => {
+        setTagDialogMode("single");
+        setCurrentTagFile(file);
+        setTagDialogOpen(true);
+    };
+
+    const openBatchTagDialog = () => {
+        setTagDialogMode("batch");
+        setCurrentTagFile(null);
+        setTagDialogOpen(true);
+    };
+
+    const handleSaveTags = async (tagIds: number[], newTagName: string) => {
+        const nextTagIds = [...tagIds];
+        const normalizedName = newTagName.trim();
+        if (normalizedName) {
+            const existed = knowledgeTags.find(tag => tag.name === normalizedName);
+            if (existed) {
+                if (!nextTagIds.includes(existed.id)) nextTagIds.push(existed.id);
+            } else {
+                const created: any = await createKnowledgeTagApi(id, normalizedName);
+                const newTag = created?.data || created;
+                if (newTag?.id) {
+                    nextTagIds.push(newTag.id);
+                }
+            }
+        }
+        if (tagDialogMode === "single" && currentTagFile) {
+            await updateKnowledgeFileTagsApi(id, currentTagFile.id, nextTagIds);
+        } else {
+            await batchAddKnowledgeFileTagsApi(id, selectedFileObjs.map(file => file.id), nextTagIds);
+            setSelectedFileObjs([]);
+            setIsAllSelected(false);
+        }
+        setTagDialogOpen(false);
+        loadTags();
+        reload();
+    };
+
+    const handleRemoveFileTag = async (file: Record<string, any>, tagId: number) => {
+        const nextTagIds = (file.tags || [])
+            .filter((tag: KnowledgeTag) => tag.id !== tagId)
+            .map((tag: KnowledgeTag) => tag.id);
+        await updateKnowledgeFileTagsApi(id, file.id, nextTagIds);
+        loadTags();
+        reload();
+    };
+
     // Strategy parsing
     const dataSouce = useMemo(() => {
         return datalist.map(el => {
@@ -284,11 +474,34 @@ export default function Files({ onPreview, personalMode = false }) {
         return selectedFileObjs.some(file => file.status === 3);
     }, [selectedFileObjs]);
 
+    const selectedTagFilterItems = useMemo(() => {
+        return knowledgeTags.filter(tag => selectedTagFilters.includes(tag.id));
+    }, [knowledgeTags, selectedTagFilters]);
+
+    const removeTagFilter = (tagId: number) => {
+        const nextTagFilters = selectedTagFilters.filter(id => id !== tagId);
+        setSelectedTagFilters(nextTagFilters);
+        setTempTagFilters(nextTagFilters);
+        filterData({ status: selectedFilters, tag_ids: nextTagFilters });
+        setSelectedFileObjs([]);
+        setIsAllSelected(false);
+    };
+
     useEffect(() => {
         if (isFilterOpen) {
             setTempFilters([...selectedFilters]);
         }
     }, [isFilterOpen, selectedFilters]);
+
+    useEffect(() => {
+        if (isTagFilterOpen) {
+            setTempTagFilters([...selectedTagFilters]);
+        }
+    }, [isTagFilterOpen, selectedTagFilters]);
+
+    useEffect(() => {
+        loadTags();
+    }, [id]);
 
     // Update select all status when page data changes
     useEffect(() => {
@@ -340,8 +553,145 @@ export default function Files({ onPreview, personalMode = false }) {
                 </div>
             )}
 
+            <div className="mb-4 flex items-center gap-3">
+                <div className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-md border border-input bg-background px-2 focus-within:border-primary">
+                    <SearchInput
+                        placeholder={t('searchFileName')}
+                        className="w-[260px] shrink-0"
+                        inputClassName="border-0 bg-transparent shadow-none focus-visible:ring-0"
+                        onChange={(e) => {
+                            search(e.target.value);
+                            setSelectedFileObjs([]);
+                            setIsAllSelected(false);
+                        }}
+                    />
+                    <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+                        {selectedTagFilterItems.map(tag => (
+                            <span
+                                key={tag.id}
+                                className="inline-flex h-7 max-w-[140px] shrink-0 items-center gap-1 rounded bg-[#F2F4F7] px-2 text-sm text-[#667085]"
+                            >
+                                <span className="truncate">{tag.name}</span>
+                                <button
+                                    type="button"
+                                    className="rounded hover:bg-[#E4E7EC]"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        removeTagFilter(tag.id);
+                                    }}
+                                >
+                                    <X size={14} />
+                                </button>
+                            </span>
+                        ))}
+                    </div>
+                    <DropdownMenu open={isTagFilterOpen} onOpenChange={setIsTagFilterOpen}>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="ghost"
+                                className={`h-8 shrink-0 gap-1 px-2 ${selectedTagFilters.length > 0 ? 'text-blue-500' : ''}`}
+                            >
+                                <Tag size={16} />
+                                标签
+                                <ChevronDown size={14} />
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent
+                            className="z-[1000] w-56 p-0 shadow-lg rounded-md border bg-white dark:bg-[#303134]"
+                            align="end"
+                        >
+                            <div className="max-h-64 overflow-y-auto px-2 py-2">
+                                {knowledgeTags.map(tag => (
+                                    <div
+                                        key={tag.id}
+                                        className="flex items-center gap-2 px-2 py-1.5 hover:bg-gray-100 rounded cursor-pointer"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            toggleTagFilter(tag.id);
+                                        }}
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            checked={selectedTagFilters.includes(tag.id)}
+                                            onChange={() => { }}
+                                            className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                        />
+                                        <span className="text-sm truncate">{tag.name}</span>
+                                    </div>
+                                ))}
+                                {knowledgeTags.length === 0 && (
+                                    <div className="px-2 py-4 text-sm text-muted-foreground">暂无标签</div>
+                                )}
+                            </div>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
+
+                <Button
+                    variant="outline"
+                    onClick={() => setMetadataOpen(true)}
+                    className="shrink-0 px-4 whitespace-nowrap"
+                >
+                    <ClipboardPenLine size={16} strokeWidth={1.5} className="mr-1" />
+                    {t('metaData')}
+                </Button>
+
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button variant="outline" className="shrink-0 gap-1 whitespace-nowrap">
+                            批量操作
+                            <ChevronDown size={14} />
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                        className="z-[1000] w-36 p-1 shadow-lg rounded-md border bg-white dark:bg-[#303134]"
+                        align="end"
+                    >
+                        <Tip content={!isEditable ? t('noOperationPermission') : selectedFileObjs.length === 0 ? '请先选择文件' : ''} side='left'>
+                            <button
+                                type="button"
+                                onClick={openBatchTagDialog}
+                                disabled={!isEditable || selectedFileObjs.length === 0}
+                                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-gray-100 disabled:pointer-events-auto disabled:opacity-50"
+                            >
+                                <Tag size={16} />
+                                标签
+                            </button>
+                        </Tip>
+                        <Tip content={!isEditable ? t('noOperationPermission') : selectedFileObjs.length === 0 ? '请先选择文件' : ''} side='left'>
+                            <button
+                                type="button"
+                                onClick={handleBatchDelete}
+                                disabled={!isEditable || selectedFileObjs.length === 0}
+                                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-gray-100 disabled:pointer-events-auto disabled:opacity-50"
+                            >
+                                <Trash2 size={16} />
+                                {t('delete')}
+                            </button>
+                        </Tip>
+                        <Tip content={!isEditable ? t('noOperationPermission') : !hasSelectedFailedFiles ? '请选择解析失败的文件' : ''} side='left'>
+                            <button
+                                type="button"
+                                onClick={handleBatchRetry}
+                                disabled={!isEditable || !hasSelectedFailedFiles}
+                                className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-gray-100 disabled:pointer-events-auto disabled:opacity-50"
+                            >
+                                <RotateCw size={16} />
+                                {t('retry')}
+                            </button>
+                        </Tip>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+
+                {isEditable && (
+                    <Link to={personalMode ? `/personal-knowledge/upload/${id}` : `/filelib/upload/${id}`} className="shrink-0">
+                        <Button className="px-8">{t('uploadFile')}</Button>
+                    </Link>
+                )}
+            </div>
+
             {/* Top action bar */}
-            {selectedFileObjs.length > 0 && (
+            {false && selectedFileObjs.length > 0 && (
                 <div className="absolute top-[-62px] left-0 right-0 flex justify-center items-center p-2 border-b z-10">
                     <div className="flex items-center">
                         <div className="flex gap-2">
@@ -369,12 +719,24 @@ export default function Files({ onPreview, personalMode = false }) {
                                     </Button>
                                 </Tip>
                             )}
+                            <Tip content={!isEditable && t('noOperationPermission')} side='bottom'>
+                                <Button
+                                    variant="outline"
+                                    onClick={openBatchTagDialog}
+                                    disabled={!isEditable}
+                                    className="flex items-center gap-1 disabled:pointer-events-auto"
+                                >
+                                    <Tag size={16} />
+                                    标签
+                                </Button>
+                            </Tip>
                         </div>
                     </div>
                 </div>
             )}
 
-            <div className="absolute right-0 top-[-62px] flex gap-4 items-center z-999">
+            {false && (
+            <div className="absolute right-0 top-[-62px] flex gap-4 items-center z-[60]">
                 <SearchInput placeholder={t('searchFileName')} onChange={(e) => {
                     search(e.target.value);
                     setSelectedFileObjs([]);
@@ -388,12 +750,79 @@ export default function Files({ onPreview, personalMode = false }) {
                     <ClipboardPenLine size={16} strokeWidth={1.5} className="mr-1" />
                     {t('metaData')}
                 </Button>
+                <DropdownMenu open={isTagFilterOpen} onOpenChange={setIsTagFilterOpen}>
+                    <DropdownMenuTrigger asChild>
+                        <Button
+                            variant="outline"
+                            className={`px-3 whitespace-nowrap ${selectedTagFilters.length > 0 ? 'text-blue-500' : ''}`}
+                        >
+                            <Tag size={16} className="mr-1" />
+                            标签
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent
+                        className="z-[1000] w-56 p-0 shadow-lg rounded-md border bg-white dark:bg-[#303134]"
+                        align="end"
+                    >
+                        <div className="max-h-64 overflow-y-auto px-2 py-2">
+                            {knowledgeTags.map(tag => (
+                                <div
+                                    key={tag.id}
+                                    className="flex items-center gap-2 px-2 py-1.5 hover:bg-gray-100 rounded cursor-pointer"
+                                    onClick={(e) => {
+                                        e.stopPropagation();
+                                        setTempTagFilters(prev =>
+                                            prev.includes(tag.id)
+                                                ? prev.filter(v => v !== tag.id)
+                                                : [...prev, tag.id]
+                                        );
+                                    }}
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={tempTagFilters.includes(tag.id)}
+                                        onChange={() => { }}
+                                        className="h-4 w-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                    />
+                                    <span className="text-sm truncate">{tag.name}</span>
+                                </div>
+                            ))}
+                            {knowledgeTags.length === 0 && (
+                                <div className="px-2 py-4 text-sm text-muted-foreground">暂无标签</div>
+                            )}
+                        </div>
+                        <div className="border-t border-gray-200"></div>
+                        <div className="flex justify-around gap-2 px-3 py-2">
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    resetTagFilters();
+                                }}
+                                disabled={tempTagFilters.length === 0}
+                            >
+                                {t("reset")}
+                            </Button>
+                            <Button
+                                size="sm"
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    applyTagFilters();
+                                }}
+                            >
+                                {t("confirm")}
+                            </Button>
+                        </div>
+                    </DropdownMenuContent>
+                </DropdownMenu>
                 {isEditable && (
                     <Link to={personalMode ? `/personal-knowledge/upload/${id}` : `/filelib/upload/${id}`}>
                         <Button className="px-8">{t('uploadFile')}</Button>
                     </Link>
                 )}
             </div>
+            )}
 
             <div className="h-[calc(100vh-180px)] overflow-y-auto pb-20">
                 <Table>
@@ -406,6 +835,8 @@ export default function Files({ onPreview, personalMode = false }) {
                                 />
                             </TableHead>
                             <TableHead className="min-w-[250px]">{t('fileName')}</TableHead>
+                            <TableHead className="min-w-[110px]">文件大小</TableHead>
+                            <TableHead className="min-w-[180px]">标签</TableHead>
                             <TableHead>{t('segmentationStrategy')}</TableHead>
                             <TableHead className="min-w-[100px]">{t('updateTime')}</TableHead>
                             <TableHead className="flex items-center gap-4 min-w-[130px]">
@@ -421,7 +852,7 @@ export default function Files({ onPreview, personalMode = false }) {
                                             </Button>
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent
-                                            className="h-full p-0 shadow-lg rounded-md border"
+                                            className="z-[1000] h-full p-0 shadow-lg rounded-md border"
                                             style={{
                                                 backgroundColor: 'white',
                                                 opacity: 1,
@@ -555,6 +986,51 @@ export default function Files({ onPreview, personalMode = false }) {
                                         </div>
                                     </Tip>
                                 </TableCell>
+                                <TableCell className="text-muted-foreground">
+                                    {formatFileSize(el.file_size)}
+                                </TableCell>
+                                <TableCell>
+                                    <div className="flex items-center gap-1 flex-wrap max-w-[220px]">
+                                        {(el.tags || []).slice(0, 3).map((tag: KnowledgeTag) => (
+                                            <span key={tag.id} className="group relative inline-flex">
+                                                <Badge variant="secondary" className="max-w-[90px] truncate pr-4">
+                                                    {tag.name}
+                                                </Badge>
+                                                {isEditable && (
+                                                    <button
+                                                        type="button"
+                                                        className="absolute -right-1 -top-1 hidden size-4 items-center justify-center rounded-full bg-red-500 text-white shadow-sm group-hover:flex"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            captureAndAlertRequestErrorHoc(handleRemoveFileTag(el, tag.id));
+                                                        }}
+                                                        title="删除标签"
+                                                    >
+                                                        <X size={10} />
+                                                    </button>
+                                                )}
+                                            </span>
+                                        ))}
+                                        {(el.tags || []).length > 3 && (
+                                            <span className="text-xs text-muted-foreground">+{(el.tags || []).length - 3}</span>
+                                        )}
+                                        <Tip content={!isEditable && t('noOperationPermission')} side='top'>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                disabled={!isEditable}
+                                                className="size-7 disabled:pointer-events-auto"
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    openSingleTagDialog(el);
+                                                }}
+                                                title="添加标签"
+                                            >
+                                                <Tag size={14} />
+                                            </Button>
+                                        </Tip>
+                                    </div>
+                                </TableCell>
                                 <TableCell>
                                     {el.strategy[0] ? (
                                         <TooltipProvider delayDuration={100}>
@@ -635,6 +1111,18 @@ export default function Files({ onPreview, personalMode = false }) {
                 hasManagePermission={isEditable}
                 id={id}
                 initialMetadata={metadataFields}
+            />
+            <FileTagDialog
+                open={tagDialogOpen}
+                onOpenChange={setTagDialogOpen}
+                tags={knowledgeTags}
+                initialTagIds={tagDialogMode === "single" && currentTagFile
+                    ? (currentTagFile.tags || []).map((tag: KnowledgeTag) => tag.id)
+                    : []}
+                title={tagDialogMode === "single" ? "文件标签" : "批量打标签"}
+                onSave={(tagIds, newTagName) => {
+                    captureAndAlertRequestErrorHoc(handleSaveTags(tagIds, newTagName));
+                }}
             />
         </div>
 

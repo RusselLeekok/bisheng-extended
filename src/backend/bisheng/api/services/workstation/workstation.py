@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from datetime import datetime
 from typing import Optional, Any
 
@@ -21,9 +22,11 @@ from bisheng.common.services.config_service import settings as bisheng_settings
 from bisheng.core.vectorstore.multi_retriever import MultiRetriever
 from bisheng.database.constants import MessageCategory
 from bisheng.database.models.message import ChatMessage, ChatMessageDao
+from bisheng.database.models.role_access import AccessType
 from bisheng.database.models.session import MessageSession, MessageSessionDao
+from bisheng.database.models.tag import TagDao, TagScopeEnum
 from bisheng.knowledge.domain.knowledge_rag import KnowledgeRag
-from bisheng.knowledge.domain.models.knowledge import KnowledgeCreate, KnowledgeDao, KnowledgeTypeEnum
+from bisheng.knowledge.domain.models.knowledge import Knowledge, KnowledgeCreate, KnowledgeDao, KnowledgeTypeEnum
 from bisheng.llm.domain.const import LLMModelType
 from bisheng.llm.domain.models import LLMDao
 from bisheng.llm.domain.services import LLMService
@@ -34,6 +37,7 @@ from bisheng.user.domain.models.user import UserDao
 
 class WorkStationService(BaseService):
     CHAT_HISTORY_SIZE = 20
+    TAG_FILTER_PATTERN = re.compile(r'(?<!\S)#([^\s#，,。.!?！？;；:：]+)')
 
     @staticmethod
     def _normalize_knowledge_ids(values: list[Any] | None) -> list[int]:
@@ -58,6 +62,83 @@ class WorkStationService(BaseService):
         if model_ref.isdigit():
             return await LLMDao.aget_model_by_id(int(model_ref))
         return await LLMDao.aget_model_by_name_and_type(model_ref, LLMModelType.RERANK)
+
+    @classmethod
+    def _extract_tag_filters(cls, text: str | None) -> tuple[str, list[str]]:
+        if not text:
+            return '', []
+        names = []
+        for match in cls.TAG_FILTER_PATTERN.finditer(text):
+            name = match.group(1).strip()
+            if name and name not in names:
+                names.append(name)
+        cleaned_text = cls.TAG_FILTER_PATTERN.sub('', text).strip()
+        return cleaned_text, names
+
+    @staticmethod
+    def _knowledge_tag_scope(knowledge: Knowledge) -> TagScopeEnum:
+        if knowledge.type == KnowledgeTypeEnum.PRIVATE.value:
+            return TagScopeEnum.PRIVATE
+        return TagScopeEnum.SHARED
+
+    @classmethod
+    async def _resolve_tag_filter_file_ids(cls,
+                                           knowledge_ids: list[int],
+                                           tag_names: list[str],
+                                           login_user: UserPayload) -> dict[int, list[int]]:
+        if not knowledge_ids or not tag_names:
+            return {}
+        knowledge_list = await KnowledgeDao.aget_list_by_ids(knowledge_ids)
+        knowledge_map = {one.id: one for one in knowledge_list}
+        result: dict[int, list[int]] = {}
+        for knowledge_id in knowledge_ids:
+            knowledge = knowledge_map.get(knowledge_id)
+            if not knowledge:
+                continue
+            if not login_user.access_check(knowledge.user_id, str(knowledge_id), AccessType.KNOWLEDGE):
+                continue
+            scope = cls._knowledge_tag_scope(knowledge)
+            user_id = login_user.user_id if scope == TagScopeEnum.PRIVATE else None
+            matched_tags = TagDao.get_knowledge_tags_by_names(knowledge_id, scope, tag_names, user_id)
+            if not matched_tags:
+                continue
+            file_ids = TagDao.get_knowledge_file_ids_by_tags(
+                knowledge_id,
+                scope,
+                [one.id for one in matched_tags],
+                user_id,
+            )
+            if file_ids:
+                result[knowledge_id] = file_ids
+        return result
+
+    @classmethod
+    async def _resolve_tag_filter_file_ids_by_ids(cls,
+                                                  knowledge_ids: list[int],
+                                                  tag_ids: list[int],
+                                                  login_user: UserPayload) -> dict[int, list[int]]:
+        if not knowledge_ids or not tag_ids:
+            return {}
+        knowledge_list = await KnowledgeDao.aget_list_by_ids(knowledge_ids)
+        knowledge_map = {one.id: one for one in knowledge_list}
+        result: dict[int, list[int]] = {}
+        for knowledge_id in knowledge_ids:
+            knowledge = knowledge_map.get(knowledge_id)
+            if not knowledge:
+                continue
+            if not login_user.access_check(knowledge.user_id, str(knowledge_id), AccessType.KNOWLEDGE):
+                continue
+            scope = cls._knowledge_tag_scope(knowledge)
+            user_id = login_user.user_id if scope == TagScopeEnum.PRIVATE else None
+            file_ids = TagDao.get_knowledge_file_ids_by_tags(
+                knowledge_id,
+                scope,
+                tag_ids,
+                user_id,
+            )
+            if file_ids:
+                result[knowledge_id] = file_ids
+        return result
 
     @classmethod
     def update_config(cls, request: Request, login_user: UserPayload, data: WorkstationConfig) \
@@ -207,6 +288,15 @@ class WorkStationService(BaseService):
         knowledge_vector_list = {}
         try:
             query = question.strip() if isinstance(question, str) else ""
+            selected_tag_ids = cls._normalize_knowledge_ids(
+                getattr(use_knowledge_param, "selected_tag_ids", [])
+            )
+            tag_names: list[str] = []
+            if not selected_tag_ids:
+                cleaned_query, _ = cls._extract_tag_filters(query)
+                _, tag_names = cls._extract_tag_filters(original_question or query)
+                if tag_names and cleaned_query:
+                    query = cleaned_query
 
             knowledge_ids = []
 
@@ -232,6 +322,31 @@ class WorkStationService(BaseService):
                     ])
 
             knowledge_ids = cls._normalize_knowledge_ids(knowledge_ids)
+            tag_filter_file_ids: dict[int, list[int]] = {}
+            if selected_tag_ids:
+                tag_filter_file_ids = await cls._resolve_tag_filter_file_ids_by_ids(
+                    knowledge_ids,
+                    selected_tag_ids,
+                    login_user,
+                )
+                knowledge_ids = [
+                    knowledge_id for knowledge_id in knowledge_ids
+                    if tag_filter_file_ids.get(knowledge_id)
+                ]
+                if not knowledge_ids:
+                    return [], None
+            elif tag_names:
+                tag_filter_file_ids = await cls._resolve_tag_filter_file_ids(
+                    knowledge_ids,
+                    tag_names,
+                    login_user,
+                )
+                knowledge_ids = [
+                    knowledge_id for knowledge_id in knowledge_ids
+                    if tag_filter_file_ids.get(knowledge_id)
+                ]
+                if not knowledge_ids:
+                    return [], None
 
             knowledge_vector_list = await KnowledgeRag.get_multi_knowledge_vectorstore(
                 invoke_user_id=login_user.user_id,
@@ -246,14 +361,22 @@ class WorkStationService(BaseService):
                 milvus_vectorstore = vectorstore_info.get("milvus")
                 es_vectorstore = vectorstore_info.get("es")
                 if milvus_vectorstore:
-                    all_milvus.append(milvus_vectorstore)
-                    all_milvus_filter.append({
+                    milvus_kwargs = {
                         "k": retrieval_conf.vector_search.result_count,
                         "param": {"ef": retrieval_conf.vector_search.candidate_count}
-                    })
+                    }
+                    if tag_filter_file_ids:
+                        milvus_kwargs["expr"] = f"document_id in {tag_filter_file_ids.get(knowledge_id, [])}"
+                    all_milvus.append(milvus_vectorstore)
+                    all_milvus_filter.append(milvus_kwargs)
                 if es_vectorstore:
+                    es_kwargs = {"k": retrieval_conf.keyword_search.result_count}
+                    if tag_filter_file_ids:
+                        es_kwargs["filter"] = [{
+                            "terms": {"metadata.document_id": tag_filter_file_ids.get(knowledge_id, [])}
+                        }]
                     all_es.append(es_vectorstore)
-                    all_es_filter.append({"k": retrieval_conf.keyword_search.result_count})
+                    all_es_filter.append(es_kwargs)
             if all_milvus:
                 multi_milvus_retriever = MultiRetriever(
                     vectors=all_milvus,

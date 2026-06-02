@@ -45,6 +45,7 @@ class UseKnowledgeBaseParam(BaseModel):
     personal_knowledge_enabled: Optional[bool] = False
     personal_knowledge_ids: Optional[List[int]] = []
     organization_knowledge_ids: Optional[List[int]] = []
+    selected_tag_ids: Optional[List[int]] = []
 
     @field_validator('personal_knowledge_ids', mode='before')
     @classmethod
@@ -64,6 +65,13 @@ class UseKnowledgeBaseParam(BaseModel):
         if len(v) > 20:
             raise ValueError('Can only be used up to20organization knowledge base')
 
+        return v
+
+    @field_validator('selected_tag_ids', mode='before')
+    @classmethod
+    def convert_selected_tag_ids(cls, v: Any):
+        if not v:
+            return []
         return v
 
 

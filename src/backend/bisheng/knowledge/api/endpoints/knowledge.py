@@ -15,6 +15,7 @@ from loguru import logger
 from bisheng.api.services import knowledge_imp
 from bisheng.api.services.knowledge import KnowledgeService
 from bisheng.api.services.knowledge_imp import add_qa
+from bisheng.api.services.tag import TagService
 from bisheng.api.v1.schemas import (KnowledgeFileProcess, UpdatePreviewFileChunk, UploadFileResponse,
                                     UpdateKnowledgeReq, KnowledgeFileReProcess)
 from bisheng.common.constants.enums.telemetry import BaseTelemetryTypeEnum
@@ -359,6 +360,7 @@ def get_filelist(*,
                  login_user: UserPayload = Depends(UserPayload.get_login_user),
                  file_name: str = None,
                  file_ids: List[int] = None,
+                 tag_ids: List[int] = Query(default=None),
                  knowledge_id: int = 0,
                  page_size: int = 10,
                  page_num: int = 1,
@@ -366,13 +368,65 @@ def get_filelist(*,
     """ Get knowledge base file information. """
     data, total, flag = KnowledgeService.get_knowledge_files(request, login_user, knowledge_id,
                                                              file_name, status, page_num,
-                                                             page_size, file_ids)
+                                                             page_size, file_ids, tag_ids)
 
     return resp_200({
         'data': data,
         'total': total,
         'writeable': flag,
     })
+
+
+@router.get('/{knowledge_id}/tags', status_code=200)
+def get_knowledge_tags(*,
+                       knowledge_id: int,
+                       login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    """Get visible tags for a knowledge base."""
+    knowledge = KnowledgeService.judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE)
+    return resp_200(data=TagService.get_knowledge_tags(login_user, knowledge))
+
+
+@router.post('/{knowledge_id}/tags', status_code=200)
+def create_knowledge_tag(*,
+                         knowledge_id: int,
+                         name: str = Body(..., embed=True),
+                         login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    """Create or get a knowledge file tag."""
+    knowledge = KnowledgeService.judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE_WRITE)
+    return resp_200(data=TagService.create_knowledge_tag(login_user, knowledge, name))
+
+
+@router.delete('/{knowledge_id}/tags/{tag_id}', status_code=200)
+def delete_knowledge_tag(*,
+                         knowledge_id: int,
+                         tag_id: int,
+                         login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    """Delete a knowledge tag and all file links."""
+    knowledge = KnowledgeService.judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE_WRITE)
+    TagService.delete_knowledge_tag(login_user, knowledge, tag_id)
+    return resp_200()
+
+
+@router.post('/{knowledge_id}/files/{file_id}/tags', status_code=200)
+def update_knowledge_file_tags(*,
+                               knowledge_id: int,
+                               file_id: int,
+                               tag_ids: List[int] = Body(default=[], embed=True),
+                               login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    """Replace tags for a single knowledge file."""
+    knowledge = KnowledgeService.judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE_WRITE)
+    return resp_200(data=TagService.replace_knowledge_file_tags(login_user, knowledge, file_id, tag_ids))
+
+
+@router.post('/{knowledge_id}/files/batch-tags', status_code=200)
+def batch_add_knowledge_file_tags(*,
+                                  knowledge_id: int,
+                                  file_ids: List[int] = Body(..., embed=True),
+                                  tag_ids: List[int] = Body(..., embed=True),
+                                  login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    """Append tags to multiple knowledge files."""
+    knowledge = KnowledgeService.judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE_WRITE)
+    return resp_200(data=TagService.append_knowledge_file_tags(login_user, knowledge, file_ids, tag_ids))
 
 
 @router.get('/qa/list/{qa_knowledge_id}', status_code=200)
