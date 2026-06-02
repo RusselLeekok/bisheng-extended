@@ -94,11 +94,16 @@ Do not include markdown, explanations, confidence, or any text outside the JSON.
     def _invoke_llm(self, unique_id: str) -> tuple[str, str]:
         class_lines = []
         for one in self._classes:
+            desc = one.get("description", "")
+            if desc:
+                desc, _ = self.parse_msg_with_variables(desc)
             class_lines.append(
-                f'- id: {one.get("id")}\n  label: {one.get("label", "")}\n  description: {one.get("description", "")}'
+                f'- id: {one.get("id")}\n  label: {one.get("label", "")}\n  description: {desc}'
             )
 
         instruction = self.node_params.get('instruction') or ''
+        if instruction:
+            instruction, _ = self.parse_msg_with_variables(instruction)
         user_prompt = (
             f'Classes:\n{chr(10).join(class_lines)}\n\n'
             f'Additional instruction:\n{instruction}\n\n'

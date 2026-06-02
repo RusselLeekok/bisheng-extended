@@ -161,8 +161,21 @@ const MessageContent = ({
     }
     const webMatch = text.match(/:::web([\s\S]*?):::/);
     const str = webMatch ? webMatch[1].trim() : ''
-    const webContent = str ? JSON.parse(str) : []
-    return webContent;
+    if (!str) {
+      return [];
+    }
+    try {
+      const webContent = JSON.parse(str);
+      if (Array.isArray(webContent)) {
+        return webContent;
+      }
+      if (Array.isArray(webContent?.search_results)) {
+        return webContent.search_results;
+      }
+    } catch (error) {
+      console.warn('Failed to parse web search metadata', error);
+    }
+    return [];
   }, [text]);
 
   const showRegularCursor = useMemo(() => isLast && isSubmitting, [isLast, isSubmitting]);

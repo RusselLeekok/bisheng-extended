@@ -106,6 +106,7 @@
   "questionClassifierClassesCannotBeEmpty": "分類分岐は空にできません",
   "questionClassifierClassLabelPlaceholder": "分類タイトル",
   "questionClassifierClassDescPlaceholder": "この分類に該当する条件を説明してください",
+  "questionClassifierClassDescLabel": "シナリオ説明",
   "questionClassifierAddClass": "分類を追加",
   "questionClassifierClass": "分類",
   "questionClassifierElseTip": "他のどの分類にも一致しない場合に実行されます",

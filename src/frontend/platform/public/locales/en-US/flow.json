@@ -108,6 +108,7 @@
   "questionClassifierClassesCannotBeEmpty": "Classification branches cannot be empty",
   "questionClassifierClassLabelPlaceholder": "Class title",
   "questionClassifierClassDescPlaceholder": "Describe when this class should match",
+  "questionClassifierClassDescLabel": "Scenario Description",
   "questionClassifierAddClass": "Add Class",
   "questionClassifierClass": "Class",
   "questionClassifierElseTip": "Executed when no other classes match",

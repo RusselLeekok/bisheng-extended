@@ -178,6 +178,7 @@ class JinaDeepSearch(SearchTool):
                     'title': one_web_info.get('title'),
                     'url': one_web.get('url'),
                     'snippet': one_web.get('exactQuote'),
+                    'exactQuote': one_web.get('exactQuote'),
                     'thumbnail': None,
                     'site_name': self.get_host_from_url(one_web.get('url')),
                 })
@@ -226,6 +227,7 @@ class TavilySearch(SearchTool):
                 'title': item.get('title'),
                 'url': item.get('url'),
                 'snippet': item.get('content'),
+                'content': item.get('content'),
                 'thumbnail': item.get('favicon'),
                 'site_name': self.get_host_from_url(item.get('url')),
             })
@@ -275,6 +277,7 @@ class SearXNGSearch(SearchTool):
                 'title': item.get('title'),
                 'url': item.get('url'),
                 'snippet': item.get('content'),
+                'content': item.get('content'),
                 'thumbnail': item.get('thumbnail'),
                 'site_name': self.get_host_from_url(item.get('url')),
             })

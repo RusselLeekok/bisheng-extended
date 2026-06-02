@@ -108,6 +108,7 @@
   "questionClassifierClassesCannotBeEmpty": "分类分支不可为空",
   "questionClassifierClassLabelPlaceholder": "分类标题",
   "questionClassifierClassDescPlaceholder": "描述该分类的匹配场景",
+  "questionClassifierClassDescLabel": "场景描述",
   "questionClassifierAddClass": "添加分类",
   "questionClassifierClass": "分类",
   "questionClassifierElseTip": "当以上分类条件均不匹配时，将执行此分支",

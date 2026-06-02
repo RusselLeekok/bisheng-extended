@@ -1,11 +1,12 @@
 import { Button } from "@/components/bs-ui/button";
-import { Input, Textarea } from "@/components/bs-ui/input";
+import { Input } from "@/components/bs-ui/input";
 import { Label } from "@/components/bs-ui/label";
 import { generateUUID } from "@/components/bs-ui/utils";
 import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CustomHandle } from "..";
+import VarInput from "./VarInput";
 
 const createClass = () => ({
     id: `class_${generateUUID(8)}`,
@@ -65,11 +66,15 @@ export default function QuestionClassifierItem({ node, data: paramItem, onChange
                             className={`${required && !item.label?.trim() ? 'border-red-500' : ''} h-8`}
                             onChange={(event) => handleUpdate(item.id, 'label', event.target.value)}
                         />
-                        <Textarea
-                            value={item.description}
+                        <VarInput
+                            nodeId={node.id}
+                            itemKey={paramItem.key}
+                            paramItem={paramItem}
+                            label={t('questionClassifierClassDescLabel')}
                             placeholder={t('questionClassifierClassDescPlaceholder')}
-                            className={`${required && !item.description?.trim() ? 'border-red-500' : ''} min-h-16 text-sm`}
-                            onChange={(event) => handleUpdate(item.id, 'description', event.target.value)}
+                            error={required && !item.description?.trim()}
+                            value={item.description}
+                            onChange={(val) => handleUpdate(item.id, 'description', val)}
                         />
                     </div>
                     {classes.length > 1 && (
