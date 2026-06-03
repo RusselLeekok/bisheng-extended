@@ -13,9 +13,52 @@ export const flowVersionCompatible = (flow) => {
             case 'qa_retriever': comptibleQARetriever(node.data); break;
             case 'rag': comptibleRag(node.data); break;
             case 'knowledge_retriever': comptibleKnowledgeRetriever(node.data); break;
+            case 'question_classifier': comptibleQuestionClassifier(node.data); break;
+            case 'file_parse': comptibleFileParse(node.data); break;
         }
     })
     return flow
+}
+
+const comptibleFileParse = (node) => {
+    if (!node.v) {
+        node.v = 1;
+    }
+    if (node.v == 1) {
+        const inputGroup = node.group_params?.[0];
+        const parseConfigExists = inputGroup?.params?.some(p => p.key === 'parse_config');
+        if (inputGroup && !parseConfigExists) {
+            const fileContentSizeIndex = inputGroup.params.findIndex(p => p.key === 'file_content_size');
+            const parseConfigParam = {
+                key: "parse_config",
+                label: "true",
+                type: "file_parse_config",
+                value: {
+                    timeout: 30,
+                    retry_on_failure: true,
+                    max_retries: 1,
+                    retry_interval: 1000,
+                    error_handling: "none",
+                },
+            };
+            inputGroup.params.splice(fileContentSizeIndex + 1, 0, parseConfigParam);
+        }
+        node.v = 2;
+    }
+    const parseConfig = node.group_params?.[0]?.params?.find(p => p.key === 'parse_config');
+    if (parseConfig?.value && parseConfig.value.error_handling === undefined) {
+        parseConfig.value.error_handling = "none";
+    }
+}
+
+const comptibleQuestionClassifier = (node) => {
+    const outputGroup = node.group_params?.find(group =>
+        group.params?.some(param => param.key === 'output')
+    );
+    const outputParam = outputGroup?.params?.find(param => param.key === 'output');
+    if (outputParam && !outputParam.global) {
+        outputParam.global = "code:value.map(el => ({ label: el.label, value: el.key }))";
+    }
 }
 
 const comptibleQARetriever = (node) => {

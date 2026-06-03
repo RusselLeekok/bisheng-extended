@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogTrigger, DialogHeader, DialogTitle, Dialog
 import { Label } from "@/components/bs-ui/label";
 import { Trash2, Plus, Info, Globe, ShieldAlert, Settings, FileCode } from "lucide-react";
 import VarInput from "./VarInput";
+import StepNumberInput from "./StepNumberInput";
 
 // 简易的 cURL 解析器，用于解析并自动填入面板
 function parseCurl(curlString: string) {
@@ -108,7 +109,7 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
             body_raw: "",
             body_binary: "",
             ssl_verify: true,
-            timeout: 60,
+            timeout: 30,
             retry_on_failure: true,
             max_retries: 3,
             retry_interval: 100,
@@ -688,13 +689,11 @@ export default function HttpConfigItem({ nodeId, data, onChange, onValidate, onV
                 {/* 超时设置 */}
                 <div className="flex justify-between items-center h-8">
                     <Label className="text-xs font-semibold whitespace-nowrap">超时设置 (秒)</Label>
-                    <Input
-                        type="number"
+                    <StepNumberInput
                         min={1}
                         max={600}
                         value={config.timeout}
-                        onChange={(e) => handleConfigChange("timeout", parseInt(e.target.value) || 60)}
-                        className="w-24 h-8 text-center ml-auto"
+                        onChange={(value) => handleConfigChange("timeout", value || 30)}
                     />
                 </div>
 

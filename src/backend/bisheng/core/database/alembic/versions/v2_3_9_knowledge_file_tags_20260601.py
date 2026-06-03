@@ -1,6 +1,6 @@
 """add knowledge file tags
 
-Revision ID: v2_3_9_knowledge_file_tags_20260601
+Revision ID: v2_3_9_knowledge_tags_20260601
 Revises: v2_3_8_default_tenant_20260601
 Create Date: 2026-06-01
 """
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision: str = 'v2_3_9_knowledge_file_tags_20260601'
+revision: str = 'v2_3_9_knowledge_tags_20260601'
 down_revision: Union[str, Sequence[str], None] = 'v2_3_8_default_tenant_20260601'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
@@ -55,6 +55,10 @@ def _drop_unique_if_exists(table_name: str, constraint_name: str) -> None:
 
 def upgrade() -> None:
     if _table_exists('tag'):
+        if not _column_exists('tag', 'tenant_id'):
+            op.add_column('tag', sa.Column('tenant_id', sa.Integer, nullable=False, server_default='1'))
+        if not _index_exists('tag', 'idx_tag_tenant_id'):
+            op.create_index('idx_tag_tenant_id', 'tag', ['tenant_id'])
         if not _column_exists('tag', 'business_type'):
             op.add_column('tag', sa.Column('business_type', sa.String(length=32),
                                            nullable=False, server_default='application'))
@@ -75,6 +79,10 @@ def upgrade() -> None:
                             unique=True)
 
     if _table_exists('taglink'):
+        if not _column_exists('taglink', 'tenant_id'):
+            op.add_column('taglink', sa.Column('tenant_id', sa.Integer, nullable=False, server_default='1'))
+        if not _index_exists('taglink', 'idx_taglink_tenant_id'):
+            op.create_index('idx_taglink_tenant_id', 'taglink', ['tenant_id'])
         _drop_unique_if_exists('taglink', 'resource_tag_uniq')
         if not _index_exists('taglink', 'resource_tag_uniq'):
             op.create_index('resource_tag_uniq', 'taglink',

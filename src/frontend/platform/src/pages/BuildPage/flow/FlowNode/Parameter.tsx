@@ -4,6 +4,7 @@ import CodeOutputItem from "./component/CodeOutputItem";
 import CodePythonItem from "./component/CodePythonItem";
 import ConditionItem from "./component/ConditionItem";
 import FileTypeSelect from "./component/FileTypeSelect";
+import FileParseConfigItem from "./component/FileParseConfigItem";
 import HistoryNumItem from "./component/HistoryNumItem";
 import ImagePromptItem from "./component/ImagePromptItem";
 import InputFormItemNew from "./component/InputFormItem";
@@ -318,6 +319,8 @@ export default function Parameter({
                     i18nPrefix={i18nPrefix}
                 />
             );
+        case 'file_parse_config':
+            return <FileParseConfigItem data={item} onChange={handleOnNewValue} />;
         default:
             return <div>Unsupported parameter type,{item.type}</div>;
     }
