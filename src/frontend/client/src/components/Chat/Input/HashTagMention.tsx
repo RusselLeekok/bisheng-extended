@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Hash, Loader2, Tag, X } from 'lucide-react';
 import { useRecoilState } from 'recoil';
 import { getKnowledgeTags } from '~/api/linsight';
@@ -64,6 +64,7 @@ export default function HashTagMention({
   textAreaRef,
   onTextChange,
 }: HashTagMentionProps) {
+  const queryClient = useQueryClient();
   const [selectedTags, setSelectedTags] = useRecoilState(store.selectedTags);
   const activeKnowledge = useMemo(
     () => (isKnowledgeOn ? selectedKnowledge : []),
@@ -74,6 +75,7 @@ export default function HashTagMention({
   const [activeIndex, setActiveIndex] = useState(0);
   const [popoverRect, setPopoverRect] = useState<PopoverRect | null>(null);
   const lastTriggerRef = useRef<HashTagTrigger | null>(null);
+  const didRefetchForOpenRef = useRef(false);
 
   const activeKnowledgeIds = useMemo(
     () => new Set(activeKnowledge.map((item) => getRawKnowledgeId(item.id))),
@@ -90,7 +92,7 @@ export default function HashTagMention({
     [activeKnowledge],
   );
 
-  const { data: options = [], isFetching } = useQuery<KnowledgeTagMentionOption[]>({
+  const { data: options = [], isFetching, isStale, refetch } = useQuery<KnowledgeTagMentionOption[]>({
     queryKey: ['KnowledgeTagMention', knowledgeKey],
     enabled: !disabled && activeKnowledge.length > 0,
     queryFn: async () => {
@@ -112,6 +114,7 @@ export default function HashTagMention({
       );
       return results.flat().filter((item) => item.name);
     },
+    staleTime: 60_000,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
@@ -284,6 +287,79 @@ export default function HashTagMention({
   const showResults = showPopover && activeKnowledge.length > 0;
 
   useEffect(() => {
+    if (!showPopover) {
+      didRefetchForOpenRef.current = false;
+      return;
+    }
+    if (showResults && isStale && !didRefetchForOpenRef.current) {
+      didRefetchForOpenRef.current = true;
+      refetch();
+    }
+  }, [isStale, refetch, showPopover, showResults]);
+
+  useEffect(() => {
+    const refreshTagQueries = () => {
+      queryClient.invalidateQueries({ queryKey: ['KnowledgeTagMention'] });
+      if (!disabled && activeKnowledge.length > 0) {
+        refetch();
+      }
+    };
+
+    const handlePayload = (payload: any) => {
+      if (
+        payload?.type === 'knowledge-list:changed' ||
+        payload?.type === 'knowledge-tags:changed' ||
+        payload?.type === 'knowledge-tag:changed'
+      ) {
+        const payloadKnowledgeId = payload?.knowledgeId ? getRawKnowledgeId(payload.knowledgeId) : '';
+        if (payloadKnowledgeId && !activeKnowledgeIds.has(payloadKnowledgeId)) {
+          return;
+        }
+        refreshTagQueries();
+      }
+    };
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) {
+        return;
+      }
+      handlePayload(event.data);
+    };
+
+    const handleStorage = (event: StorageEvent) => {
+      if (!event.newValue) {
+        return;
+      }
+      if (!['knowledge-list:changed', 'knowledge-tags:changed', 'knowledge-tag:changed'].includes(event.key || '')) {
+        return;
+      }
+      try {
+        handlePayload(JSON.parse(event.newValue));
+      } catch (error) {
+        refreshTagQueries();
+      }
+    };
+
+    const handleCustomEvent = (event: Event) => {
+      handlePayload((event as CustomEvent).detail);
+    };
+
+    window.addEventListener('message', handleMessage);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('knowledge-list:changed', handleCustomEvent);
+    window.addEventListener('knowledge-tags:changed', handleCustomEvent);
+    window.addEventListener('knowledge-tag:changed', handleCustomEvent);
+
+    return () => {
+      window.removeEventListener('message', handleMessage);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('knowledge-list:changed', handleCustomEvent);
+      window.removeEventListener('knowledge-tags:changed', handleCustomEvent);
+      window.removeEventListener('knowledge-tag:changed', handleCustomEvent);
+    };
+  }, [activeKnowledge.length, activeKnowledgeIds, disabled, queryClient, refetch]);
+
+  useEffect(() => {
     if (!showResults || !textareaElement) {
       return undefined;
     }
@@ -336,20 +412,20 @@ export default function HashTagMention({
             <span>请先选择知识库</span>
           </div>
         )}
-        {showResults && isFetching && (
+        {showResults && isFetching && options.length === 0 && (
           <div className="flex h-10 items-center gap-2 px-3 text-sm text-slate-500">
             <Loader2 size={16} className="animate-spin" />
             <span>正在加载标签</span>
           </div>
         )}
-        {showResults && !isFetching && matches.length === 0 && (
+        {showResults && (!isFetching || options.length > 0) && matches.length === 0 && (
           <div className="flex h-10 items-center gap-2 px-3 text-sm text-slate-500">
             <Tag size={16} />
             <span>没有匹配标签</span>
           </div>
         )}
         {showResults &&
-          !isFetching &&
+          (!isFetching || options.length > 0) &&
           matches.slice(0, 8).map((option, index) => (
             <button
               key={`${option.knowledgeId}-${option.tagId}`}
