@@ -233,12 +233,56 @@ export async function getKnowledgeTagsApi(knowledgeId: string | number) {
   return await axios.get(`/api/v1/knowledge/${knowledgeId}/tags`);
 }
 
+const notifyKnowledgeTagsChanged = (knowledgeId: string | number) => {
+  if (typeof window === "undefined") return;
+  const payload = {
+    type: "knowledge-tags:changed",
+    knowledgeId: String(knowledgeId),
+    timestamp: Date.now(),
+  };
+
+  window.dispatchEvent(new CustomEvent("knowledge-tags:changed", { detail: payload }));
+
+  const postTargets = [
+    window,
+    window.parent !== window ? window.parent : null,
+    window.top && window.top !== window && window.top !== window.parent ? window.top : null,
+    window.opener && !window.opener.closed ? window.opener : null,
+  ];
+
+  postTargets.forEach((target) => {
+    try {
+      target?.postMessage(payload, window.location.origin);
+    } catch (error) {
+      console.debug("Failed to post knowledge tag change", error);
+    }
+  });
+
+  try {
+    for (let index = 0; index < window.frames.length; index += 1) {
+      window.frames[index]?.postMessage(payload, window.location.origin);
+    }
+  } catch (error) {
+    console.debug("Failed to broadcast knowledge tag change to child frames", error);
+  }
+
+  try {
+    window.localStorage.setItem("knowledge-tags:changed", JSON.stringify(payload));
+  } catch (error) {
+    console.debug("Failed to broadcast knowledge tag change", error);
+  }
+};
+
 export async function createKnowledgeTagApi(knowledgeId: string | number, name: string) {
-  return await axios.post(`/api/v1/knowledge/${knowledgeId}/tags`, { name });
+  const response = await axios.post(`/api/v1/knowledge/${knowledgeId}/tags`, { name });
+  notifyKnowledgeTagsChanged(knowledgeId);
+  return response;
 }
 
 export async function deleteKnowledgeTagApi(knowledgeId: string | number, tagId: string | number) {
-  return await axios.delete(`/api/v1/knowledge/${knowledgeId}/tags/${tagId}`);
+  const response = await axios.delete(`/api/v1/knowledge/${knowledgeId}/tags/${tagId}`);
+  notifyKnowledgeTagsChanged(knowledgeId);
+  return response;
 }
 
 export async function updateKnowledgeFileTagsApi(
@@ -246,7 +290,9 @@ export async function updateKnowledgeFileTagsApi(
   fileId: string | number,
   tagIds: Array<string | number>
 ) {
-  return await axios.post(`/api/v1/knowledge/${knowledgeId}/files/${fileId}/tags`, { tag_ids: tagIds });
+  const response = await axios.post(`/api/v1/knowledge/${knowledgeId}/files/${fileId}/tags`, { tag_ids: tagIds });
+  notifyKnowledgeTagsChanged(knowledgeId);
+  return response;
 }
 
 export async function batchAddKnowledgeFileTagsApi(
@@ -254,10 +300,12 @@ export async function batchAddKnowledgeFileTagsApi(
   fileIds: Array<string | number>,
   tagIds: Array<string | number>
 ) {
-  return await axios.post(`/api/v1/knowledge/${knowledgeId}/files/batch-tags`, {
+  const response = await axios.post(`/api/v1/knowledge/${knowledgeId}/files/batch-tags`, {
     file_ids: fileIds,
     tag_ids: tagIds,
   });
+  notifyKnowledgeTagsChanged(knowledgeId);
+  return response;
 }
 /**
  * 添加元数据
