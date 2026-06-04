@@ -27,6 +27,7 @@ class FileParseRequest:
     semantic_max_chunk_size: int = 1200
     semantic_chunk_overlap: int = 80
     semantic_max_chars_per_request: int = 100000
+    similarity_threshold: Optional[float] = None
 
 
 class LegacyFileParseLoader:
@@ -58,6 +59,7 @@ class LegacyFileParseLoader:
             semantic_max_chunk_size=self.request.semantic_max_chunk_size,
             semantic_chunk_overlap=self.request.semantic_chunk_overlap,
             semantic_max_chars_per_request=self.request.semantic_max_chars_per_request,
+            similarity_threshold=self.request.similarity_threshold,
             return_chunking_warning=True,
         )
         return PipelineResult(
@@ -92,6 +94,7 @@ class LegacyFileParseLoader:
             semantic_max_chunk_size=self.request.semantic_max_chunk_size,
             semantic_chunk_overlap=self.request.semantic_chunk_overlap,
             semantic_max_chars_per_request=self.request.semantic_max_chars_per_request,
+            similarity_threshold=self.request.similarity_threshold,
             return_chunking_warning=True,
         )
         return PipelineResult(
@@ -136,4 +139,3 @@ class TempFilePipeline(FileParsePipeline):
 class KnowledgeFilePipeline(FileParsePipeline):
     def __init__(self, request: FileParseRequest, transformers: List = None, ingesters: List = None):
         super().__init__(request=request, transformers=transformers, ingesters=ingesters)
-

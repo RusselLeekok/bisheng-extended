@@ -42,7 +42,7 @@ knowledges: # 知识库相关配置
     # 判定连续 chunk 内容重叠的最小字符数
     overlap_dedup_min_chars: 20
   # embedding 语义切分相似度阈值，相邻句子相似度低于此值则断点
-  embedding_similarity_threshold: 0.65
+  embedding_similarity_threshold: 0.5
   loader_provider: "etl4lm" # PDF parser provider: etl4lm or mineru
   mineru:
     url: "" # Example: http://127.0.0.1:8033/file_parse

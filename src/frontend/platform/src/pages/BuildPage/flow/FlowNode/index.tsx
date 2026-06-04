@@ -249,6 +249,50 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
 
     const [_, setUpdateVariable] = useUpdateVariableState()
 
+    const renderParameterGroup = (
+        group: WorkflowNode['group_params'][number],
+        options: { hideTitle?: boolean } = {}
+    ) => group.groupKey ?
+        <ParameterSubGroup
+            key={group.groupKey}
+            nodeId={node.id}
+            node={node}
+            cate={group}
+            onStatusChange={((key, obj) => paramValidateEntities.current[key] = obj)}
+            onVarEvent={((key, obj) => varValidateEntities.current[key] = obj)}
+            tab={currentTab}
+        />
+        : <ParameterGroup
+            nodeId={node.id}
+            key={group.name}
+            tab={currentTab}
+            node={node}
+            cate={group}
+            onOutPutChange={handleChangeOutPut}
+            onAddSysPrompt={handleAddSysPrompt}
+            onFouceUpdate={() => setFocusUpdate(!focusUpdate)}
+            onStatusChange={((key, obj) => paramValidateEntities.current[key] = obj)}
+            onVarEvent={((key, obj) => varValidateEntities.current[key] = obj)}
+            selectedKnowledgeIds={getSelectedKnowledgeIds}
+            hideTitle={options.hideTitle}
+        />
+
+    const renderNodeGroups = () => {
+        if (node.type !== 'question_classifier') {
+            return node.group_params.map(group => renderParameterGroup(group));
+        }
+
+        return node.group_params.map(group => {
+            const classesParam = group.params?.find(param => param.key === 'classes');
+            if (!classesParam || expend) return renderParameterGroup(group);
+
+            return renderParameterGroup({
+                ...group,
+                params: [classesParam],
+            }, { hideTitle: true });
+        });
+    };
+
     return (
         <div
             onMouseEnter={handleMouseEnter}
@@ -298,7 +342,7 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
                                 <span className='truncate block min-h-4'>{node.name}</span>
                             </EditText>
                         </div>
-                        {!['output', 'condition', 'question_classifier', 'end'].includes(node.type) && <div
+                        {!['output', 'condition', 'end'].includes(node.type) && <div
                             className='absolute -right-1 -top-1 cursor-pointer p-2'
                             onClick={() => {
                                 setExpend(!expend)
@@ -341,30 +385,7 @@ function CustomNode({ data: node, selected, isConnectable }: { data: WorkflowNod
                                     })
                                 })
                             }} />}
-                        {node.group_params.map(group => group.groupKey ?
-                            <ParameterSubGroup
-                                key={group.groupKey}
-                                nodeId={node.id}
-                                node={node}
-                                cate={group}
-                                onStatusChange={((key, obj) => paramValidateEntities.current[key] = obj)}
-                                onVarEvent={((key, obj) => varValidateEntities.current[key] = obj)}
-                                tab={currentTab}
-                            />
-                            : <ParameterGroup
-                                nodeId={node.id}
-                                key={group.name}
-                                tab={currentTab}
-                                node={node}
-                                cate={group}
-                                onOutPutChange={handleChangeOutPut}
-                                onAddSysPrompt={handleAddSysPrompt}
-                                onFouceUpdate={() => setFocusUpdate(!focusUpdate)}
-                                onStatusChange={((key, obj) => paramValidateEntities.current[key] = obj)}
-                                onVarEvent={((key, obj) => varValidateEntities.current[key] = obj)}
-                                selectedKnowledgeIds={getSelectedKnowledgeIds}
-                            />
-                        )}
+                        {renderNodeGroups()}
                     </div>
                 </div>
                 {/* footer */}
