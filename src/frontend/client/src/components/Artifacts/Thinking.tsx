@@ -44,9 +44,18 @@ export const ThinkingContent: FC<{ children: React.ReactNode; isPart?: boolean; 
       }
 
       return lines.map((line, idx) => {
-        const hasWebSearch = line.includes('联网搜索');
-        const hasKnowledgeSearch = line.includes('检索知识库') || line.includes('检索数据库') || line.includes('知识库检索');
-        const hasToolCall = line.includes('调用工具');
+        const isReason =
+          line.includes('原因:') ||
+          line.includes('原因：') ||
+          line.includes('理由:') ||
+          line.includes('理由：');
+        const hasWebSearch = !isReason && line.includes('联网搜索');
+        const hasKnowledgeSearch =
+          !isReason &&
+          (line.includes('检索知识库') ||
+            line.includes('检索数据库') ||
+            line.includes('知识库检索'));
+        const hasToolCall = !isReason && line.includes('调用工具');
         const isCurrentAction = idx === lastActionIndex && isThinking;
 
         if (hasWebSearch) {

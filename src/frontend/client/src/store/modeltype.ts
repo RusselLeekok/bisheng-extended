@@ -13,6 +13,7 @@ export type SelectedKnowledgeTag = {
 };
 const modelType = atomWithLocalStorage('modelType', '');
 const searchType = atomWithLocalStorage('searchType', '');
+const netSearch = atomWithLocalStorage('netSearch', false);
 const isSearch = atomWithLocalStorage('isSearch', false);
 
 const chatModel = atomWithLocalStorage('chatModel', { id: 0, name: '' });
@@ -46,6 +47,7 @@ const chatStatesMap = atom<Record<string, any>>({
 export default {
   modelType,
   searchType,
+  netSearch,
   isSearch,
   chatModel,
   enableThinking,

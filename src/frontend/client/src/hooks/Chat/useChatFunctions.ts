@@ -86,7 +86,7 @@ export default function useChatFunctions({
   const modelType = useRecoilValue(store.modelType);
   const chatModel = useRecoilValue(store.chatModel);
   const searchType = useRecoilValue(store.searchType);
-  // const netSearch = useRecoilValue(store.netSearch);
+  const netSearch = useRecoilValue(store.netSearch);
   const selectedOrgKbs = useRecoilValue(store.selectedOrgKbs);
   const selectedTags = useRecoilValue(store.selectedTags);
   const enableOrgKb = useRecoilValue(store.enableOrgKb);
@@ -122,7 +122,7 @@ export default function useChatFunctions({
 
     const endpoint = 'Deepseek';
     const custom_model = modelType || 'deepseek-chat';
-    const search_enabled = searchType && searchType === 'netSearch' || false;
+    const search_enabled = netSearch || searchType === 'netSearch' || false;
     const knowledge_enabled = searchType && searchType === 'knowledgeSearch' || false;
     const personalKnowledgeIds =
       knowledge_enabled

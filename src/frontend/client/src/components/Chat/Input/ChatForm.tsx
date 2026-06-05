@@ -74,6 +74,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
 
   const maximizeChatSpace = useRecoilValue(store.maximizeChatSpace);
   const [searchType, setSearchType] = useRecoilState(store.searchType);
+  const [netSearch, setNetSearch] = useRecoilState(store.netSearch);
   const [isSearch, setIsSearch] = useRecoilState(store.isSearch);
   const [chatModel, setChatModel] = useRecoilState(store.chatModel);
   const [enableThinking, setEnableThinking] = useRecoilState(store.enableThinking);
@@ -176,7 +177,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
   const isKnowledgeOn = enableOrgKb || searchType === "knowledgeSearch";
 
   // 联网搜索是否开启
-  const isNetSearchOn = searchType === "netSearch";
+  const isNetSearchOn = netSearch || searchType === "netSearch";
 
   const { data: fileConfig = defaultFileConfig } = useGetFileConfig({
     select: (data) => mergeFileConfig(data),
@@ -252,8 +253,16 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
   }, [files]);
 
   useEffect(() => {
-    searchType || enableOrgKb ? setIsSearch(true) : setIsSearch(false);
-  }, [searchType, enableOrgKb]);
+    searchType || enableOrgKb || isNetSearchOn ? setIsSearch(true) : setIsSearch(false);
+  }, [searchType, enableOrgKb, isNetSearchOn]);
+
+  useEffect(() => {
+    if (!isKnowledgeOn || !isNetSearchOn) return;
+    setNetSearch(false);
+    if (searchType === "netSearch") {
+      setSearchType("");
+    }
+  }, [isKnowledgeOn, isNetSearchOn, searchType, setNetSearch, setSearchType]);
   const prevChatId = useRef("");
   useEffect(() => {
     if (conversation?.conversationId === prevChatId.current) {
@@ -269,6 +278,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
       setSelectedTags([]);
       setEnableOrgKb(false);
       setSearchType("");
+      setNetSearch(false);
       setChatId("new");
       prevChatId.current = "new";
       return;
@@ -288,7 +298,8 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
         setSelectedOrgKbs(savedState.selectedOrgKbs || []);
         setSelectedTags(savedState.selectedTags || []);
         setEnableOrgKb(savedState.enableOrgKb ?? false);
-        setSearchType(savedState.searchType ?? "");
+        setSearchType(savedState.searchType === "netSearch" ? "" : savedState.searchType ?? "");
+        setNetSearch(savedState.netSearch ?? savedState.searchType === "netSearch");
       } else {
         // 如果没有保存的状态，保存当前状态
         console.log("保存当前状态到新ID");
@@ -296,7 +307,8 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
           selectedOrgKbs: selectedOrgKbs,
           selectedTags: selectedTags,
           enableOrgKb: enableOrgKb,
-          searchType: searchType,
+          searchType: searchType === "netSearch" ? "" : searchType,
+          netSearch: isNetSearchOn,
         };
 
         // 保存到新的 conversationId 中
@@ -326,7 +338,8 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
             selectedOrgKbs,
             selectedTags,
             enableOrgKb,
-            searchType,
+            searchType: searchType === "netSearch" ? "" : searchType,
+            netSearch: isNetSearchOn,
           },
         }));
       }
@@ -338,13 +351,15 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
         setSelectedOrgKbs(savedState.selectedOrgKbs || []);
         setSelectedTags(savedState.selectedTags || []);
         setEnableOrgKb(savedState.enableOrgKb || false);
-        setSearchType(savedState.searchType || "");
+        setSearchType(savedState.searchType === "netSearch" ? "" : savedState.searchType || "");
+        setNetSearch(savedState.netSearch ?? savedState.searchType === "netSearch");
       } else {
         console.log("新会话没有保存的状态，清空");
         setSelectedOrgKbs([]);
         setSelectedTags([]);
         setEnableOrgKb(false);
         setSearchType("");
+        setNetSearch(false);
       }
 
       setChatId(newChatId);
@@ -361,13 +376,15 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
         setSelectedOrgKbs(savedState.selectedOrgKbs || []);
         setSelectedTags(savedState.selectedTags || []);
         setEnableOrgKb(savedState.enableOrgKb || false);
-        setSearchType(savedState.searchType || "");
+        setSearchType(savedState.searchType === "netSearch" ? "" : savedState.searchType || "");
+        setNetSearch(savedState.netSearch ?? savedState.searchType === "netSearch");
       } else {
         console.log("没有保存的状态，清空");
         setSelectedOrgKbs([]);
         setSelectedTags([]);
         setEnableOrgKb(false);
         setSearchType("");
+        setNetSearch(false);
       }
 
       setChatId(newChatId);
@@ -698,8 +715,8 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
               setTools={setTools}
               linsi={isLingsi}
               config={bsConfig}
-              searchType={searchType}
-              setSearchType={setSearchType}
+              netSearch={isNetSearchOn}
+              setNetSearch={setNetSearch}
               disabled={!!files.size || readOnly || isKnowledgeOn}
             />
             {showEnableThinking && (

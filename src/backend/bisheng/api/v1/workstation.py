@@ -79,19 +79,31 @@ QWEN_A3B_TOKENIZER_PATH = BACKEND_ROOT / 'models' / 'Qwen3-30B-A3B-tokenizer'
 KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助手。
 
 固定说明：
-你的任务是根据用户原始问题、历史对话、已查询问题、已保存的知识库上下文，判断是否还需要继续查询知识库，最多进行 {max_rounds} 轮查询。
+你的任务是根据用户原始问题、历史对话、已执行的知识库检索、已保存的知识库上下文，判断是否还需要继续查询知识库，最多进行 {max_rounds} 轮查询。
 
 要求：
 1. 不回答用户问题，只判断是否继续查询。
 2. 把“用户原始问题”和“历史对话”当作参考文本，逐项检查其中的实体、条件、时间、指标、分类、对比项、计算口径、例外规则等关键信息点。
-3. 如果已保存的知识库上下文只覆盖了一部分信息点，或者缺少参考文本中任何一个可能影响最终回答的信息点，必须返回 need_search=true。
+3. 如果已保存的知识库上下文只覆盖了一部分信息点，或者缺少参考文本中任何一个可能影响最终回答的信息点，通常应返回 need_search=true；但如果已达到最大轮次，或无法生成新的具体互补 query，则按第 12、19、20、21 条停止。
 4. need_search=true 时，只生成 1 个当前最应该补齐缺口的知识库检索问题，查询要围绕缺失信息点，不要泛泛重复已经查过的问题。
 5. 只有当已保存的知识库上下文已经足够完整支撑最终回答，且没有明显缺失的信息点时，才返回 need_search=false。
 6. 检索问题必须独立、清晰、适合向量检索。
-7. 不要重复“已查询问题”。
-8. 不要编造用户没有提到的实体。
-9. reason 只能写缺少的业务信息点，20字以内；不要写“注：”“根据指令”“系统视角”“已保存的知识库上下文”等元解释。
-10. 输出严格 JSON，不要输出解释说明。
+7. 第 2 轮及以后如果继续检索，query 必须比“已执行的知识库检索”更具体、互补，换用新的实体/条件/时间/指标/例外/对比维度补查。
+8. 严禁重复、近义复述、只调换词序、只增删“相关/资料/信息/内容”等泛词；query 也不要包含任何一个已查询问题的完整文本。
+9. 如果上一轮生成的 query 出现在“本轮已拒绝的重复检索词”中，不要停止；必须先把它拆分或改写成更具体、互补的关键词组合，例如补充实体、指标、条件、计算口径、例外规则、对比维度或时间口径。
+10. 如果上一轮 need_search=false 的 reason 出现在“本轮已拒绝的停止理由”中，说明停止理由仍承认信息未补齐，本轮必须返回 need_search=true，并生成用于补齐该信息点的 query。
+11. 只有确认已保存上下文能回答用户问题时，need_search=false 的 reason 才能写“信息已足够/无需继续”；如果 reason 中出现“还需、还需要、需要补、缺少、缺失、未明确、未确认、未覆盖、补齐、补充、无法得出”等未完成含义，必须返回 need_search=true。
+12. 如果仍存在信息缺口，但无法生成新的具体互补 query，或继续检索只能重复已查询问题，则返回 need_search=false，并在 reason 中说明继续检索难以获得新的有效补充，不得写“信息已足够”。
+13. 是否在 query 中加入时间必须先判断：只有用户问题或历史对话明确提到日期、年份、月份、版本、有效期、最新、当前、现在、本周、本月、今年等时效性条件，或问题本身需要按时间口径区分答案时，query 才应包含相应时间；普通概念、规则、定义、计算口径查询不要强行加入当前日期。
+14. 不要编造用户没有提到的实体。
+15. reason 是展示给用户看的补充检索原因，写法参考联网检索：用一句自然语言简短、直接说明为什么还需要继续检索；内容要结合“已执行的知识库检索”和“已保存的知识库上下文”，自然说明还需要确认、补查的业务信息点，避免机械套用“已有/缺少”模板；总长 80 字以内；不要写“注：”“根据指令”“系统视角”“已保存的知识库上下文”等元解释。
+16. 如果“已执行的知识库检索”不是“无”，reason 不得写“尚未查询任何知识库”“尚未检索任何知识库”等与事实冲突的表述。
+17. 输出 JSON 字段固定为 need_search、query、reason。need_search=false 时 query 必须为 ""。
+18. query 不得包含“资料、信息、内容、相关、介绍、说明”等空泛词作为主要检索意图，除非这些词是用户原问题中的实体或固定术语。
+19. 如果已达到 {max_rounds} 轮查询，必须返回 need_search=false；query 必须为 ""；reason 简短说明已达到最大检索轮次，后续应基于现有上下文作答。
+20. 如果仍存在信息缺口，但无法生成新的具体互补 query，或继续检索只能重复已查询问题，则返回 need_search=false；query 必须为 ""；reason 说明继续检索难以获得新的有效补充，不得写“信息已足够”。
+21. need_search=false 的 reason 必须区分两种情况：一是信息确实足够；二是达到轮次上限或无法生成有效新检索。不得把第二种情况描述成“信息已足够”。
+22. 输出严格 JSON，不要输出解释说明。
 
 用户原始问题：
 {question}
@@ -103,13 +115,26 @@ KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助
 {{
   "need_search": true,
   "query": "当前最应该补齐缺口的检索问题",
-  "reason": "简短说明缺少哪个信息点"
+  "reason": "当前已掌握部分信息，但还需要补齐某个关键业务信息点"
+}}
+
+need_search=false 时必须输出：
+{{
+  "need_search": false,
+  "query": "",
+  "reason": "说明信息已足够，或说明已达到轮次上限/继续检索难以获得新的有效补充"
 }}
 
 ---
 以下是每轮变化的信息：
-已查询问题：
-{searched_queries}
+已执行的知识库检索：
+{search_history}
+
+本轮已拒绝的重复检索词：
+{rejected_duplicate_queries}
+
+本轮已拒绝的停止理由：
+{rejected_stop_reasons}
 
 已保存的知识库上下文：
 {knowledge_context}
@@ -610,14 +635,72 @@ def _render_knowledge_iterative_search_prompt(
         searched_queries: list[str],
         knowledge_context: str,
         question: str,
-        max_rounds: int) -> str:
+        max_rounds: int,
+        search_history: str | None = None,
+        rejected_duplicate_queries: list[str] | None = None,
+        rejected_stop_reasons: list[str] | None = None) -> str:
     return KNOWLEDGE_ITERATIVE_SEARCH_PROMPT.format(
         history=history,
-        searched_queries='\n'.join(searched_queries) if searched_queries else '无',
+        search_history=search_history or _format_knowledge_search_history(searched_queries, knowledge_context),
+        rejected_duplicate_queries='\n'.join(rejected_duplicate_queries or []) if rejected_duplicate_queries else '无',
+        rejected_stop_reasons='\n'.join(rejected_stop_reasons or []) if rejected_stop_reasons else '无',
         knowledge_context=knowledge_context or '无',
         question=question,
         max_rounds=max_rounds,
     )
+
+
+def _format_knowledge_search_history(searched_queries: list[str], knowledge_context: str = '') -> str:
+    if not searched_queries:
+        return '无'
+
+    context_text = knowledge_context or ''
+    lines = []
+    for index, query in enumerate(searched_queries, start=1):
+        status = '已检索'
+        marker = f'[knowledge search round {index}]'
+        if marker in context_text:
+            start = context_text.find(marker)
+            next_marker = context_text.find('[knowledge search round ', start + len(marker))
+            block = context_text[start:next_marker if next_marker != -1 else len(context_text)]
+            status = '已检索并保存命中片段' if '检索结果：' in block and block.split('检索结果：', 1)[1].strip() else '已检索但未保存新片段'
+        lines.append(f'{index}. {status}：{query}')
+    return '\n'.join(lines)
+
+
+def _knowledge_stop_reason_indicates_missing_info(reason: str | None) -> bool:
+    reason = ' '.join((reason or '').split()).strip()
+    if not reason:
+        return False
+    sufficient_patterns = (
+        '无需继续',
+        '无需再',
+        '信息已足够',
+        '上下文信息已足够',
+        '已经足够',
+        '足够支撑',
+        'sufficient_context',
+    )
+    if any(pattern in reason for pattern in sufficient_patterns):
+        return False
+    missing_patterns = (
+        '还需',
+        '还需要',
+        '需要补',
+        '需补',
+        '缺少',
+        '缺失',
+        '未明确',
+        '未确认',
+        '未覆盖',
+        '未找到',
+        '不足',
+        '补齐',
+        '补充',
+        '无法得出',
+        '不能得出',
+    )
+    return any(pattern in reason for pattern in missing_patterns)
 
 
 def _parse_knowledge_iterative_search_plan(content: Any, question: str, searched_queries: list[str]) -> tuple[bool, str, str]:
@@ -650,7 +733,9 @@ async def _plan_next_knowledge_search(
         question: str,
         searched_queries: list[str],
         knowledge_context: str,
-        max_rounds: int) -> tuple[bool, str, str]:
+        max_rounds: int,
+        rejected_duplicate_queries: list[str] | None = None,
+        rejected_stop_reasons: list[str] | None = None) -> tuple[bool, str, str]:
     try:
         prompt = _render_knowledge_iterative_search_prompt(
             history=_format_rewrite_history(history_messages),
@@ -658,6 +743,8 @@ async def _plan_next_knowledge_search(
             knowledge_context=knowledge_context,
             question=question,
             max_rounds=max_rounds,
+            rejected_duplicate_queries=rejected_duplicate_queries,
+            rejected_stop_reasons=rejected_stop_reasons,
         )
         planned = await llm.ainvoke([HumanMessage(content=prompt)])
         return _parse_knowledge_iterative_search_plan(
@@ -784,7 +871,7 @@ def _dedupe_source_documents(
     return deduped_documents
 
 
-def _format_knowledge_search_reason(reason: str | None) -> str:
+def _format_knowledge_search_reason(reason: str | None, searched_count: int = 0) -> str:
     reason = ' '.join((reason or '').split()).strip()
     if not reason:
         return '需要补充知识库信息'
@@ -793,7 +880,9 @@ def _format_knowledge_search_reason(reason: str | None) -> str:
         'sufficient_context': '当前上下文信息已足够，无需继续检索知识库',
         'max_rounds_reached': '已达到最大检索轮次',
         'empty_query': '未生成有效检索关键词',
-        'duplicate_query': '检索关键词重复，停止继续检索',
+        'duplicate_query': '检索关键词重复，已重新规划检索词',
+        'duplicate_query_retry_exhausted': '检索关键词多次重复，停止继续检索',
+        'planner_inconsistent_stop_retry_exhausted': '检索规划停止理由不一致，停止继续检索',
         'planner_failed': '检索规划失败，停止继续检索',
         'planner_failed_fallback_original': '检索规划失败，使用原问题检索',
         'planner_json_parse_failed': '检索规划结果解析失败',
@@ -803,9 +892,12 @@ def _format_knowledge_search_reason(reason: str | None) -> str:
     if reason in reason_map:
         return reason_map[reason]
 
+    if searched_count > 0 and re.search(r'尚未(查询|检索)任何知识库|未(查询|检索)任何知识库', reason):
+        return '需要继续补充知识库信息'
+
     reason = re.sub(r'^[*＊]?\s*注[：:]\s*', '', reason)
     reason = re.sub(r'^[*＊]?\s*说明[：:]\s*', '', reason)
-    reason = re.split(r'[。；;]', reason, maxsplit=1)[0].strip()
+    reason = re.split(r'[。]', reason, maxsplit=1)[0].strip()
 
     meta_patterns = (
         '实际上',
@@ -817,12 +909,14 @@ def _format_knowledge_search_reason(reason: str | None) -> str:
         '必须返回',
         '并未被正确持久化',
         '视为当前上下文',
+        '尚未查询任何知识库',
+        '尚未检索任何知识库',
     )
     if any(pattern in reason for pattern in meta_patterns):
         return '需要补充知识库信息'
 
-    if len(reason) > 60:
-        reason = reason[:60].rstrip() + '...'
+    if len(reason) > 80:
+        reason = reason[:80].rstrip() + '...'
     return reason or '需要补充知识库信息'
 
 
@@ -847,12 +941,29 @@ async def _iterative_query_knowledge_context(
         response_message_id: str | None = None,
         max_rounds: int = 6,
         per_round_max_chars: int = 6000,
+        max_input_tokens: int = 0,
+        source_question: str | None = None,
         on_progress: Callable[[str], Awaitable[None]] | None = None) -> tuple[str, Any]:
     history_messages = await _load_knowledge_planner_history(
         conversation_id=conversation_id,
         question=question,
         override_parent_message_id=override_parent_message_id,
         response_message_id=response_message_id,
+    )
+    original_question = question
+    rewritten_question = await _rewrite_knowledge_query(
+        llm=llm,
+        conversation_id=conversation_id,
+        question=question,
+        max_input_tokens=max_input_tokens,
+        override_parent_message_id=override_parent_message_id,
+        response_message_id=response_message_id,
+    )
+    question = (rewritten_question or question or '').strip()
+    logger.debug(
+        "knowledge_iterative_query_rewritten original={} rewritten={}",
+        (original_question or '')[:200],
+        question[:200],
     )
     searched_queries: list[str] = []
     saved_contexts: list[str] = []
@@ -863,39 +974,61 @@ async def _iterative_query_knowledge_context(
     stop_reason = "max_rounds_reached"
     for round_index in range(1, max_rounds + 1):
         current_context = "\n\n".join(saved_contexts)
-        need_search, search_query, reason = await _plan_next_knowledge_search(
-            llm=llm,
-            history_messages=history_messages,
-            question=question,
-            searched_queries=searched_queries,
-            knowledge_context=current_context,
-            max_rounds=max_rounds,
-        )
-        logger.debug(
-            "knowledge_iterative_search_plan round={} need_search={} query={} reason={}",
-            round_index,
-            need_search,
-            search_query[:200] if search_query else "",
-            reason,
-        )
+        rejected_duplicate_queries: list[str] = []
+        rejected_stop_reasons: list[str] = []
+        for plan_attempt in range(1, 4):
+            need_search, search_query, reason = await _plan_next_knowledge_search(
+                llm=llm,
+                history_messages=history_messages,
+                question=question,
+                searched_queries=searched_queries,
+                knowledge_context=current_context,
+                max_rounds=max_rounds,
+                rejected_duplicate_queries=rejected_duplicate_queries,
+                rejected_stop_reasons=rejected_stop_reasons,
+            )
+            logger.debug(
+                "knowledge_iterative_search_plan round={} attempt={} need_search={} query={} reason={}",
+                round_index,
+                plan_attempt,
+                need_search,
+                search_query[:200] if search_query else "",
+                reason,
+            )
+            if not need_search:
+                if _knowledge_stop_reason_indicates_missing_info(reason):
+                    rejected_stop_reasons.append(reason or "inconsistent_stop_reason")
+                    stop_reason = "planner_inconsistent_stop_retry_exhausted"
+                    continue
+                stop_reason = reason or "sufficient_context"
+                break
+            search_query = (search_query or "").strip()
+            if not search_query:
+                stop_reason = "empty_query"
+                break
+            if search_query in searched_queries or search_query in rejected_duplicate_queries:
+                rejected_duplicate_queries.append(search_query)
+                stop_reason = "duplicate_query_retry_exhausted"
+                continue
+            break
+        else:
+            stop_reason = "duplicate_query_retry_exhausted"
+            break
         if not need_search:
-            stop_reason = reason or "sufficient_context"
             break
-        search_query = (search_query or "").strip()
         if not search_query:
-            stop_reason = "empty_query"
             break
-        if search_query in searched_queries:
-            stop_reason = "duplicate_query"
+        if search_query in searched_queries or search_query in rejected_duplicate_queries:
+            stop_reason = "duplicate_query_retry_exhausted"
             break
         searched_queries.append(search_query)
-        display_reason = _format_knowledge_search_reason(reason)
+        display_reason = _format_knowledge_search_reason(reason, searched_count=len(searched_queries))
         await _emit_knowledge_search_progress(
             on_progress,
             (
                 "📚 正在检索知识库...\n"
                 f"   关键词: \"{search_query}\"\n"
-                f"   理由: {display_reason}\n"
+                f"   原因: {display_reason}\n"
             )
         )
         chunks, round_source_document = await WorkStationService.queryChunksFromDB(
@@ -903,7 +1036,7 @@ async def _iterative_query_knowledge_context(
             use_knowledge_param=use_knowledge_param,
             max_token=per_round_max_chars,
             login_user=login_user,
-            original_question=question,
+            original_question=source_question or original_question,
         )
         deduped_chunks = _dedupe_knowledge_chunks(chunks, seen_chunk_content, existing_context)
         if round_source_document:
@@ -936,7 +1069,7 @@ async def _iterative_query_knowledge_context(
         on_progress,
         (
             "📚 知识库检索结束...\n"
-            f"   理由: {_format_knowledge_search_reason(stop_reason)}\n"
+            f"   原因: {_format_knowledge_search_reason(stop_reason, searched_count=len(searched_queries))}\n"
         )
     )
     return "\n\n".join(saved_contexts), source_documents or None
@@ -1051,6 +1184,14 @@ def _model_tool_calling_enabled(llm: BishengLLM) -> bool:
     return bool(model_config.get('enable_tool_calling', False))
 
 
+def _knowledge_tool_prompt_enabled(ws_config: WorkstationConfig, data: APIChatCompletion) -> bool:
+    return bool(
+        _has_knowledge_ids(data.use_knowledge_base)
+        and ws_config.knowledgeBase
+        and ws_config.knowledgeBase.enabled
+    )
+
+
 def _tool_calling_enabled(ws_config: WorkstationConfig, data: APIChatCompletion) -> bool:
     if data.files:
         return False
@@ -1062,7 +1203,29 @@ def _tool_calling_enabled(ws_config: WorkstationConfig, data: APIChatCompletion)
         and ws_config.webSearch
         and ws_config.webSearch.enabled
     )
-    return can_use_web_search
+    can_use_knowledge_search = _knowledge_tool_prompt_enabled(ws_config, data)
+    return can_use_web_search or can_use_knowledge_search
+
+
+def _tool_calling_prompt_hint(ws_config: WorkstationConfig, data: APIChatCompletion) -> str:
+    can_use_web_search = bool(
+        data.search_enabled
+        and ws_config.webSearch
+        and ws_config.webSearch.enabled
+    )
+    can_use_knowledge_search = _knowledge_tool_prompt_enabled(ws_config, data)
+    if can_use_web_search and can_use_knowledge_search:
+        return (
+            '可使用知识库检索和联网检索。'
+            '需要企业资料、内部文档、制度规范时调用 knowledge_search；'
+            '需要最新信息、外部事实、实时数据或网页来源时调用 web_search；'
+            '问题同时依赖两类信息时可组合调用。'
+        )
+    if can_use_knowledge_search:
+        return '可使用知识库检索；需要企业资料、内部文档、制度规范时调用 knowledge_search。'
+    if can_use_web_search:
+        return '可使用联网检索；需要最新信息、外部事实、实时数据或网页来源时调用 web_search。'
+    return ''
 
 
 def _tool_call_args(tool_call: dict) -> dict:
@@ -1221,6 +1384,7 @@ async def _run_daily_tool_calling(
         ws_config: WorkstationConfig,
         login_user: UserPayload,
         max_token: int,
+        conversation_id: str,
         max_steps: int = 6):
     tools = []
     web_list: list[dict] = []
@@ -1275,6 +1439,47 @@ async def _run_daily_tool_calling(
                 "【检索词生成规则】如果用户当前提问非常简短或包含代词指代（如“国内能用吗”、“怎么买”、“好用吗”、“它是什么”等），"
                 "你必须结合前面的历史对话上下文，提炼出真正的核心实体与追问意图（例如将“国内能用吗”与先前讨论的“特斯拉 FSD”合并），"
                 "生成独立、具体、语义完整、适合搜索引擎检索的中文关键词作为 query 参数调用。严禁直接使用模糊的指代词作为搜索词。"
+            )
+        ))
+
+    if _has_knowledge_ids(data.use_knowledge_base) and ws_config.knowledgeBase and ws_config.knowledgeBase.enabled:
+        knowledge_search_events: list[str] = []
+        seen_source_content: set[str] = set()
+
+        async def knowledge_search(query: str) -> str:
+            """知识库检索。用于查询用户已选择的个人知识库或组织知识库内容。"""
+            query = (query or data.text or '').strip()
+
+            async def on_search(message: str) -> None:
+                knowledge_search_events.append(message)
+
+            knowledge_context, round_source_documents = await _iterative_query_knowledge_context(
+                llm=llm,
+                conversation_id=conversation_id,
+                question=query,
+                use_knowledge_param=data.use_knowledge_base,
+                login_user=login_user,
+                override_parent_message_id=data.overrideParentMessageId,
+                response_message_id=data.responseMessageId,
+                max_input_tokens=bisheng_settings.get_max_input_tokens(),
+                source_question=data.text,
+                on_progress=on_search,
+            )
+            if round_source_documents:
+                source_documents.extend(
+                    _dedupe_source_documents(round_source_documents, seen_source_content, '')
+                )
+            return knowledge_context or '未检索到相关知识库结果。'
+
+        tools.append(StructuredTool.from_function(
+            coroutine=knowledge_search,
+            name='knowledge_search',
+            description=(
+                "知识库检索工具，用于检索用户当前选择的个人知识库或组织知识库内容。"
+                "当用户问题需要依据企业资料、上传到知识库的文档、制度规范、内部手册、历史沉淀知识、"
+                "或任何可能存在于已选知识库中的信息回答时，应主动调用本工具。"
+                "query 参数必须是独立、清晰、适合向量检索的中文问题；如果用户当前提问包含指代，"
+                "必须结合历史对话补全核心实体和查询意图。"
             )
         ))
 
@@ -1357,6 +1562,8 @@ async def _run_daily_tool_calling(
             query = args.get('query') or args.get('arguments') or args.get('prompt') or ''
             if tool_name == 'web_search':
                 explain = f"🔍 正在联网搜索...\n   \"{query}\"\n"
+            elif tool_name == 'knowledge_search':
+                explain = f"📚 正在检索知识库...\n   \"{query}\"\n"
             else:
                 explain = f"⚙️ 正在调用工具 [{tool_name}]...\n   {args}\n"
             yield 'reasoning', explain
@@ -1375,6 +1582,9 @@ async def _run_daily_tool_calling(
                     if tool_name == 'web_search':
                         while web_search_events:
                             yield 'reasoning', web_search_events.pop(0)
+                    elif tool_name == 'knowledge_search':
+                        while knowledge_search_events:
+                            yield 'reasoning', knowledge_search_events.pop(0)
                 except Exception as exc:
                     logger.exception('daily_tool_calling_tool_failed name={} args={}', tool_name, args)
                     tool_result = f'工具调用失败：{exc}'
@@ -2241,7 +2451,7 @@ async def chat_completions(
                         cur_date=datetime.now().strftime('%Y-%m-%d'),
                         question=data.text)
 
-            elif data.use_knowledge_base and (
+            elif not daily_tool_calling_enabled and data.use_knowledge_base and (
                     len(data.use_knowledge_base.personal_knowledge_ids) > 0 or
                     len(data.use_knowledge_base.organization_knowledge_ids) > 0):
                 if not stepId:
@@ -2263,6 +2473,7 @@ async def chat_completions(
                         login_user=login_user,
                         override_parent_message_id=data.overrideParentMessageId,
                         response_message_id=data.responseMessageId,
+                        max_input_tokens=max_input_tokens,
                         on_progress=on_knowledge_progress,
                     )
                 )
@@ -2389,10 +2600,23 @@ async def chat_completions(
             should_append_current_time = is_new_conv and not messages_contain_current_time_prompt(history_messages)
             if should_append_current_time:
                 current_time_prompt = build_current_time_system_prompt()
-                base_render_prompt = render_prompt
-                render_prompt = lambda context: append_current_time_to_prompt(
-                    base_render_prompt(context),
-                    current_time_prompt,
+                render_prompt = (
+                    lambda context,
+                    base_render_prompt=render_prompt,
+                    current_time_prompt=current_time_prompt:
+                    append_current_time_to_prompt(
+                        base_render_prompt(context),
+                        current_time_prompt,
+                    )
+                )
+
+            tool_calling_hint = _tool_calling_prompt_hint(wsConfig, data) if daily_tool_calling_enabled else ''
+            if tool_calling_hint:
+                render_prompt = (
+                    lambda context,
+                    base_render_prompt=render_prompt,
+                    tool_calling_hint=tool_calling_hint:
+                    base_render_prompt(context) + f'\n\n{tool_calling_hint}'
                 )
 
             prompt, final_context_text = _fit_context_prompt(
@@ -2476,6 +2700,7 @@ async def chat_completions(
                     ws_config=wsConfig,
                     login_user=login_user,
                     max_token=max_token,
+                    conversation_id=conversationId,
                 ):
                     if event_type == 'reasoning':
                         reasoning_res += value

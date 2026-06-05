@@ -28,14 +28,14 @@ export const ChatToolDown = ({
   tools,
   setTools,
   config,
-  searchType,
-  setSearchType,
+  netSearch,
+  setNetSearch,
   disabled,
 }: {
   linsi: boolean;
   config?: BsConfig;
-  searchType: string;
-  setSearchType: (type: string) => void;
+  netSearch: boolean;
+  setNetSearch: (enabled: boolean) => void;
   disabled: boolean;
 }) => {
   const [building] = useModelBuilding();
@@ -43,7 +43,7 @@ export const ChatToolDown = ({
 
   // 每次重置工具
   useEffect(() => {
-    setSearchType("");
+    setNetSearch(false);
   }, []);
 
   if (!linsi && !config?.webSearch.enabled) return null;
@@ -54,13 +54,13 @@ export const ChatToolDown = ({
       <SelectTrigger
         className={cn(
           "h-7 rounded-full px-2 data-[state=open]:border-blue-500",
-          searchType === "netSearch" && "bg-blue-100"
+          netSearch && "bg-blue-100"
         )}
       >
         <div
           className={cn(
             "flex gap-2",
-            searchType === "netSearch" && "text-blue-600"
+            netSearch && "text-blue-600"
           )}
         >
           <Settings2Icon size="16" />
@@ -81,14 +81,8 @@ export const ChatToolDown = ({
             <Switch
               className="data-[state=checked]:bg-blue-600"
               disabled={disabled}
-              checked={searchType === "netSearch"}
-              onCheckedChange={(val) => {
-                if (searchType === "netSearch") {
-                  setSearchType("");
-                } else {
-                  setSearchType("netSearch");
-                }
-              }}
+              checked={netSearch}
+              onCheckedChange={setNetSearch}
             ></Switch>
           </div>
         )}

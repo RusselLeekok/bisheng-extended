@@ -80,7 +80,7 @@ def test_query_chunks_applies_tag_file_filters(monkeypatch):
     monkeypatch.setattr(workstation_module.KnowledgeRag, "get_multi_knowledge_vectorstore", fake_get_multi_knowledge_vectorstore)
     monkeypatch.setattr(workstation_module, "MultiRetriever", FakeMultiRetriever)
     monkeypatch.setattr(workstation_module, "KnowledgeRetrieverTool", CapturingKnowledgeRetrieverTool)
-    monkeypatch.setattr(workstation_module.bisheng_settings, "get_knowledge", fake_knowledge_settings)
+    monkeypatch.setattr(type(workstation_module.bisheng_settings), "get_knowledge", lambda self: fake_knowledge_settings())
 
     results, docs = asyncio.run(WorkStationService.queryChunksFromDB(
         "请总结 #合同 风险",
@@ -132,7 +132,7 @@ def test_query_chunks_prefers_selected_tag_ids(monkeypatch):
     monkeypatch.setattr(workstation_module.KnowledgeRag, "get_multi_knowledge_vectorstore", fake_get_multi_knowledge_vectorstore)
     monkeypatch.setattr(workstation_module, "MultiRetriever", FakeMultiRetriever)
     monkeypatch.setattr(workstation_module, "KnowledgeRetrieverTool", CapturingKnowledgeRetrieverTool)
-    monkeypatch.setattr(workstation_module.bisheng_settings, "get_knowledge", fake_knowledge_settings)
+    monkeypatch.setattr(type(workstation_module.bisheng_settings), "get_knowledge", lambda self: fake_knowledge_settings())
 
     results, docs = asyncio.run(WorkStationService.queryChunksFromDB(
         "plain query",
