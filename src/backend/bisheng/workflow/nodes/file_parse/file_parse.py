@@ -1,4 +1,6 @@
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from typing import Any, Dict, Iterable
 
 from bisheng.workflow.nodes.base import BaseNode
@@ -9,6 +11,13 @@ class FileParseNode(InputNode):
     """Parse uploaded file URLs into text content using the input node parser."""
 
     FILE_URL_PATTERN = re.compile(r'https?://\S+', re.IGNORECASE)
+    DEFAULT_PARSE_CONFIG = {
+        'timeout': 30,
+        'retry_on_failure': True,
+        'max_retries': 1,
+        'retry_interval': 1000,
+        'error_handling': 'none',
+    }
 
     def __init__(self, *args, **kwargs):
         BaseNode.__init__(self, *args, **kwargs)
@@ -28,7 +37,92 @@ class FileParseNode(InputNode):
             'file_parse_mode': ParseModeEnum.EXTRACT_TEXT,
             'file_content_size': self.node_params.get('file_content_size', 15000),
         }
-        return self.parse_upload_file('file_url', key_info, file_urls)
+        return self._parse_upload_file_with_retry('file_url', key_info, file_urls)
+
+    def _parse_upload_file_with_retry(self, key: str, key_info: dict, file_urls: list[str]) -> Dict[str, Any]:
+        parse_config = self._get_parse_config()
+        retry_on_failure = parse_config['retry_on_failure']
+        max_retries = parse_config['max_retries'] if retry_on_failure else 0
+        retry_interval = parse_config['retry_interval'] / 1000.0
+        last_exception = None
+
+        for attempt in range(max_retries + 1):
+            try:
+                return self._parse_upload_file_with_timeout(
+                    key,
+                    key_info,
+                    file_urls,
+                    parse_config['timeout'],
+                )
+            except Exception as e:
+                last_exception = e
+                if attempt >= max_retries:
+                    break
+                time.sleep(retry_interval)
+
+        if parse_config['error_handling'] == 'ignore':
+            return self._empty_parse_result(key_info)
+        raise last_exception
+
+    @staticmethod
+    def _empty_parse_result(key_info: dict) -> Dict[str, Any]:
+        return {
+            key_info['key']: [],
+            key_info['file_content']: '',
+            key_info['file_path']: [],
+            key_info['image_file']: [],
+        }
+
+    def _parse_upload_file_with_timeout(
+            self,
+            key: str,
+            key_info: dict,
+            file_urls: list[str],
+            timeout_seconds: int,
+    ) -> Dict[str, Any]:
+        if timeout_seconds <= 0:
+            return self.parse_upload_file(key, key_info, file_urls)
+
+        executor = ThreadPoolExecutor(max_workers=1)
+        future = executor.submit(self.parse_upload_file, key, key_info, file_urls)
+        try:
+            return future.result(timeout=timeout_seconds)
+        except TimeoutError as e:
+            future.cancel()
+            raise TimeoutError(f'文档解析超过超时时间 {timeout_seconds} 秒') from e
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
+
+    def _get_parse_config(self) -> dict:
+        raw_config = self.node_params.get('parse_config') or {}
+        config = {**self.DEFAULT_PARSE_CONFIG, **raw_config}
+
+        config['timeout'] = self._normalize_positive_int(config.get('timeout'), self.DEFAULT_PARSE_CONFIG['timeout'])
+        config['retry_on_failure'] = bool(config.get('retry_on_failure'))
+        config['max_retries'] = self._normalize_non_negative_int(
+            config.get('max_retries'), self.DEFAULT_PARSE_CONFIG['max_retries']
+        )
+        config['retry_interval'] = self._normalize_non_negative_int(
+            config.get('retry_interval'), self.DEFAULT_PARSE_CONFIG['retry_interval']
+        )
+        config['error_handling'] = config.get('error_handling') or self.DEFAULT_PARSE_CONFIG['error_handling']
+        return config
+
+    @staticmethod
+    def _normalize_positive_int(value: Any, default: int) -> int:
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            return default
+        return value if value > 0 else default
+
+    @staticmethod
+    def _normalize_non_negative_int(value: Any, default: int) -> int:
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            return default
+        return value if value >= 0 else default
 
     def _resolve_file_url(self, value: Any) -> Any:
         if not isinstance(value, str):

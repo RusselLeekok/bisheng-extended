@@ -57,7 +57,7 @@ class CustomApiToolNode(BaseNode):
         params_raw = http_config.get('params', [])
         body_type = http_config.get('body_type', 'none')
         ssl_verify = http_config.get('ssl_verify', True)
-        timeout = http_config.get('timeout', 60)
+        timeout = http_config.get('timeout', 30)
         retry_on_failure = http_config.get('retry_on_failure', True)
         max_retries = http_config.get('max_retries', 3)
         retry_interval = http_config.get('retry_interval', 100) / 1000.0  # 毫秒转秒

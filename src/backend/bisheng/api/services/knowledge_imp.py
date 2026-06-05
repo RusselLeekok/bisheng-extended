@@ -89,6 +89,7 @@ filetype_load_map = {
 KNOWLEDGE_MIN_CHUNK_SIZE = 300
 KNOWLEDGE_MERGED_CHUNK_MAX_SIZE = 2000
 KNOWLEDGE_MAX_CHUNK_SIZE = 2000
+KNOWLEDGE_SPECIAL_MAX_CHUNK_SIZE = 4000
 
 
 def _normalize_min_chunk_size(value: Any) -> int:
@@ -96,6 +97,37 @@ def _normalize_min_chunk_size(value: Any) -> int:
         return max(int(value), KNOWLEDGE_MIN_CHUNK_SIZE)
     except (TypeError, ValueError):
         return KNOWLEDGE_MIN_CHUNK_SIZE
+
+
+def _normalize_similarity_threshold(value: Any) -> float:
+    if value is None:
+        return settings.get_knowledge().embedding_similarity_threshold
+    try:
+        return min(max(float(value), 0.0), 1.0)
+    except (TypeError, ValueError):
+        return settings.get_knowledge().embedding_similarity_threshold
+
+
+def _special_chunk_max_size(semantic_max_chunk_size: int) -> int:
+    try:
+        semantic_max = int(semantic_max_chunk_size)
+    except (TypeError, ValueError):
+        semantic_max = KNOWLEDGE_MAX_CHUNK_SIZE
+    return min(max(semantic_max, KNOWLEDGE_MAX_CHUNK_SIZE), KNOWLEDGE_SPECIAL_MAX_CHUNK_SIZE)
+
+
+def _metadata_value(metadata: Any, key: str, default: Any = None) -> Any:
+    if isinstance(metadata, dict):
+        return metadata.get(key, default)
+    return getattr(metadata, key, default)
+
+
+def _metadata_max_chunk_size(metadata: Any, special_max_chunk_size: int) -> int:
+    chunk_type = _metadata_value(metadata, "chunk_type")
+    quality_flags = _metadata_value(metadata, "quality_flags", "") or ""
+    if chunk_type in {"Table", "toc"} or "semantic_chunk" in quality_flags.split(","):
+        return special_max_chunk_size
+    return KNOWLEDGE_MAX_CHUNK_SIZE
 
 
 class KnowledgeUtils:
@@ -645,6 +677,7 @@ def add_file_embedding(
     semantic_max_chunk_size = 1200
     semantic_chunk_overlap = 80
     semantic_max_chars_per_request = 100000
+    similarity_threshold = None
     if db_file.split_rule and isinstance(db_file.split_rule, str):
         split_rule = json.loads(db_file.split_rule)
         if "excel_rule" in split_rule:
@@ -656,6 +689,7 @@ def add_file_embedding(
         semantic_max_chars_per_request = split_rule.get(
             "semantic_max_chars_per_request", semantic_max_chars_per_request
         )
+        similarity_threshold = split_rule.get("similarity_threshold", similarity_threshold)
     semantic_min_chunk_size = _normalize_min_chunk_size(semantic_min_chunk_size)
     # # extract text from file
     try:
@@ -680,6 +714,7 @@ def add_file_embedding(
             semantic_max_chunk_size=semantic_max_chunk_size,
             semantic_chunk_overlap=semantic_chunk_overlap,
             semantic_max_chars_per_request=semantic_max_chars_per_request,
+            similarity_threshold=similarity_threshold,
         )).run()
         texts = pipeline_result.texts
         metadatas = pipeline_result.metadatas
@@ -707,8 +742,10 @@ def add_file_embedding(
             for key, val in all_chunk_info.items():
                 texts.append(val["text"])
                 metadatas.append(Metadata(**val["metadata"]))
+    special_max_chunk_size = _special_chunk_max_size(semantic_max_chunk_size)
     for index, one in enumerate(texts):
-        if len(one) > KNOWLEDGE_MAX_CHUNK_SIZE:
+        max_chunk_size = _metadata_max_chunk_size(metadatas[index], special_max_chunk_size)
+        if len(one) > max_chunk_size:
             if file_ext in (".xlsx", ".xls", ".csv"):
                 raise KnowledgeExcelChunkMaxError()
             raise KnowledgeFileChunkMaxError()
@@ -987,8 +1024,227 @@ def _is_markdown_table_separator_row(line: str) -> bool:
     return bool(
         _is_markdown_table_row(line)
         and re.match(r'^\s*\|[\s:|-]+\|\s*$', line)
-        and "---" in line
+        and re.search(r'-{2,}', line)
     )
+
+
+MEANINGLESS_CHAR_RE = re.compile(
+    r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F'
+    r'\u200B-\u200F\u202A-\u202E\u2060-\u206F'
+    r'\uFEFF\uFFFC\uFFFD'
+    r'\uE000-\uF8FF]'
+)
+SPACE_CHAR_RE = re.compile(r'[\t\u00A0\u1680\u180E\u2000-\u200A\u202F\u205F\u3000]+')
+DECORATIVE_LINE_RE = re.compile(r'^[\s\-_=~*·•◆◇■□●○●▪▫▁▂▃▄▅▆▇█]+$')
+PAGE_BOUNDARY_LINE_RE = re.compile(
+    r'^(?:-{0,5}\s*page\s+\d{1,4}\s*-{0,5}|第\s*\d{1,4}\s*页)$',
+    re.I,
+)
+
+
+def _is_cjk_char(char: str) -> bool:
+    return bool(re.match(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]', char))
+
+
+def _first_visible_char(text: str) -> str:
+    stripped = text.strip()
+    return stripped[0] if stripped else ""
+
+
+def _last_visible_char(text: str) -> str:
+    stripped = text.strip()
+    return stripped[-1] if stripped else ""
+
+
+def _is_protected_short_heading_join(prev_line: str, next_line: str) -> bool:
+    return prev_line.strip() + next_line.strip() in {"目录", "附录"}
+
+
+def _clean_document_line(line: str) -> str:
+    line = MEANINGLESS_CHAR_RE.sub("", line)
+    line = SPACE_CHAR_RE.sub(" ", line)
+    line = line.rstrip()
+    stripped = line.strip()
+    if not stripped:
+        return ""
+    if PAGE_BOUNDARY_LINE_RE.fullmatch(stripped):
+        return ""
+    if len(stripped) >= 3 and DECORATIVE_LINE_RE.fullmatch(stripped):
+        return ""
+    return line
+
+
+def _clean_document_text_before_chunking(text: str) -> str:
+    if not text:
+        return ""
+
+    raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    lines = [_clean_document_line(line) for line in raw_lines]
+    result = []
+    blank_count = 0
+
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped:
+            blank_count += 1
+            if result and result[-1] != "\n\n":
+                result.append("\n\n")
+            continue
+
+        blank_count = 0
+        if not result:
+            result.append(line)
+            continue
+
+        prev_text = "".join(result).rstrip("\n")
+        prev_line = prev_text.split("\n")[-1] if prev_text else ""
+        prev_char = _last_visible_char(prev_line)
+        next_char = _first_visible_char(line)
+        prev_is_table = _is_markdown_table_row(prev_line)
+        current_is_table = _is_markdown_table_row(line)
+        should_merge_single_cjk_newline = (
+            result[-1] != "\n\n"
+            and blank_count == 0
+            and not prev_is_table
+            and not current_is_table
+            and _is_cjk_char(prev_char)
+            and _is_cjk_char(next_char)
+            and not _is_protected_short_heading_join(prev_line, line)
+        )
+        if should_merge_single_cjk_newline:
+            result.append(line.lstrip())
+        else:
+            if result[-1] != "\n\n":
+                result.append("\n")
+            result.append(line)
+
+    cleaned = "".join(result).strip()
+    cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
+    return cleaned
+
+
+def _append_metadata_quality_flag(metadata: dict, flag: str) -> dict:
+    quality_flags = [one for one in (metadata.get("quality_flags") or "").split(",") if one]
+    if flag not in quality_flags:
+        quality_flags.append(flag)
+    metadata["quality_flags"] = ",".join(quality_flags)
+    return metadata
+
+
+def _clean_documents_before_chunking(documents: List[Document]) -> List[Document]:
+    cleaned_documents = []
+    for doc in documents:
+        content = doc.page_content or ""
+        cleaned_content = _clean_document_text_before_chunking(content)
+        if cleaned_content == content:
+            cleaned_documents.append(doc)
+            continue
+        metadata = _append_metadata_quality_flag(dict(doc.metadata), "text_cleaned")
+        cleaned_documents.append(Document(page_content=cleaned_content, metadata=metadata))
+    return cleaned_documents
+
+
+TABLE_TITLE_NUMBERED_RE = re.compile(
+    r'^('
+    r'(?:附?表)\s*[0-9一二三四五六七八九十百]+'
+    r'(?:\s*[-－—–.．、]\s*[0-9一二三四五六七八九十百]+)*'
+    r'|(?:Table|Tab\.)\s*\d+(?:\.\d+)*'
+    r')(\s*[:：.．、\-－—–]?\s*\S.*)?$',
+    re.I,
+)
+TABLE_TITLE_KEYWORD_RE = re.compile(
+    r'(表|清单|名单|名录|统计|明细|汇总|汇编|对照|对比|指标|参数|列表|目录|刊物|出版社)'
+)
+TABLE_UNIT_RE = re.compile(
+    r'^(单位|计量单位|金额单位|币种|Unit|Units)\s*[:：].+',
+    re.I,
+)
+TABLE_TITLE_EXCLUDE_RE = re.compile(
+    r'(如下|如下表|见下表|见表|如下所示|如下图|下表|上表)\s*[:：。；;]?$'
+)
+MARKDOWN_INLINE_WRAPPER_RE = re.compile(
+    r'^(\s*)(?:[*_]{1,3}|`+)(.*?)(?:[*_]{1,3}|`+)(\s*)$'
+)
+
+
+def _last_nonempty_lines(text: str, limit: int = 8) -> List[str]:
+    lines = []
+    for line in reversed(text.splitlines()):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        lines.append(stripped)
+        if len(lines) >= limit:
+            break
+    return list(reversed(lines))
+
+
+def _is_table_unit_line(line: str) -> bool:
+    return bool(TABLE_UNIT_RE.match(_clean_markdown_inline_text(line)))
+
+
+def _clean_markdown_inline_text(line: str) -> str:
+    text = line.strip()
+    text = re.sub(r'\s*\\+$', '', text).strip()
+    # Pandoc often emits Word captions as "**表1.标题**"; strip common inline
+    # Markdown wrappers before applying table-title heuristics.
+    while True:
+        match = MARKDOWN_INLINE_WRAPPER_RE.match(text)
+        if not match:
+            break
+        text = match.group(2).strip()
+    text = re.sub(r'\\([\\`*_{}\[\]()#+\-.!|])', r'\1', text)
+    text = re.sub(r'[\s*\\]+$', '', text)
+    return text.strip()
+
+
+def _is_table_title_line(line: str, fallback: bool = False) -> bool:
+    stripped = _clean_markdown_inline_text(line)
+    if not stripped or len(stripped) > 160 or _is_markdown_table_row(stripped):
+        return False
+    if TABLE_TITLE_EXCLUDE_RE.search(stripped):
+        return False
+    if TABLE_TITLE_NUMBERED_RE.match(stripped):
+        return True
+    if fallback and len(stripped) <= 80:
+        if stripped.endswith(("。", "！", "？", "；", ";")):
+            return False
+        return bool(TABLE_TITLE_KEYWORD_RE.search(stripped))
+    return False
+
+
+def _infer_markdown_table_name(prefix: str) -> str:
+    lines = _last_nonempty_lines(prefix)
+    if not lines:
+        return ""
+
+    trailing_units = []
+    while lines and _is_table_unit_line(lines[-1]):
+        trailing_units.insert(0, _clean_markdown_inline_text(lines.pop()))
+
+    for line in reversed(lines):
+        if _is_table_title_line(line):
+            return "\n".join([_clean_markdown_inline_text(line)] + trailing_units)
+
+    if lines and _is_table_title_line(lines[-1], fallback=True):
+        return "\n".join([_clean_markdown_inline_text(lines[-1])] + trailing_units)
+    return ""
+
+
+def _table_title_prefix(metadata: dict) -> str:
+    table_name = str(metadata.get("table_name") or "").strip()
+    if not table_name:
+        return ""
+    return f"表格标题：{table_name}\n"
+
+
+def _with_table_title(content: str, metadata: dict) -> str:
+    title_prefix = _table_title_prefix(metadata)
+    if not title_prefix:
+        return content
+    if content.lstrip().startswith(title_prefix.strip()):
+        return content
+    return f"{title_prefix}{content}"
 
 
 def _is_table_document(doc: Document) -> bool:
@@ -1070,6 +1326,9 @@ def _split_mixed_markdown_table_document(
             metadata["chunk_type"] = "Table"
             metadata["source_start"] = start_offset
             metadata["source_end"] = end_offset
+            table_name = _infer_markdown_table_name(prefix)
+            if table_name and not metadata.get("table_name"):
+                metadata["table_name"] = table_name
             table_docs.append(Document(page_content=table_text, metadata=metadata))
         text_start = end_offset
 
@@ -1092,8 +1351,9 @@ def _split_table_documents(table_docs: List[Document], max_chunk_size: int) -> L
         metadata = dict(doc.metadata)
         metadata["chunk_type"] = "Table"
         content = doc.page_content or ""
-        if len(content) <= max_chunk_size:
-            chunks.append(Document(page_content=content, metadata=metadata))
+        content_with_title = _with_table_title(content, metadata)
+        if len(content_with_title) <= max_chunk_size:
+            chunks.append(Document(page_content=content_with_title, metadata=metadata))
             continue
 
         lines = content.splitlines(keepends=True)
@@ -1104,7 +1364,8 @@ def _split_table_documents(table_docs: List[Document], max_chunk_size: int) -> L
                 header_lines.append(line)
                 data_start = index + 1
 
-        current_lines = header_lines.copy()
+        title_lines = [_table_title_prefix(metadata)] if _table_title_prefix(metadata) else []
+        current_lines = title_lines + header_lines.copy()
         current_len = sum(len(line) for line in current_lines)
         row_start = 1
         for row_index, line in enumerate(lines[data_start:], start=1):
@@ -1114,7 +1375,7 @@ def _split_table_documents(table_docs: List[Document], max_chunk_size: int) -> L
                 chunks.append(
                     Document(page_content="".join(current_lines), metadata=chunk_metadata)
                 )
-                current_lines = header_lines.copy()
+                current_lines = title_lines + header_lines.copy()
                 current_len = sum(len(item) for item in current_lines)
                 row_start = row_index
 
@@ -1126,6 +1387,44 @@ def _split_table_documents(table_docs: List[Document], max_chunk_size: int) -> L
             chunk_metadata["row_range"] = f"{row_start}-{max(row_start, row_index)}" if lines[data_start:] else ""
             chunks.append(Document(page_content="".join(current_lines), metadata=chunk_metadata))
     return chunks
+
+
+def _with_inferred_table_name(doc: Document, context_text: str) -> Document:
+    if doc.metadata.get("table_name"):
+        return doc
+    table_name = _infer_markdown_table_name(context_text)
+    if not table_name:
+        return doc
+    metadata = dict(doc.metadata)
+    metadata["table_name"] = table_name
+    return Document(page_content=doc.page_content, metadata=metadata)
+
+
+def _split_table_aware_documents(
+        documents: List[Document],
+) -> tuple[List[Document], List[Document]]:
+    table_docs = []
+    text_docs = []
+    title_context = ""
+
+    for doc in documents:
+        if _is_table_document(doc):
+            table_docs.append(_with_inferred_table_name(doc, title_context))
+            title_context = ""
+            continue
+
+        split_text_docs, split_table_docs = _split_mixed_markdown_table_document(doc)
+        for table_doc in split_table_docs:
+            table_docs.append(_with_inferred_table_name(table_doc, title_context))
+        text_docs.extend(split_text_docs)
+        if split_text_docs:
+            title_context = split_text_docs[-1].page_content or ""
+        elif not split_table_docs:
+            title_context = doc.page_content or ""
+        else:
+            title_context = ""
+
+    return text_docs, table_docs
 
 
 def _dedupe_separators(separators: List[str]) -> List[str]:
@@ -1163,44 +1462,49 @@ def _split_oversized_documents(
         chunk_size: int,
         chunk_overlap: int,
         max_chunk_size: int = KNOWLEDGE_MAX_CHUNK_SIZE,
+        special_max_chunk_size: int = KNOWLEDGE_MAX_CHUNK_SIZE,
 ) -> List[Document]:
     if not documents:
         return documents
 
     result = []
-    rescue_splitter = None
+    rescue_splitters = {}
     for doc in documents:
         content = doc.page_content or ""
-        if len(content) <= max_chunk_size:
+        doc_max_chunk_size = _metadata_max_chunk_size(doc.metadata, special_max_chunk_size)
+        if len(content) <= doc_max_chunk_size:
             result.append(doc)
             continue
 
-        if rescue_splitter is None:
-            rescue_splitter = _build_rescue_text_splitter(
-                separator,
-                chunk_size,
-                chunk_overlap,
-                max_chunk_size,
+        if doc_max_chunk_size not in rescue_splitters:
+            rescue_splitters[doc_max_chunk_size] = _build_rescue_text_splitter(
+                separator, doc_max_chunk_size, chunk_overlap, doc_max_chunk_size
             )
+        rescue_splitter = rescue_splitters[doc_max_chunk_size]
         rescued_docs = rescue_splitter.split_documents([doc])
         for rescued_doc in rescued_docs:
             rescued_content = rescued_doc.page_content or ""
-            if len(rescued_content) <= max_chunk_size:
+            rescued_max_chunk_size = _metadata_max_chunk_size(
+                rescued_doc.metadata, special_max_chunk_size
+            )
+            if len(rescued_content) <= rescued_max_chunk_size:
                 result.append(rescued_doc)
                 continue
 
             logger.warning(
                 "knowledge_chunk_rescue_force_split chunk_len={} max_chunk_size={}",
                 len(rescued_content),
-                max_chunk_size,
+                rescued_max_chunk_size,
             )
-            for start in range(0, len(rescued_content), max_chunk_size):
+            for start in range(0, len(rescued_content), rescued_max_chunk_size):
                 metadata = dict(rescued_doc.metadata)
                 metadata["parent_start"] = start
-                metadata["parent_end"] = min(start + max_chunk_size, len(rescued_content))
+                metadata["parent_end"] = min(
+                    start + rescued_max_chunk_size, len(rescued_content)
+                )
                 result.append(
                     Document(
-                        page_content=rescued_content[start:start + max_chunk_size],
+                        page_content=rescued_content[start:start + rescued_max_chunk_size],
                         metadata=metadata,
                     )
                 )
@@ -1256,6 +1560,14 @@ def _merge_small_documents(
         if content_len == 0:
             continue
 
+        if doc.metadata.get("chunk_type") == "toc":
+            if buffer:
+                result.append(_merge_document_group(buffer))
+                buffer = []
+                buffer_len = 0
+            result.append(doc)
+            continue
+
         if content_len < min_chunk_size:
             if buffer and buffer_len + content_len > max_chunk_size:
                 result.append(_merge_document_group(buffer))
@@ -1309,12 +1621,15 @@ def _finalize_split_documents(
         separator: Optional[List[str]],
         chunk_size: int,
         chunk_overlap: int,
+        semantic_max_chunk_size: int,
 ) -> List[Document]:
+    special_max_chunk_size = _special_chunk_max_size(semantic_max_chunk_size)
     sized_documents = _split_oversized_documents(
         _sort_documents_by_source_start(documents),
         separator,
         chunk_size,
         chunk_overlap,
+        special_max_chunk_size=special_max_chunk_size,
     )
     merged_documents = _merge_small_documents(sized_documents)
     return _split_oversized_documents(
@@ -1322,6 +1637,7 @@ def _finalize_split_documents(
         separator,
         chunk_size,
         chunk_overlap,
+        special_max_chunk_size=special_max_chunk_size,
     )
 
 
@@ -1337,25 +1653,18 @@ def _split_documents_by_strategy(
         semantic_max_chunk_size: int,
         semantic_chunk_overlap: int,
         semantic_max_chars_per_request: int,
+        similarity_threshold: Optional[float] = None,
 ) -> tuple[List[Document], str]:
     # Table-aware preprocessing: extract and split table documents independently
-    table_docs = []
-    text_docs = []
-    for doc in documents:
-        if _is_table_document(doc):
-            table_docs.append(doc)
-        else:
-            split_text_docs, split_table_docs = _split_mixed_markdown_table_document(doc)
-            text_docs.extend(split_text_docs)
-            table_docs.extend(split_table_docs)
+    text_docs, table_docs = _split_table_aware_documents(documents)
     table_chunks = _split_table_documents(
         table_docs,
-        max_chunk_size=KNOWLEDGE_MAX_CHUNK_SIZE,
+        max_chunk_size=_special_chunk_max_size(semantic_max_chunk_size),
     )
 
     if not text_docs:
         return _finalize_split_documents(
-            table_chunks, separator, chunk_size, chunk_overlap
+            table_chunks, separator, chunk_size, chunk_overlap, semantic_max_chunk_size
         ), ""
 
     fixed_splitter = _build_fixed_text_splitter(separator, separator_rule, chunk_size, chunk_overlap)
@@ -1363,24 +1672,32 @@ def _split_documents_by_strategy(
         fixed_documents = fixed_splitter.split_documents(text_docs)
         _log_knowledge_chunk_previews(fixed_documents, "fixed")
         return _finalize_split_documents(
-            table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+            table_chunks + fixed_documents,
+            separator,
+            chunk_size,
+            chunk_overlap,
+            semantic_max_chunk_size,
         ), ""
 
     if chunking_strategy == 2:
         try:
             embeddings = _get_chunking_embedding_model(invoke_user_id)
-            threshold = settings.get_knowledge().embedding_similarity_threshold
+            threshold = _normalize_similarity_threshold(similarity_threshold)
             embedding_splitter = EmbeddingChunkingStrategy(
                 embeddings=embeddings,
                 min_chunk_size=semantic_min_chunk_size,
-                max_chunk_size=semantic_max_chunk_size,
+                max_chunk_size=_special_chunk_max_size(semantic_max_chunk_size),
                 similarity_threshold=threshold,
                 chunk_overlap=semantic_chunk_overlap,
             )
             embedding_documents = embedding_splitter.split_documents(text_docs)
             _log_knowledge_chunk_previews(embedding_documents, "embedding")
             return _finalize_split_documents(
-                table_chunks + embedding_documents, separator, chunk_size, chunk_overlap
+                table_chunks + embedding_documents,
+                separator,
+                chunk_size,
+                chunk_overlap,
+                semantic_max_chunk_size,
             ), ""
         except Exception as exc:
             logger.warning("embedding_chunking_failed fallback=fixed error={}", exc)
@@ -1388,13 +1705,21 @@ def _split_documents_by_strategy(
             fixed_documents = fixed_splitter.split_documents(text_docs)
             _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
             return _finalize_split_documents(
-                table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+                table_chunks + fixed_documents,
+                separator,
+                chunk_size,
+                chunk_overlap,
+                semantic_max_chunk_size,
             ), warning
 
     fixed_documents = fixed_splitter.split_documents(text_docs)
     _log_knowledge_chunk_previews(fixed_documents, "fixed")
     return _finalize_split_documents(
-        table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+        table_chunks + fixed_documents,
+        separator,
+        chunk_size,
+        chunk_overlap,
+        semantic_max_chunk_size,
     ), ""
 
 
@@ -1410,25 +1735,18 @@ async def _async_split_documents_by_strategy(
         semantic_max_chunk_size: int,
         semantic_chunk_overlap: int,
         semantic_max_chars_per_request: int,
+        similarity_threshold: Optional[float] = None,
 ) -> tuple[List[Document], str]:
     # Table-aware preprocessing: extract and split table documents independently
-    table_docs = []
-    text_docs = []
-    for doc in documents:
-        if _is_table_document(doc):
-            table_docs.append(doc)
-        else:
-            split_text_docs, split_table_docs = _split_mixed_markdown_table_document(doc)
-            text_docs.extend(split_text_docs)
-            table_docs.extend(split_table_docs)
+    text_docs, table_docs = _split_table_aware_documents(documents)
     table_chunks = _split_table_documents(
         table_docs,
-        max_chunk_size=KNOWLEDGE_MAX_CHUNK_SIZE,
+        max_chunk_size=_special_chunk_max_size(semantic_max_chunk_size),
     )
 
     if not text_docs:
         return _finalize_split_documents(
-            table_chunks, separator, chunk_size, chunk_overlap
+            table_chunks, separator, chunk_size, chunk_overlap, semantic_max_chunk_size
         ), ""
 
     fixed_splitter = _build_fixed_text_splitter(separator, separator_rule, chunk_size, chunk_overlap)
@@ -1436,24 +1754,32 @@ async def _async_split_documents_by_strategy(
         fixed_documents = fixed_splitter.split_documents(text_docs)
         _log_knowledge_chunk_previews(fixed_documents, "fixed")
         return _finalize_split_documents(
-            table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+            table_chunks + fixed_documents,
+            separator,
+            chunk_size,
+            chunk_overlap,
+            semantic_max_chunk_size,
         ), ""
 
     if chunking_strategy == 2:
         try:
             embeddings = _get_chunking_embedding_model(invoke_user_id)
-            threshold = settings.get_knowledge().embedding_similarity_threshold
+            threshold = _normalize_similarity_threshold(similarity_threshold)
             embedding_splitter = EmbeddingChunkingStrategy(
                 embeddings=embeddings,
                 min_chunk_size=semantic_min_chunk_size,
-                max_chunk_size=semantic_max_chunk_size,
+                max_chunk_size=_special_chunk_max_size(semantic_max_chunk_size),
                 similarity_threshold=threshold,
                 chunk_overlap=semantic_chunk_overlap,
             )
             embedding_documents = await embedding_splitter.async_split_documents(text_docs)
             _log_knowledge_chunk_previews(embedding_documents, "embedding")
             return _finalize_split_documents(
-                table_chunks + embedding_documents, separator, chunk_size, chunk_overlap
+                table_chunks + embedding_documents,
+                separator,
+                chunk_size,
+                chunk_overlap,
+                semantic_max_chunk_size,
             ), ""
         except Exception as exc:
             logger.warning("embedding_chunking_failed fallback=fixed error={}", exc)
@@ -1461,13 +1787,21 @@ async def _async_split_documents_by_strategy(
             fixed_documents = fixed_splitter.split_documents(text_docs)
             _log_knowledge_chunk_previews(fixed_documents, "fixed_fallback")
             return _finalize_split_documents(
-                table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+                table_chunks + fixed_documents,
+                separator,
+                chunk_size,
+                chunk_overlap,
+                semantic_max_chunk_size,
             ), warning
 
     fixed_documents = fixed_splitter.split_documents(text_docs)
     _log_knowledge_chunk_previews(fixed_documents, "fixed")
     return _finalize_split_documents(
-        table_chunks + fixed_documents, separator, chunk_size, chunk_overlap
+        table_chunks + fixed_documents,
+        separator,
+        chunk_size,
+        chunk_overlap,
+        semantic_max_chunk_size,
     ), ""
 
 
@@ -1491,6 +1825,7 @@ def _legacy_read_chunk_text(
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
         semantic_max_chars_per_request: int = 100000,
+        similarity_threshold: Optional[float] = None,
         return_chunking_warning: bool = False,
 ) -> (List[str], List[dict], str, Any):  # type: ignore
     """
@@ -1703,6 +2038,7 @@ def _legacy_read_chunk_text(
         for one in texts:
             one.metadata["title"] = documents[0].metadata.get("title", "")
     else:
+        documents = _clean_documents_before_chunking(documents)
         logger.info(f"start_split_text file_name={file_name}")
         texts, chunking_warning = _split_documents_by_strategy(
             invoke_user_id,
@@ -1716,6 +2052,7 @@ def _legacy_read_chunk_text(
             semantic_max_chunk_size,
             semantic_chunk_overlap,
             semantic_max_chars_per_request,
+            similarity_threshold,
         )
 
     raw_texts = [t.page_content for t in texts]
@@ -1777,6 +2114,7 @@ def _build_file_parse_request(
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
         semantic_max_chars_per_request: int = 100000,
+        similarity_threshold: Optional[float] = None,
 ):
     from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest
 
@@ -1800,6 +2138,7 @@ def _build_file_parse_request(
         semantic_max_chunk_size=semantic_max_chunk_size,
         semantic_chunk_overlap=semantic_chunk_overlap,
         semantic_max_chars_per_request=semantic_max_chars_per_request,
+        similarity_threshold=similarity_threshold,
     )
 
 
@@ -1823,6 +2162,7 @@ def read_chunk_text(
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
         semantic_max_chars_per_request: int = 100000,
+        similarity_threshold: Optional[float] = None,
         return_chunking_warning: bool = False,
 ) -> (List[str], List[dict], str, Any):  # type: ignore
     from bisheng.knowledge.rag.file_parse_pipeline import FileParsePipeline
@@ -1847,6 +2187,7 @@ def read_chunk_text(
         semantic_max_chunk_size=semantic_max_chunk_size,
         semantic_chunk_overlap=semantic_chunk_overlap,
         semantic_max_chars_per_request=semantic_max_chars_per_request,
+        similarity_threshold=similarity_threshold,
     )
     result = FileParsePipeline(request).run()
     if return_chunking_warning:
@@ -1874,6 +2215,7 @@ async def _legacy_async_read_chunk_text(
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
         semantic_max_chars_per_request: int = 100000,
+        similarity_threshold: Optional[float] = None,
         return_chunking_warning: bool = False,
 ) -> (List[str], List[Metadata], str, Any):  # type: ignore
     """Asynchronous version of read_chunk_text"""
@@ -2076,6 +2418,7 @@ async def _legacy_async_read_chunk_text(
         for one in texts:
             one.metadata["title"] = documents[0].metadata.get("title", "")
     else:
+        documents = _clean_documents_before_chunking(documents)
         logger.info(f"start_split_text file_name={file_name}")
         texts, chunking_warning = await _async_split_documents_by_strategy(
             invoke_user_id,
@@ -2089,6 +2432,7 @@ async def _legacy_async_read_chunk_text(
             semantic_max_chunk_size,
             semantic_chunk_overlap,
             semantic_max_chars_per_request,
+            similarity_threshold,
         )
 
     raw_texts = [t.page_content for t in texts]
@@ -2150,6 +2494,7 @@ async def async_read_chunk_text(
         semantic_max_chunk_size: int = 1200,
         semantic_chunk_overlap: int = 80,
         semantic_max_chars_per_request: int = 100000,
+        similarity_threshold: Optional[float] = None,
         return_chunking_warning: bool = False,
 ) -> (List[str], List[Metadata], str, Any):  # type: ignore
     from bisheng.knowledge.rag.file_parse_pipeline import FileParsePipeline
@@ -2174,6 +2519,7 @@ async def async_read_chunk_text(
         semantic_max_chunk_size=semantic_max_chunk_size,
         semantic_chunk_overlap=semantic_chunk_overlap,
         semantic_max_chars_per_request=semantic_max_chars_per_request,
+        similarity_threshold=similarity_threshold,
     )
     result = await FileParsePipeline(request).arun()
     if return_chunking_warning:

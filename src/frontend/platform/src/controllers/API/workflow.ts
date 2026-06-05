@@ -428,7 +428,7 @@ const workflowTemplate = [
         "name": "true",
         "description": "true",
         "type": "file_parse",
-        "v": "1",
+        "v": "2",
         "group_params": [
             {
                 "name": "输入",
@@ -450,6 +450,18 @@ const workflowTemplate = [
                         "min": 0,
                         "value": 15000,
                         "help": "true"
+                    },
+                    {
+                        "key": "parse_config",
+                        "label": "true",
+                        "type": "file_parse_config",
+                        "value": {
+                            "timeout": 30,
+                            "retry_on_failure": true,
+                            "max_retries": 1,
+                            "retry_interval": 1000,
+                            "error_handling": "none"
+                        }
                     }
                 ]
             },
@@ -681,6 +693,7 @@ const workflowTemplate = [
                 "params": [
                     {
                         "key": "output",
+                        "global": "code:value.map(el => ({ label: el.label, value: el.key }))",
                         "label": "true",
                         "type": "var",
                         "value": [
@@ -1300,7 +1313,7 @@ const workflowTemplate = [
                             "body_raw": "",
                             "body_binary": "",
                             "ssl_verify": true,
-                            "timeout": 60,
+                            "timeout": 30,
                             "retry_on_failure": true,
                             "max_retries": 3,
                             "retry_interval": 100,

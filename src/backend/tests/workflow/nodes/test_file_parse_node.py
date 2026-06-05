@@ -1,6 +1,6 @@
 import sys
 import types
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from bisheng.workflow.common.node import BaseNodeData, NodeGroupParams, NodeParams
 
@@ -24,21 +24,25 @@ from bisheng.workflow.nodes.file_parse.file_parse import FileParseNode
 from bisheng.workflow.nodes.input.input import ParseModeEnum
 
 
-def create_file_parse_node(file_url="input_node.file_path"):
+def create_file_parse_node(file_url="input_node.file_path", parse_config=None):
+    params = [
+        NodeParams(key="file_url", value=file_url),
+        NodeParams(key="file_content_size", value=1000),
+        NodeParams(key="file_content", value=""),
+        NodeParams(key="file_metadata", value=""),
+        NodeParams(key="file_path", value=""),
+        NodeParams(key="image_file", value=""),
+    ]
+    if parse_config is not None:
+        params.append(NodeParams(key="parse_config", value=parse_config))
+
     node_data = BaseNodeData(
         id="file_parse_node",
         type="file_parse",
         name="file parse",
         group_params=[
             NodeGroupParams(
-                params=[
-                    NodeParams(key="file_url", value=file_url),
-                    NodeParams(key="file_content_size", value=1000),
-                    NodeParams(key="file_content", value=""),
-                    NodeParams(key="file_metadata", value=""),
-                    NodeParams(key="file_path", value=""),
-                    NodeParams(key="image_file", value=""),
-                ]
+                params=params
             )
         ],
     )
@@ -90,3 +94,79 @@ def test_file_parse_node_extracts_url_from_label_prefixed_text():
 
     _, _, call_value = node.parse_upload_file.call_args.args
     assert call_value == ["https://example.com/a.docx"]
+
+
+def test_file_parse_node_default_parse_config_enables_single_retry():
+    node = create_file_parse_node()
+
+    assert node._get_parse_config() == {
+        "timeout": 30,
+        "retry_on_failure": True,
+        "max_retries": 1,
+        "retry_interval": 1000,
+        "error_handling": "none",
+    }
+
+
+@patch("bisheng.workflow.nodes.file_parse.file_parse.time.sleep")
+def test_file_parse_node_retries_once_then_success(mock_sleep):
+    node = create_file_parse_node(parse_config={
+        "timeout": 30,
+        "retry_on_failure": True,
+        "max_retries": 1,
+        "retry_interval": 1000,
+    })
+    node.parse_upload_file = MagicMock(side_effect=[
+        RuntimeError("temporary parse error"),
+        {
+            "file_metadata": [{"document_name": "a.pdf"}],
+            "file_content": "parsed content",
+            "file_path": ["http://example.com/a.pdf"],
+            "image_file": [],
+        },
+    ])
+
+    result = node._run("exec_id")
+
+    assert result["file_content"] == "parsed content"
+    assert node.parse_upload_file.call_count == 2
+    mock_sleep.assert_called_once_with(1.0)
+
+
+@patch("bisheng.workflow.nodes.file_parse.file_parse.time.sleep")
+def test_file_parse_node_does_not_retry_when_disabled(mock_sleep):
+    node = create_file_parse_node(parse_config={
+        "retry_on_failure": False,
+        "max_retries": 3,
+    })
+    node.parse_upload_file = MagicMock(side_effect=RuntimeError("parse error"))
+
+    try:
+        node._run("exec_id")
+    except RuntimeError as exc:
+        assert str(exc) == "parse error"
+    else:
+        raise AssertionError("expected parse error")
+
+    assert node.parse_upload_file.call_count == 1
+    mock_sleep.assert_not_called()
+
+
+@patch("bisheng.workflow.nodes.file_parse.file_parse.time.sleep")
+def test_file_parse_node_ignores_error_when_configured(mock_sleep):
+    node = create_file_parse_node(parse_config={
+        "retry_on_failure": False,
+        "error_handling": "ignore",
+    })
+    node.parse_upload_file = MagicMock(side_effect=RuntimeError("parse error"))
+
+    result = node._run("exec_id")
+
+    assert result == {
+        "file_metadata": [],
+        "file_content": "",
+        "file_path": [],
+        "image_file": [],
+    }
+    assert node.parse_upload_file.call_count == 1
+    mock_sleep.assert_not_called()

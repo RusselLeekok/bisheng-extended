@@ -475,6 +475,7 @@ class KnowledgeService(KnowledgeUtils):
             semantic_max_chunk_size=req_data.semantic_max_chunk_size,
             semantic_chunk_overlap=req_data.semantic_chunk_overlap,
             semantic_max_chars_per_request=req_data.semantic_max_chars_per_request,
+            similarity_threshold=req_data.similarity_threshold,
         )
         pipeline_result = await PreviewFilePipeline(pipeline_request).arun()
         texts = pipeline_result.texts
