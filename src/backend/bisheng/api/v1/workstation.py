@@ -90,7 +90,8 @@ KNOWLEDGE_ITERATIVE_SEARCH_PROMPT = """你是一个 RAG 知识库查询决策助
 6. 检索问题必须独立、清晰、适合向量检索。
 7. 不要重复“已查询问题”。
 8. 不要编造用户没有提到的实体。
-9. 输出严格 JSON，不要输出解释说明。
+9. reason 只能写缺少的业务信息点，20字以内；不要写“注：”“根据指令”“系统视角”“已保存的知识库上下文”等元解释。
+10. 输出严格 JSON，不要输出解释说明。
 
 用户原始问题：
 {question}
@@ -783,6 +784,59 @@ def _dedupe_source_documents(
     return deduped_documents
 
 
+def _format_knowledge_search_reason(reason: str | None) -> str:
+    reason = ' '.join((reason or '').split()).strip()
+    if not reason:
+        return '需要补充知识库信息'
+
+    reason_map = {
+        'sufficient_context': '当前上下文信息已足够，无需继续检索知识库',
+        'max_rounds_reached': '已达到最大检索轮次',
+        'empty_query': '未生成有效检索关键词',
+        'duplicate_query': '检索关键词重复，停止继续检索',
+        'planner_failed': '检索规划失败，停止继续检索',
+        'planner_failed_fallback_original': '检索规划失败，使用原问题检索',
+        'planner_json_parse_failed': '检索规划结果解析失败',
+        'planner_json_not_dict': '检索规划结果格式异常',
+        'empty_query_fallback_original': '未生成有效检索关键词，使用原问题检索',
+    }
+    if reason in reason_map:
+        return reason_map[reason]
+
+    reason = re.sub(r'^[*＊]?\s*注[：:]\s*', '', reason)
+    reason = re.sub(r'^[*＊]?\s*说明[：:]\s*', '', reason)
+    reason = re.split(r'[。；;]', reason, maxsplit=1)[0].strip()
+
+    meta_patterns = (
+        '实际上',
+        '根据指令',
+        '系统视角',
+        '已保存的知识库上下文',
+        '当前提供',
+        'need_search',
+        '必须返回',
+        '并未被正确持久化',
+        '视为当前上下文',
+    )
+    if any(pattern in reason for pattern in meta_patterns):
+        return '需要补充知识库信息'
+
+    if len(reason) > 60:
+        reason = reason[:60].rstrip() + '...'
+    return reason or '需要补充知识库信息'
+
+
+async def _emit_knowledge_search_progress(
+        on_progress: Callable[[str], Awaitable[None]] | None,
+        message: str) -> None:
+    if not on_progress:
+        return
+    try:
+        await on_progress(message.rstrip() + '\n')
+    except Exception as exc:
+        logger.debug('knowledge_search_progress_emit_failed error={}', exc)
+
+
 async def _iterative_query_knowledge_context(
         llm: BishengLLM,
         conversation_id: str,
@@ -792,7 +846,8 @@ async def _iterative_query_knowledge_context(
         override_parent_message_id: str | None = None,
         response_message_id: str | None = None,
         max_rounds: int = 6,
-        per_round_max_chars: int = 6000) -> tuple[str, Any]:
+        per_round_max_chars: int = 6000,
+        on_progress: Callable[[str], Awaitable[None]] | None = None) -> tuple[str, Any]:
     history_messages = await _load_knowledge_planner_history(
         conversation_id=conversation_id,
         question=question,
@@ -834,6 +889,15 @@ async def _iterative_query_knowledge_context(
             stop_reason = "duplicate_query"
             break
         searched_queries.append(search_query)
+        display_reason = _format_knowledge_search_reason(reason)
+        await _emit_knowledge_search_progress(
+            on_progress,
+            (
+                "📚 正在检索知识库...\n"
+                f"   关键词: \"{search_query}\"\n"
+                f"   理由: {display_reason}\n"
+            )
+        )
         chunks, round_source_document = await WorkStationService.queryChunksFromDB(
             search_query,
             use_knowledge_param=use_knowledge_param,
@@ -867,6 +931,13 @@ async def _iterative_query_knowledge_context(
         stop_reason,
         len(searched_queries),
         sum(len(item) for item in saved_contexts),
+    )
+    await _emit_knowledge_search_progress(
+        on_progress,
+        (
+            "📚 知识库检索结束...\n"
+            f"   理由: {_format_knowledge_search_reason(stop_reason)}\n"
+        )
     )
     return "\n\n".join(saved_contexts), source_documents or None
 
@@ -2173,15 +2244,47 @@ async def chat_completions(
             elif data.use_knowledge_base and (
                     len(data.use_knowledge_base.personal_knowledge_ids) > 0 or
                     len(data.use_knowledge_base.organization_knowledge_ids) > 0):
-                context_str, source_document = await _iterative_query_knowledge_context(
-                    llm=bishengllm,
-                    conversation_id=conversationId,
-                    question=data.text,
-                    use_knowledge_param=data.use_knowledge_base,
-                    login_user=login_user,
-                    override_parent_message_id=data.overrideParentMessageId,
-                    response_message_id=data.responseMessageId,
+                if not stepId:
+                    stepId = f'step_${uuid4().hex}'
+                    yield step_message(stepId, runId, index, f'msg_{uuid4().hex}')
+                    index += 1
+
+                knowledge_progress_queue: asyncio.Queue[str] = asyncio.Queue()
+
+                async def on_knowledge_progress(message: str) -> None:
+                    await knowledge_progress_queue.put(message)
+
+                knowledge_task = asyncio.create_task(
+                    _iterative_query_knowledge_context(
+                        llm=bishengllm,
+                        conversation_id=conversationId,
+                        question=data.text,
+                        use_knowledge_param=data.use_knowledge_base,
+                        login_user=login_user,
+                        override_parent_message_id=data.overrideParentMessageId,
+                        response_message_id=data.responseMessageId,
+                        on_progress=on_knowledge_progress,
+                    )
                 )
+                while not knowledge_task.done() or not knowledge_progress_queue.empty():
+                    try:
+                        knowledge_progress = knowledge_progress_queue.get_nowait()
+                    except asyncio.QueueEmpty:
+                        if knowledge_task.done():
+                            break
+                        try:
+                            knowledge_progress = await asyncio.wait_for(
+                                knowledge_progress_queue.get(),
+                                timeout=0.1,
+                            )
+                        except asyncio.TimeoutError:
+                            continue
+                    reasoning_res += knowledge_progress
+                    yield SSEResponse(event='on_reasoning_delta',
+                                      data=delta(id=stepId, delta={
+                                          'content': [{'type': 'think', 'think': knowledge_progress}]})).toString()
+
+                context_str, source_document = await knowledge_task
                 context_text = context_str
                 if not context_str:
                     render_prompt = lambda context: data.text

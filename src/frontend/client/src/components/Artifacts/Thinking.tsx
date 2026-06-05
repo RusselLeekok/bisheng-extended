@@ -31,7 +31,13 @@ export const ThinkingContent: FC<{ children: React.ReactNode; isPart?: boolean; 
       let lastActionIndex = -1;
       for (let i = lines.length - 1; i >= 0; i--) {
         const line = lines[i];
-        if (line.includes('联网搜索') || line.includes('检索知识库') || line.includes('调用工具')) {
+        if (
+          line.includes('联网搜索') ||
+          line.includes('检索知识库') ||
+          line.includes('检索数据库') ||
+          line.includes('知识库检索') ||
+          line.includes('调用工具')
+        ) {
           lastActionIndex = i;
           break;
         }
@@ -39,7 +45,7 @@ export const ThinkingContent: FC<{ children: React.ReactNode; isPart?: boolean; 
 
       return lines.map((line, idx) => {
         const hasWebSearch = line.includes('联网搜索');
-        const hasKnowledgeSearch = line.includes('检索知识库');
+        const hasKnowledgeSearch = line.includes('检索知识库') || line.includes('检索数据库') || line.includes('知识库检索');
         const hasToolCall = line.includes('调用工具');
         const isCurrentAction = idx === lastActionIndex && isThinking;
 
@@ -106,10 +112,20 @@ export const ThinkingContent: FC<{ children: React.ReactNode; isPart?: boolean; 
         let displayText = line;
         let isReasonLine = false;
 
-        if (line.includes('查询词:') || line.includes('查询词：')) {
-          displayText = line.replace(/.*查询词[：:]\s*/, '').trim();
-        } else if (line.includes('原因:') || line.includes('原因：')) {
-          displayText = line.replace(/.*原因[：:]\s*/, '').trim();
+        if (
+          line.includes('查询词:') ||
+          line.includes('查询词：') ||
+          line.includes('关键词:') ||
+          line.includes('关键词：')
+        ) {
+          displayText = line.replace(/.*(?:查询词|关键词)[：:]\s*/, '').trim();
+        } else if (
+          line.includes('原因:') ||
+          line.includes('原因：') ||
+          line.includes('理由:') ||
+          line.includes('理由：')
+        ) {
+          displayText = line.replace(/.*(?:原因|理由)[：:]\s*/, '').trim();
           isReasonLine = true;
         }
 

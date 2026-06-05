@@ -1024,20 +1024,210 @@ def _is_markdown_table_separator_row(line: str) -> bool:
     return bool(
         _is_markdown_table_row(line)
         and re.match(r'^\s*\|[\s:|-]+\|\s*$', line)
-        and "---" in line
+        and re.search(r'-{2,}', line)
     )
 
 
-def _infer_markdown_table_name(prefix: str) -> str:
-    for line in reversed(prefix.splitlines()):
+MEANINGLESS_CHAR_RE = re.compile(
+    r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F-\x9F'
+    r'\u200B-\u200F\u202A-\u202E\u2060-\u206F'
+    r'\uFEFF\uFFFC\uFFFD'
+    r'\uE000-\uF8FF]'
+)
+SPACE_CHAR_RE = re.compile(r'[\t\u00A0\u1680\u180E\u2000-\u200A\u202F\u205F\u3000]+')
+DECORATIVE_LINE_RE = re.compile(r'^[\s\-_=~*·•◆◇■□●○●▪▫▁▂▃▄▅▆▇█]+$')
+PAGE_BOUNDARY_LINE_RE = re.compile(
+    r'^(?:-{0,5}\s*page\s+\d{1,4}\s*-{0,5}|第\s*\d{1,4}\s*页)$',
+    re.I,
+)
+
+
+def _is_cjk_char(char: str) -> bool:
+    return bool(re.match(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]', char))
+
+
+def _first_visible_char(text: str) -> str:
+    stripped = text.strip()
+    return stripped[0] if stripped else ""
+
+
+def _last_visible_char(text: str) -> str:
+    stripped = text.strip()
+    return stripped[-1] if stripped else ""
+
+
+def _is_protected_short_heading_join(prev_line: str, next_line: str) -> bool:
+    return prev_line.strip() + next_line.strip() in {"目录", "附录"}
+
+
+def _clean_document_line(line: str) -> str:
+    line = MEANINGLESS_CHAR_RE.sub("", line)
+    line = SPACE_CHAR_RE.sub(" ", line)
+    line = line.rstrip()
+    stripped = line.strip()
+    if not stripped:
+        return ""
+    if PAGE_BOUNDARY_LINE_RE.fullmatch(stripped):
+        return ""
+    if len(stripped) >= 3 and DECORATIVE_LINE_RE.fullmatch(stripped):
+        return ""
+    return line
+
+
+def _clean_document_text_before_chunking(text: str) -> str:
+    if not text:
+        return ""
+
+    raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    lines = [_clean_document_line(line) for line in raw_lines]
+    result = []
+    blank_count = 0
+
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped:
+            blank_count += 1
+            if result and result[-1] != "\n\n":
+                result.append("\n\n")
+            continue
+
+        blank_count = 0
+        if not result:
+            result.append(line)
+            continue
+
+        prev_text = "".join(result).rstrip("\n")
+        prev_line = prev_text.split("\n")[-1] if prev_text else ""
+        prev_char = _last_visible_char(prev_line)
+        next_char = _first_visible_char(line)
+        prev_is_table = _is_markdown_table_row(prev_line)
+        current_is_table = _is_markdown_table_row(line)
+        should_merge_single_cjk_newline = (
+            result[-1] != "\n\n"
+            and blank_count == 0
+            and not prev_is_table
+            and not current_is_table
+            and _is_cjk_char(prev_char)
+            and _is_cjk_char(next_char)
+            and not _is_protected_short_heading_join(prev_line, line)
+        )
+        if should_merge_single_cjk_newline:
+            result.append(line.lstrip())
+        else:
+            if result[-1] != "\n\n":
+                result.append("\n")
+            result.append(line)
+
+    cleaned = "".join(result).strip()
+    cleaned = re.sub(r'\n{3,}', '\n\n', cleaned)
+    return cleaned
+
+
+def _append_metadata_quality_flag(metadata: dict, flag: str) -> dict:
+    quality_flags = [one for one in (metadata.get("quality_flags") or "").split(",") if one]
+    if flag not in quality_flags:
+        quality_flags.append(flag)
+    metadata["quality_flags"] = ",".join(quality_flags)
+    return metadata
+
+
+def _clean_documents_before_chunking(documents: List[Document]) -> List[Document]:
+    cleaned_documents = []
+    for doc in documents:
+        content = doc.page_content or ""
+        cleaned_content = _clean_document_text_before_chunking(content)
+        if cleaned_content == content:
+            cleaned_documents.append(doc)
+            continue
+        metadata = _append_metadata_quality_flag(dict(doc.metadata), "text_cleaned")
+        cleaned_documents.append(Document(page_content=cleaned_content, metadata=metadata))
+    return cleaned_documents
+
+
+TABLE_TITLE_NUMBERED_RE = re.compile(
+    r'^('
+    r'(?:附?表)\s*[0-9一二三四五六七八九十百]+'
+    r'(?:\s*[-－—–.．、]\s*[0-9一二三四五六七八九十百]+)*'
+    r'|(?:Table|Tab\.)\s*\d+(?:\.\d+)*'
+    r')(\s*[:：.．、\-－—–]?\s*\S.*)?$',
+    re.I,
+)
+TABLE_TITLE_KEYWORD_RE = re.compile(
+    r'(表|清单|名单|名录|统计|明细|汇总|汇编|对照|对比|指标|参数|列表|目录|刊物|出版社)'
+)
+TABLE_UNIT_RE = re.compile(
+    r'^(单位|计量单位|金额单位|币种|Unit|Units)\s*[:：].+',
+    re.I,
+)
+TABLE_TITLE_EXCLUDE_RE = re.compile(
+    r'(如下|如下表|见下表|见表|如下所示|如下图|下表|上表)\s*[:：。；;]?$'
+)
+MARKDOWN_INLINE_WRAPPER_RE = re.compile(
+    r'^(\s*)(?:[*_]{1,3}|`+)(.*?)(?:[*_]{1,3}|`+)(\s*)$'
+)
+
+
+def _last_nonempty_lines(text: str, limit: int = 8) -> List[str]:
+    lines = []
+    for line in reversed(text.splitlines()):
         stripped = line.strip()
         if not stripped:
             continue
-        if len(stripped) > 120 or _is_markdown_table_row(stripped):
-            return ""
-        if re.match(r'^(表\s*\d+|表[一二三四五六七八九十百]+|Table\s+\d+)\b', stripped, re.I):
-            return stripped
+        lines.append(stripped)
+        if len(lines) >= limit:
+            break
+    return list(reversed(lines))
+
+
+def _is_table_unit_line(line: str) -> bool:
+    return bool(TABLE_UNIT_RE.match(_clean_markdown_inline_text(line)))
+
+
+def _clean_markdown_inline_text(line: str) -> str:
+    text = line.strip()
+    text = re.sub(r'\s*\\+$', '', text).strip()
+    # Pandoc often emits Word captions as "**表1.标题**"; strip common inline
+    # Markdown wrappers before applying table-title heuristics.
+    while True:
+        match = MARKDOWN_INLINE_WRAPPER_RE.match(text)
+        if not match:
+            break
+        text = match.group(2).strip()
+    text = re.sub(r'\\([\\`*_{}\[\]()#+\-.!|])', r'\1', text)
+    text = re.sub(r'[\s*\\]+$', '', text)
+    return text.strip()
+
+
+def _is_table_title_line(line: str, fallback: bool = False) -> bool:
+    stripped = _clean_markdown_inline_text(line)
+    if not stripped or len(stripped) > 160 or _is_markdown_table_row(stripped):
+        return False
+    if TABLE_TITLE_EXCLUDE_RE.search(stripped):
+        return False
+    if TABLE_TITLE_NUMBERED_RE.match(stripped):
+        return True
+    if fallback and len(stripped) <= 80:
+        if stripped.endswith(("。", "！", "？", "；", ";")):
+            return False
+        return bool(TABLE_TITLE_KEYWORD_RE.search(stripped))
+    return False
+
+
+def _infer_markdown_table_name(prefix: str) -> str:
+    lines = _last_nonempty_lines(prefix)
+    if not lines:
         return ""
+
+    trailing_units = []
+    while lines and _is_table_unit_line(lines[-1]):
+        trailing_units.insert(0, _clean_markdown_inline_text(lines.pop()))
+
+    for line in reversed(lines):
+        if _is_table_title_line(line):
+            return "\n".join([_clean_markdown_inline_text(line)] + trailing_units)
+
+    if lines and _is_table_title_line(lines[-1], fallback=True):
+        return "\n".join([_clean_markdown_inline_text(lines[-1])] + trailing_units)
     return ""
 
 
@@ -1197,6 +1387,44 @@ def _split_table_documents(table_docs: List[Document], max_chunk_size: int) -> L
             chunk_metadata["row_range"] = f"{row_start}-{max(row_start, row_index)}" if lines[data_start:] else ""
             chunks.append(Document(page_content="".join(current_lines), metadata=chunk_metadata))
     return chunks
+
+
+def _with_inferred_table_name(doc: Document, context_text: str) -> Document:
+    if doc.metadata.get("table_name"):
+        return doc
+    table_name = _infer_markdown_table_name(context_text)
+    if not table_name:
+        return doc
+    metadata = dict(doc.metadata)
+    metadata["table_name"] = table_name
+    return Document(page_content=doc.page_content, metadata=metadata)
+
+
+def _split_table_aware_documents(
+        documents: List[Document],
+) -> tuple[List[Document], List[Document]]:
+    table_docs = []
+    text_docs = []
+    title_context = ""
+
+    for doc in documents:
+        if _is_table_document(doc):
+            table_docs.append(_with_inferred_table_name(doc, title_context))
+            title_context = ""
+            continue
+
+        split_text_docs, split_table_docs = _split_mixed_markdown_table_document(doc)
+        for table_doc in split_table_docs:
+            table_docs.append(_with_inferred_table_name(table_doc, title_context))
+        text_docs.extend(split_text_docs)
+        if split_text_docs:
+            title_context = split_text_docs[-1].page_content or ""
+        elif not split_table_docs:
+            title_context = doc.page_content or ""
+        else:
+            title_context = ""
+
+    return text_docs, table_docs
 
 
 def _dedupe_separators(separators: List[str]) -> List[str]:
@@ -1428,15 +1656,7 @@ def _split_documents_by_strategy(
         similarity_threshold: Optional[float] = None,
 ) -> tuple[List[Document], str]:
     # Table-aware preprocessing: extract and split table documents independently
-    table_docs = []
-    text_docs = []
-    for doc in documents:
-        if _is_table_document(doc):
-            table_docs.append(doc)
-        else:
-            split_text_docs, split_table_docs = _split_mixed_markdown_table_document(doc)
-            text_docs.extend(split_text_docs)
-            table_docs.extend(split_table_docs)
+    text_docs, table_docs = _split_table_aware_documents(documents)
     table_chunks = _split_table_documents(
         table_docs,
         max_chunk_size=_special_chunk_max_size(semantic_max_chunk_size),
@@ -1518,15 +1738,7 @@ async def _async_split_documents_by_strategy(
         similarity_threshold: Optional[float] = None,
 ) -> tuple[List[Document], str]:
     # Table-aware preprocessing: extract and split table documents independently
-    table_docs = []
-    text_docs = []
-    for doc in documents:
-        if _is_table_document(doc):
-            table_docs.append(doc)
-        else:
-            split_text_docs, split_table_docs = _split_mixed_markdown_table_document(doc)
-            text_docs.extend(split_text_docs)
-            table_docs.extend(split_table_docs)
+    text_docs, table_docs = _split_table_aware_documents(documents)
     table_chunks = _split_table_documents(
         table_docs,
         max_chunk_size=_special_chunk_max_size(semantic_max_chunk_size),
@@ -1826,6 +2038,7 @@ def _legacy_read_chunk_text(
         for one in texts:
             one.metadata["title"] = documents[0].metadata.get("title", "")
     else:
+        documents = _clean_documents_before_chunking(documents)
         logger.info(f"start_split_text file_name={file_name}")
         texts, chunking_warning = _split_documents_by_strategy(
             invoke_user_id,
@@ -2205,6 +2418,7 @@ async def _legacy_async_read_chunk_text(
         for one in texts:
             one.metadata["title"] = documents[0].metadata.get("title", "")
     else:
+        documents = _clean_documents_before_chunking(documents)
         logger.info(f"start_split_text file_name={file_name}")
         texts, chunking_warning = await _async_split_documents_by_strategy(
             invoke_user_id,

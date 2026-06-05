@@ -136,7 +136,7 @@ class EmbeddingChunkingStrategy:
         return self._create_documents(segment_doc, groups)
 
     def _create_toc_document(self, source_doc: Document, start: int, end: int) -> Optional[Document]:
-        text = self._drop_pdf_page_boundary_lines(source_doc.page_content[start:end])[0].strip()
+        text = source_doc.page_content[start:end].strip()
         if not text:
             return None
 
@@ -295,33 +295,15 @@ class EmbeddingChunkingStrategy:
         return result
 
     def _split_sentences(self, text: str) -> List[Tuple[str, int, int]]:
-        normalized_text, offset_map = self._normalize_pdf_linebreaks(text)
         sentence_splitter = self._get_sentence_splitter()
         if sentence_splitter:
             try:
-                sentences = self._split_sentences_hanlp(sentence_splitter, normalized_text)
-                return self._merge_short_fragments(
-                    self._restore_sentence_offsets(sentences, offset_map)
-                )
+                sentences = self._split_sentences_hanlp(sentence_splitter, text)
+                return self._merge_short_fragments(sentences)
             except Exception as exc:
                 logger.warning("hanlp_sentence_split_failed fallback=regex error={}", exc)
-        sentences = self._split_sentences_fallback(normalized_text)
-        return self._merge_short_fragments(
-            self._restore_sentence_offsets(sentences, offset_map)
-        )
-
-    @staticmethod
-    def _is_cjk_char(char: str) -> bool:
-        return bool(re.match(r'[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]', char))
-
-    @staticmethod
-    def _line_fragment(text: str, start: int, step: int) -> str:
-        chars = []
-        index = start
-        while 0 <= index < len(text) and text[index] not in {'\n', '\r'}:
-            chars.append(text[index])
-            index += step
-        return ''.join(reversed(chars) if step < 0 else chars).strip()
+        sentences = self._split_sentences_fallback(text)
+        return self._merge_short_fragments(sentences)
 
     @staticmethod
     def _is_pdf_page_boundary_line(line: str) -> bool:
@@ -337,88 +319,6 @@ class EmbeddingChunkingStrategy:
     @classmethod
     def _is_pdf_page_boundary_text(cls, text: str) -> bool:
         return cls._is_pdf_page_boundary_line(text)
-
-    @staticmethod
-    def _rstrip_linebreaks(chars: List[str], offsets: List[int]):
-        while chars and chars[-1] in {'\n', '\r'}:
-            chars.pop()
-            offsets.pop()
-
-    def _drop_pdf_page_boundary_lines(self, text: str) -> Tuple[str, List[int]]:
-        normalized_chars: List[str] = []
-        offset_map: List[int] = []
-        cursor = 0
-        dropping_page_gap = False
-
-        for line in text.splitlines(keepends=True):
-            line_start = cursor
-            cursor += len(line)
-            if self._is_pdf_page_boundary_line(line):
-                self._rstrip_linebreaks(normalized_chars, offset_map)
-                dropping_page_gap = True
-                continue
-            if dropping_page_gap and not line.strip():
-                continue
-            dropping_page_gap = False
-            for offset, char in enumerate(line):
-                normalized_chars.append(char)
-                offset_map.append(line_start + offset)
-
-        return ''.join(normalized_chars), offset_map
-
-    def _is_protected_short_heading_break(self, text: str, index: int) -> bool:
-        prev_fragment = self._line_fragment(text, index - 1, -1)
-        next_fragment = self._line_fragment(text, index + 1, 1)
-        return prev_fragment + next_fragment in {"目录", "附录"}
-
-    def _normalize_pdf_linebreaks(self, text: str) -> Tuple[str, List[int]]:
-        """Remove PDF hard line breaks inside Chinese words while preserving offsets."""
-        text, base_offset_map = self._drop_pdf_page_boundary_lines(text)
-        normalized_chars: List[str] = []
-        offset_map: List[int] = []
-        length = len(text)
-
-        for index, char in enumerate(text):
-            if char == '\r':
-                continue
-
-            if char == '\n':
-                prev_char = text[index - 1] if index > 0 else ''
-                next_char = text[index + 1] if index + 1 < length else ''
-                is_single_newline = (
-                    prev_char not in {'', '\n', '\r'}
-                    and next_char not in {'', '\n', '\r'}
-                )
-                if (
-                    is_single_newline
-                    and self._is_cjk_char(prev_char)
-                    and self._is_cjk_char(next_char)
-                    and not self._is_protected_short_heading_break(text, index)
-                ):
-                    continue
-
-            normalized_chars.append(char)
-            offset_map.append(base_offset_map[index])
-
-        return ''.join(normalized_chars), offset_map
-
-    @staticmethod
-    def _restore_sentence_offsets(
-        sentences: List[Tuple[str, int, int]],
-        offset_map: List[int],
-    ) -> List[Tuple[str, int, int]]:
-        if not offset_map:
-            return []
-
-        restored: List[Tuple[str, int, int]] = []
-        max_index = len(offset_map) - 1
-        for text, start, end in sentences:
-            if not text.strip():
-                continue
-            start = max(0, min(start, max_index))
-            end = max(0, min(end, max_index))
-            restored.append((text, offset_map[start], offset_map[end]))
-        return restored
 
     @staticmethod
     def _merge_short_fragments(
