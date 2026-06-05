@@ -229,6 +229,80 @@ export async function readFileByLibDatabase({ id, page, pageSize = 20, name = ''
   // return { data, writeable, pages: Math.ceil(total / pageSize) }
 }
 
+export async function readKnowledgeDirListApi({
+  id,
+  page = 1,
+  pageSize = 20,
+  currentPath = '',
+  name = '',
+  status,
+  tag_ids,
+}) {
+  if (Array.isArray(status)) {
+    if (status?.includes(1)) {
+      status.push(4);
+    } else {
+      status = status?.filter(item => item !== 4);
+    }
+  }
+
+  return await axios.get(`/api/v1/knowledge/${id}/dir_list`, {
+    params: {
+      page_num: page,
+      page_size: pageSize,
+      current_path: currentPath,
+      file_name: name,
+      status: status === 999 || (Array.isArray(status) && status.length === 0) ? undefined : status,
+      tag_ids: Array.isArray(tag_ids) && tag_ids.length === 0 ? undefined : tag_ids,
+    },
+    paramsSerializer,
+  });
+}
+
+export async function createKnowledgeFolderApi(
+  knowledgeId: string | number,
+  name: string,
+  parentPath = ''
+) {
+  return await axios.post(`/api/v1/knowledge/${knowledgeId}/folders`, {
+    name,
+    parent_path: parentPath,
+  });
+}
+
+export async function deleteKnowledgeFolderApi(
+  knowledgeId: string | number,
+  folderPath: string
+) {
+  return await axios.delete(`/api/v1/knowledge/${knowledgeId}/folders`, {
+    data: { folder_path: folderPath },
+  });
+}
+
+export async function moveKnowledgeItemsApi(
+  knowledgeId: string | number,
+  sourceFileIds: Array<string | number>,
+  sourceFolderPaths: string[],
+  targetPath = ''
+) {
+  return await axios.post(`/api/v1/knowledge/${knowledgeId}/move_items`, {
+    source_file_ids: sourceFileIds,
+    source_folder_paths: sourceFolderPaths,
+    target_path: targetPath,
+  });
+}
+
+export async function renameKnowledgeFolderApi(
+  knowledgeId: string | number,
+  oldPath: string,
+  newName: string
+) {
+  return await axios.post(`/api/v1/knowledge/${knowledgeId}/rename_folder`, {
+    old_path: oldPath,
+    new_name: newName,
+  });
+}
+
 export async function getKnowledgeTagsApi(knowledgeId: string | number) {
   return await axios.get(`/api/v1/knowledge/${knowledgeId}/tags`);
 }
@@ -392,6 +466,7 @@ type ExcelRule = {
 };
 type UploadFileFc = {
   knowledge_id: number; // 必需
+  dir_path?: string;
   separator: string[]; // 必需，切分相关参数，如果不传，使用默认值
   separator_rule: ('after' | 'before')[]; // 必需
   chunk_size: number; // 必需
@@ -407,6 +482,7 @@ type UploadFileFc = {
 }
 type DefaultUploadFileFc = {
   knowledge_id: number; // 必需
+  dir_path?: string;
   file_list: { file_path: string }[]; // 必需
 };
 ///

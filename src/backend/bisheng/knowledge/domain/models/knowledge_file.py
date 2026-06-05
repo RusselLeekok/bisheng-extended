@@ -107,6 +107,26 @@ class QAKnowledgeBase(SQLModelSerializable):
 class KnowledgeFile(KnowledgeFileBase, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
 
+    @property
+    def dir_path(self) -> str:
+        if not self.user_metadata:
+            return ''
+        val = self.user_metadata.get('__dir_path', '')
+        if isinstance(val, dict):
+            return str(val.get('field_value', '') or '')
+        return str(val or '')
+
+    @dir_path.setter
+    def dir_path(self, value: str):
+        if self.user_metadata is None:
+            self.user_metadata = {}
+        metadata = dict(self.user_metadata)
+        metadata['__dir_path'] = {
+            'field_value': (value or '').strip('/'),
+            'field_type': 'string',
+        }
+        self.user_metadata = metadata
+
 
 class QAKnowledge(QAKnowledgeBase, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
@@ -386,18 +406,19 @@ class KnowledgeFileDao(KnowledgeFileBase):
                 key_comparison = key_info['comparison']
                 key_value = key_info['value']
                 extra_filter = key_info.get('extra_filter')
+                db_field = "JSON_UNQUOTE(JSON_EXTRACT(user_metadata, '$.__dir_path.field_value'))" if key == "__dir_path" else key
                 if key_value is not None:
                     params_key = f"tmp_params_{params_index}"
                     params[params_key] = key_value
-                    sub_statement = f"{key} {key_comparison} :{params_key}"
+                    sub_statement = f"{db_field} {key_comparison} :{params_key}"
                 else:
-                    sub_statement = f"{key} {key_comparison}"
+                    sub_statement = f"{db_field} {key_comparison}"
                 if extra_filter:
                     for sub_info in extra_filter:
                         params_index += 1
                         params_key = f"tmp_params_{params_index}"
                         params[params_key] = sub_info['value']
-                        sub_statement += f" AND {key} {sub_info['comparison']} :{params_key}"
+                        sub_statement += f" AND {db_field} {sub_info['comparison']} :{params_key}"
                     sub_statement = f"({sub_statement})"
                 field_statement.append(sub_statement)
                 params_index += 1
@@ -427,6 +448,146 @@ class KnowledgeFileDao(KnowledgeFileBase):
         with get_sync_db_session() as session:
             session.exec(statement)
             session.commit()
+
+    @classmethod
+    def get_child_items_by_path(cls, knowledge_id: int, current_path: str) -> tuple[list[dict], list[KnowledgeFile]]:
+        """获取当前目录下直接子文件夹和文件列表。"""
+        with get_sync_db_session() as session:
+            statement = select(KnowledgeFile).where(KnowledgeFile.knowledge_id == knowledge_id)
+            all_files = session.exec(statement).all()
+
+        direct_folders = {}
+        direct_files = []
+        current_path = (current_path or '').strip('/')
+
+        for file in all_files:
+            file_dir = file.dir_path.strip('/')
+            if current_path == '':
+                if file_dir == '':
+                    direct_files.append(file)
+                else:
+                    first_level = file_dir.split('/')[0]
+                    direct_folders[first_level] = {
+                        'name': first_level,
+                        'full_path': first_level,
+                    }
+            else:
+                if file_dir == current_path:
+                    direct_files.append(file)
+                elif file_dir.startswith(current_path + '/'):
+                    relative_part = file_dir[len(current_path) + 1:]
+                    first_level = relative_part.split('/')[0]
+                    full_path = f'{current_path}/{first_level}'
+                    direct_folders[full_path] = {
+                        'name': first_level,
+                        'full_path': full_path,
+                    }
+
+        folder_list = sorted(list(direct_folders.values()), key=lambda x: x['name'])
+        return folder_list, direct_files
+
+    @classmethod
+    def get_files_under_path(cls, knowledge_id: int, current_path: str, only_success: bool = False) -> List[KnowledgeFile]:
+        """获取当前目录及其子目录下的全部文件。"""
+        current_path = (current_path or '').strip('/')
+        with get_sync_db_session() as session:
+            statement = select(KnowledgeFile).where(KnowledgeFile.knowledge_id == knowledge_id)
+            if only_success:
+                statement = statement.where(KnowledgeFile.status == KnowledgeFileStatus.SUCCESS.value)
+            all_files = session.exec(statement).all()
+
+        if not current_path:
+            return all_files
+        return [
+            file for file in all_files
+            if file.dir_path.strip('/') == current_path
+            or file.dir_path.strip('/').startswith(current_path + '/')
+        ]
+
+    @classmethod
+    def move_items(cls, knowledge_id: int, source_file_ids: list[int], source_folder_paths: list[str], target_path: str):
+        """批量移动文件或目录。"""
+        target_path = (target_path or '').strip('/')
+
+        with get_sync_db_session() as session:
+            if source_file_ids:
+                files = session.exec(select(KnowledgeFile).where(
+                    KnowledgeFile.knowledge_id == knowledge_id,
+                    col(KnowledgeFile.id).in_(source_file_ids),
+                )).all()
+                for file in files:
+                    file.dir_path = target_path
+                    session.add(file)
+
+            if source_folder_paths:
+                all_files = session.exec(select(KnowledgeFile).where(
+                    KnowledgeFile.knowledge_id == knowledge_id
+                )).all()
+                for folder_path in source_folder_paths:
+                    folder_path = folder_path.strip('/')
+                    folder_name = folder_path.split('/')[-1]
+                    new_base_path = f'{target_path}/{folder_name}' if target_path else folder_name
+
+                    for file in all_files:
+                        file_dir = file.dir_path.strip('/')
+                        if file_dir == folder_path:
+                            file.dir_path = new_base_path
+                            session.add(file)
+                        elif file_dir.startswith(folder_path + '/'):
+                            relative_path = file_dir[len(folder_path):]
+                            file.dir_path = new_base_path + relative_path
+                            session.add(file)
+
+            session.commit()
+
+    @classmethod
+    def rename_folder(cls, knowledge_id: int, old_path: str, new_name: str):
+        """目录重命名。"""
+        old_path = (old_path or '').strip('/')
+        new_name = (new_name or '').strip()
+        if not old_path or not new_name:
+            return
+
+        parts = old_path.split('/')
+        parts[-1] = new_name
+        new_path = '/'.join(parts)
+
+        with get_sync_db_session() as session:
+            all_files = session.exec(select(KnowledgeFile).where(
+                KnowledgeFile.knowledge_id == knowledge_id
+            )).all()
+
+            for file in all_files:
+                file_dir = file.dir_path.strip('/')
+                if file_dir == old_path:
+                    file.dir_path = new_path
+                    session.add(file)
+                elif file_dir.startswith(old_path + '/'):
+                    relative_path = file_dir[len(old_path):]
+                    file.dir_path = new_path + relative_path
+                    session.add(file)
+            session.commit()
+
+    @classmethod
+    def delete_files_by_paths(cls, knowledge_id: int, folder_paths: list[str]) -> list[int]:
+        """删除目录下的文件记录，返回被删除文件 ID。"""
+        folder_paths = [path.strip('/') for path in folder_paths if path and path.strip('/')]
+        if not folder_paths:
+            return []
+
+        with get_sync_db_session() as session:
+            all_files = session.exec(select(KnowledgeFile).where(
+                KnowledgeFile.knowledge_id == knowledge_id
+            )).all()
+            delete_ids = []
+            for file in all_files:
+                file_dir = file.dir_path.strip('/')
+                if any(file_dir == path or file_dir.startswith(path + '/') for path in folder_paths):
+                    delete_ids.append(file.id)
+            if delete_ids:
+                session.exec(delete(KnowledgeFile).where(col(KnowledgeFile.id).in_(delete_ids)))
+                session.commit()
+            return delete_ids
 
 
 class QAKnoweldgeDao(QAKnowledgeBase):

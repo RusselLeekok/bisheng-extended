@@ -485,6 +485,73 @@ def delete_knowledge_file(*,
     return resp_200(message='Delete successful')
 
 
+@router.get('/{knowledge_id}/dir_list', status_code=200)
+def get_knowledge_dir_list(*,
+                           request: Request,
+                           login_user: UserPayload = Depends(UserPayload.get_login_user),
+                           knowledge_id: int,
+                           current_path: str = Query(default=''),
+                           file_name: str = None,
+                           tag_ids: List[int] = Query(default=None),
+                           page_size: int = 20,
+                           page_num: int = 1,
+                           status: List[int] = Query(default=None)):
+    """Get files and direct child folders under the current directory."""
+    data = KnowledgeService.get_knowledge_dir_list(
+        request=request,
+        login_user=login_user,
+        knowledge_id=knowledge_id,
+        current_path=current_path,
+        file_name=file_name,
+        status=status,
+        tag_ids=tag_ids,
+        page_num=page_num,
+        page_size=page_size,
+    )
+    return resp_200(data=data)
+
+
+@router.post('/{knowledge_id}/folders', response_model=UnifiedResponseModel)
+def create_knowledge_folder(*,
+                            knowledge_id: int,
+                            name: str = Body(..., embed=True),
+                            parent_path: str = Body(default='', embed=True),
+                            login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    folder = KnowledgeService.create_knowledge_folder(login_user, knowledge_id, name, parent_path)
+    return resp_200(data=folder)
+
+
+@router.delete('/{knowledge_id}/folders', response_model=UnifiedResponseModel)
+def delete_knowledge_folder(*,
+                            request: Request,
+                            knowledge_id: int,
+                            folder_path: str = Body(..., embed=True),
+                            login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    KnowledgeService.delete_knowledge_folder(request, login_user, knowledge_id, folder_path)
+    return resp_200(message='Delete successful')
+
+
+@router.post('/{knowledge_id}/move_items', response_model=UnifiedResponseModel)
+def move_knowledge_items(*,
+                         knowledge_id: int,
+                         source_file_ids: List[int] = Body(default=[], embed=True),
+                         source_folder_paths: List[str] = Body(default=[], embed=True),
+                         target_path: str = Body(default='', embed=True),
+                         login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    KnowledgeService.move_knowledge_items(login_user, knowledge_id, source_file_ids, source_folder_paths, target_path)
+    return resp_200(message='Move successful')
+
+
+@router.post('/{knowledge_id}/rename_folder', response_model=UnifiedResponseModel)
+def rename_knowledge_folder(*,
+                            knowledge_id: int,
+                            old_path: str = Body(..., embed=True),
+                            new_name: str = Body(..., embed=True),
+                            login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    KnowledgeService.rename_knowledge_folder(login_user, knowledge_id, old_path, new_name)
+    return resp_200(message='Rename successful')
+
+
 @router.get('/chunk', status_code=200)
 async def get_knowledge_chunk(request: Request,
                               login_user: UserPayload = Depends(UserPayload.get_login_user),

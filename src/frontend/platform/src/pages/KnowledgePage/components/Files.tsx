@@ -54,7 +54,7 @@ const STATUS_CONFIG: Record<number, { labelKey: string; colorClass: string; bgCl
 };
 
 export const StatusIndicator: React.FC<StatusIndicatorProps> = ({ status, remark }) => {
-    const { t } = useTranslation()
+    const { t } = useTranslation('knowledge')
     const config = STATUS_CONFIG[status];
     const reason = useMemo(() => {
         if (remark?.indexOf('{') === 0) {

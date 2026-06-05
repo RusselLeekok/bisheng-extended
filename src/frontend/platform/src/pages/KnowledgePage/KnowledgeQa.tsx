@@ -371,9 +371,28 @@ export default function KnowledgeQa(params) {
                 </div>
             )}
             <div className="h-[calc(100vh-128px)] overflow-y-auto pb-20">
-                <div className="flex justify-end gap-4 items-center absolute right-0 top-[-44px]">
-                    <SearchInput placeholder={t('lib.searchPlaceholder', { ns: 'bs' })} onChange={(e) => search(e.target.value)} />
-                    <Button className="px-8 text-[#FFFFFF]" onClick={() => setOpen(true)}>{t('create', { ns: 'bs' })}</Button>
+                <div className="mb-6 flex items-center justify-between gap-4 pt-5">
+                    <div className="flex rounded-md bg-primary p-1">
+                        <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 px-3 text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+                            onClick={() => navigate("/filelib")}
+                        >
+                            文档知识库
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            className="h-8 bg-background px-3 text-foreground hover:bg-background"
+                        >
+                            QA知识库
+                        </Button>
+                    </div>
+                    <div className="flex items-center gap-4">
+                        <SearchInput placeholder={t('lib.searchPlaceholder', { ns: 'bs' })} onChange={(e) => search(e.target.value)} />
+                        <Button className="px-8 text-[#FFFFFF]" onClick={() => setOpen(true)}>{t('create', { ns: 'bs' })}</Button>
+                    </div>
                 </div>
                 <Table>
                     <TableHeader>

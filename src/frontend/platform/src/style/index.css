@@ -219,6 +219,56 @@
   }
 }
 
+.knowledge-workspace-force-light {
+  color-scheme: light;
+  --background-login: #fff;
+  --text-color: rgba(17, 17, 17, 0.3);
+  --background-main: rgba(244, 245, 248, 1);
+  --background-main-content: rgba(255, 255, 255, 1);
+  --background-tip: white;
+  --background-tip-darkhover: #0055e3;
+  --background-prompt: hsla(0, 0%, 100%, 1);
+  --background-new: hsla(240, 14%, 99%, 1);
+  --nav-hover: white;
+  --header-icon: white;
+  --text-answer: #111;
+  --text-prompt: hsla(0, 0%, 18%, 1);
+  --search-input: hsla(220, 100%, 99%, 1);
+  --background: 0 0% 100%;
+  --foreground: 222.2 47.4% 11.2%;
+  --muted: 210 40% 98%;
+  --muted-foreground: 215.4 16.3% 46.9%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 222.2 47.4% 11.2%;
+  --card: 0 0% 100%;
+  --card-foreground: 222.2 47.4% 11.2%;
+  --white: white;
+  --border: 214.3 21.8% 91.4%;
+  --input: 223 48% 44%;
+  --primary: 220 98% 45%;
+  --primary-foreground: 210 40% 98%;
+  --secondary: 210 40% 96.1%;
+  --secondary-foreground: 222.2 47.4% 11.2%;
+  --accent: 210 30% 96.1%;
+  --accent-foreground: 222.2 47.4% 11.2%;
+  --destructive: 0 100% 50%;
+  --destructive-foreground: 210 40% 98%;
+  --black-button: 0 0% 7%;
+  --ring: 223, 48%, 44%, 0.35;
+  --radius: .58rem;
+  --round-btn-shadow: #00000063;
+  --error-background: #fef2f2;
+  --error-foreground: #991b1b;
+  --success-background: #f0fdf4;
+  --success-foreground: #14532d;
+  --info-background: #f0f4fd;
+  --info-foreground: #141653;
+  --high-indigo: #4338ca;
+  --medium-indigo: #6366f1;
+  --chat-bot-icon: #afe6ef;
+  --chat-user-icon: #aface9;
+}
+
 .bs-share-theme {
   background: var(--share-bg, #ffffff) !important;
   color: var(--share-text, #0d1638);

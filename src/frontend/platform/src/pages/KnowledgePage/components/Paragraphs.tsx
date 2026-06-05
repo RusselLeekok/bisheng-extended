@@ -29,7 +29,7 @@ export default function Paragraphs({ fileId, onBack, personalMode = false }) {
     const { t } = useTranslation('knowledge');
     const { id } = useParams();
     const navigate = useNavigate();
-    const { isEditable, selectedBbox } = useKnowledgeStore();
+    const { isEditable, selectedBbox, setEditable } = useKnowledgeStore();
     const [hasInited, setHasInited] = useState(false);
     const location = useLocation();
     const [chunkSwitchTrigger, setChunkSwitchTrigger] = useState(0);
@@ -757,6 +757,7 @@ export default function Paragraphs({ fileId, onBack, personalMode = false }) {
 
     const handleWriteableChange = (writable: boolean) => {
         setIsKnowledgeAdmin(writable);
+        setEditable(writable);
     }
 
     const handleSaveUserMetadata = useCallback(async () => {

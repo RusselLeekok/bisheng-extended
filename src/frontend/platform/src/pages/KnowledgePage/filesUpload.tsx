@@ -7,7 +7,7 @@ import { captureAndAlertRequestErrorHoc } from "@/controllers/request";
 import { ChevronLeft } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import DialogWithRepeatFiles from "./components/DuplicateFileDialog";
 import FileUploadStep1 from "./components/FileUploadStep1";
 import FileUploadStep2, { Step2PersistState } from "./components/FileUploadStep2";
@@ -45,6 +45,8 @@ export default function FilesUpload({
   const navigate = useNavigate();
   const location = useLocation();
   const { id: knowledgeId } = useParams(); // Get knowledge base ID from route
+  const [searchParams] = useSearchParams();
+  const dirPath = searchParams.get('path') || '';
   const { message } = useToast();
 
   // Normal mode exclusive states (no adjustment mode related logic)
@@ -58,9 +60,13 @@ export default function FilesUpload({
 
   // Key addition: Manage Step2's persistent state
   const [step2PersistState, setStep2PersistState] = useState<Step2PersistState | undefined>();
+  const personalReturnPath = personalMode && knowledgeId
+    ? `/personal-knowledge/${knowledgeId}${dirPath ? `?path=${encodeURIComponent(dirPath)}` : ""}`
+    : undefined;
+
   const backToKnowledge = () => {
-    if (personalMode && knowledgeId) {
-      navigate(`/personal-knowledge/${knowledgeId}`);
+    if (personalReturnPath) {
+      navigate(personalReturnPath);
       return;
     }
     navigate(-1);
@@ -168,6 +174,7 @@ export default function FilesUpload({
     // Normal mode API parameter format
     const apiConfig = {
       knowledge_id: Number(_config.rules.knowledgeId || knowledgeId),
+      dir_path: dirPath,
       separator: normalizeSeparators(_config.rules.separator),
       separator_rule: _config.rules.separatorRule,
       chunk_size: _config.rules.chunkSize,
@@ -216,7 +223,10 @@ export default function FilesUpload({
   const handleSaveByDefaultConfig = async (_config) => {
     isNextBtnClickRef.current = false;
 
-    await captureAndAlertRequestErrorHoc(subUploadLibFile(_config).then(res => {
+    await captureAndAlertRequestErrorHoc(subUploadLibFile({
+      ..._config,
+      dir_path: dirPath,
+    }).then(res => {
       const _repeatFiles = res.filter(e => e.status === 3);
       if (_repeatFiles.length) {
         setRepeatFiles(repeatFileI18nRmark(_repeatFiles, t));
@@ -266,6 +276,7 @@ export default function FilesUpload({
 
     const params = {
       knowledge_id: Number(_tempConfigRef.current.knowledge_id),
+      dir_path: _tempConfigRef.current.dir_path || dirPath,
       separator: _tempConfigRef.current.separator,
       separator_rule: _tempConfigRef.current.separator_rule,
       chunk_size: _tempConfigRef.current.chunk_size,
@@ -417,7 +428,7 @@ export default function FilesUpload({
                 data={resultFiles}
                 hasRepeat={repeatFiles.length > 0}
                 showCreateAgentCard={showCreateAgentCard}
-                returnPath={personalMode && knowledgeId ? `/personal-knowledge/${knowledgeId}` : undefined}
+                returnPath={personalReturnPath}
               />
             )}
           </div>

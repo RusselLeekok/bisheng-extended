@@ -33,6 +33,7 @@ from bisheng.common.errcode.knowledge import (
     KnowledgeChunkError,
     KnowledgeExistError,
     KnowledgeNoEmbeddingError, KnowledgeNotQAError, KnowledgeFileFailedError,
+    KnowledgeNotExistError,
 )
 from bisheng.common.schemas.telemetry.event_data_schema import NewKnowledgeBaseEventData
 from bisheng.common.services import telemetry_service
@@ -63,6 +64,7 @@ from bisheng.knowledge.domain.models.knowledge_file import (
     KnowledgeFileDao,
     KnowledgeFileStatus, ParseType,
 )
+from bisheng.knowledge.domain.models.knowledge_folder import KnowledgeFolder, KnowledgeFolderDao
 from bisheng.llm.domain.const import LLMModelType
 from bisheng.llm.domain.models import LLMDao
 from bisheng.user.domain.models.user import UserDao
@@ -558,9 +560,10 @@ class KnowledgeService(KnowledgeUtils):
         process_files = []
         preview_cache_keys = []
         split_rule_dict = req_data.model_dump(include=set(list(FileProcessBase.model_fields.keys())))
+        dir_path = cls._normalize_dir_path(getattr(req_data, 'dir_path', '') or '')
         for one in req_data.file_list:
             # Upload source files, create data records
-            db_file = cls.process_one_file(login_user, knowledge, one, split_rule_dict)
+            db_file = cls.process_one_file(login_user, knowledge, one, split_rule_dict, dir_path=dir_path)
             # Duplicate file data using asynchronous tasks to execute
             if db_file.status != KnowledgeFileStatus.FAILED.value:
                 # Get a preview cache of this filekey
@@ -775,6 +778,7 @@ class KnowledgeService(KnowledgeUtils):
             knowledge: Knowledge,
             file_info: KnowledgeFileOne,
             split_rule: Dict,
+            dir_path: str = '',
     ) -> KnowledgeFile:
         """Process uploaded files"""
         # download original file
@@ -830,6 +834,7 @@ class KnowledgeService(KnowledgeUtils):
             updater_id=login_user.user_id,
             updater_name=login_user.user_name,
         )
+        db_file.dir_path = dir_path
         db_file = KnowledgeFileDao.add_file(db_file)
         telemetry_service.log_event_sync(
             user_id=login_user.user_id,
@@ -1400,6 +1405,297 @@ class KnowledgeService(KnowledgeUtils):
             raise
 
         return target_qa_knowlege
+
+    @classmethod
+    def _normalize_dir_path(cls, path: str | None) -> str:
+        return (path or '').strip('/')
+
+    @classmethod
+    def _judge_knowledge_access(
+            cls,
+            login_user: UserPayload,
+            knowledge_id: int,
+            access_type: AccessType = AccessType.KNOWLEDGE,
+    ) -> Knowledge:
+        db_knowledge = KnowledgeDao.query_by_id(knowledge_id)
+        if not db_knowledge:
+            raise NotFoundError.http_exception()
+        if not login_user.access_check(db_knowledge.user_id, str(knowledge_id), access_type):
+            raise UnAuthorizedError.http_exception()
+        if db_knowledge.type not in (KnowledgeTypeEnum.NORMAL.value, KnowledgeTypeEnum.PRIVATE.value):
+            raise KnowledgeNotExistError.http_exception()
+        return db_knowledge
+
+    @classmethod
+    def _folder_counts(cls, knowledge_id: int, folder_path: str) -> dict:
+        files = KnowledgeFileDao.get_files_under_path(knowledge_id, folder_path)
+        return {
+            'file_num': len(files),
+            'success_file_num': len([one for one in files if one.status == KnowledgeFileStatus.SUCCESS.value]),
+        }
+
+    @classmethod
+    def _folder_sibling_exists(cls, knowledge_id: int, full_path: str) -> bool:
+        full_path = cls._normalize_dir_path(full_path)
+        if KnowledgeFolderDao.count_by_path(knowledge_id, full_path) > 0:
+            return True
+        files = KnowledgeFileDao.get_files_under_path(knowledge_id, full_path)
+        return any(one.dir_path.strip('/') == full_path or one.dir_path.strip('/').startswith(full_path + '/')
+                   for one in files)
+
+    @classmethod
+    def get_knowledge_dir_list(
+            cls,
+            request: Request,
+            login_user: UserPayload,
+            knowledge_id: int,
+            current_path: str = '',
+            file_name: str = None,
+            status: List[int] = None,
+            tag_ids: List[int] = None,
+            page_num: int = 1,
+            page_size: int = 20,
+    ) -> dict:
+        """获取当前目录下的目录与文件。搜索/筛选时返回当前目录范围内的文件。"""
+        db_knowledge = cls._judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE)
+        current_path = cls._normalize_dir_path(current_path)
+        page_num = max(page_num or 1, 1)
+        page_size = max(page_size or 20, 1)
+        writeable = login_user.access_check(
+            db_knowledge.user_id, str(knowledge_id), AccessType.KNOWLEDGE_WRITE)
+        file_name = (file_name or '').strip()
+        tag_ids = tag_ids or []
+
+        def fallback_file_list(error: Exception) -> dict:
+            logger.exception(
+                'act=get_knowledge_dir_list_fallback knowledge_id={} current_path={} error={}',
+                knowledge_id, current_path, str(error)
+            )
+            files, total, _ = cls.get_knowledge_files(
+                request, login_user, knowledge_id, file_name, status, page_num, page_size, None, tag_ids
+            )
+            return {
+                'folders': [],
+                'files': [one.model_dump() for one in files],
+                'total': total,
+                'page': page_num,
+                'page_size': page_size,
+                'writeable': writeable,
+            }
+
+        try:
+            scoped_files = KnowledgeFileDao.get_files_under_path(knowledge_id, current_path)
+        except Exception as exc:
+            return fallback_file_list(exc)
+        scoped_file_ids = [one.id for one in scoped_files]
+        is_searching = bool(file_name) or bool(status) or bool(tag_ids)
+
+        if is_searching:
+            if not scoped_file_ids:
+                return {
+                    'folders': [],
+                    'files': [],
+                    'total': 0,
+                    'page': page_num,
+                    'page_size': page_size,
+                    'writeable': writeable,
+                }
+            files, total, writeable = cls.get_knowledge_files(
+                request, login_user, knowledge_id, file_name, status, page_num, page_size,
+                scoped_file_ids, tag_ids
+            )
+            return {
+                'folders': [],
+                'files': [one.model_dump() for one in files],
+                'total': total,
+                'page': page_num,
+                'page_size': page_size,
+                'writeable': writeable,
+            }
+
+        try:
+            derived_folders, direct_files = KnowledgeFileDao.get_child_items_by_path(knowledge_id, current_path)
+        except Exception as exc:
+            return fallback_file_list(exc)
+        folder_map = {one['full_path']: one for one in derived_folders}
+        try:
+            for folder in KnowledgeFolderDao.list_by_parent(knowledge_id, current_path):
+                folder_map[folder.full_path] = {
+                    'id': folder.id,
+                    'name': folder.name,
+                    'full_path': folder.full_path,
+                    'update_time': folder.update_time,
+                }
+        except Exception as exc:
+            logger.warning(
+                'act=list_knowledge_folder_failed knowledge_id={} current_path={} error={}',
+                knowledge_id, current_path, str(exc)
+            )
+
+        folders = []
+        for folder in sorted(folder_map.values(), key=lambda item: item['name']):
+            try:
+                counts = cls._folder_counts(knowledge_id, folder['full_path'])
+            except Exception as exc:
+                logger.warning(
+                    'act=get_folder_counts_failed knowledge_id={} folder={} error={}',
+                    knowledge_id, folder['full_path'], str(exc)
+                )
+                counts = {'file_num': 0, 'success_file_num': 0}
+            folders.append({**folder, **counts, 'type': 'folder'})
+
+        file_title_map = cls.get_knowledge_files_title(db_knowledge, direct_files) if direct_files else {}
+        file_tag_map = {}
+        if direct_files:
+            try:
+                file_tag_map = TagDao.get_knowledge_file_tags(
+                    db_knowledge.id,
+                    cls._knowledge_tag_scope(db_knowledge),
+                    [one.id for one in direct_files],
+                    login_user.user_id if db_knowledge.type == KnowledgeTypeEnum.PRIVATE.value else None,
+                )
+            except Exception as exc:
+                logger.warning(f'act=get_knowledge_file_tags knowledge_id={knowledge_id} error={str(exc)}')
+
+        files = []
+        timeout_files = []
+        for one in direct_files:
+            file_dict = one.model_dump()
+            file_dict['dir_path'] = one.dir_path
+            file_dict['tags'] = [
+                {'id': tag.id, 'name': tag.name, 'scope': tag.scope}
+                for tag in file_tag_map.get(str(one.id), [])
+            ]
+            file_dict['title'] = file_title_map.get(str(one.id), '')
+            if one.update_time and one.status in [KnowledgeFileStatus.PROCESSING.value, KnowledgeFileStatus.WAITING.value] and (
+                    datetime.now() - one.update_time).total_seconds() > 86400:
+                timeout_files.append(one.id)
+            files.append(file_dict)
+
+        if timeout_files:
+            try:
+                KnowledgeFileDao.update_file_status(
+                    timeout_files, KnowledgeFileStatus.TIMEOUT, 'Parsing time exceeds 24 hours')
+            except Exception as exc:
+                logger.error(f'update_file_status error: {exc}')
+
+        combined = [{'type': 'folder', **one} for one in folders] + [{'type': 'file', **one} for one in files]
+        total = len(combined)
+        start = (page_num - 1) * page_size
+        end = start + page_size
+        page_items = combined[start:end]
+
+        return {
+            'folders': [one for one in page_items if one['type'] == 'folder'],
+            'files': [one for one in page_items if one['type'] == 'file'],
+            'total': total,
+            'page': page_num,
+            'page_size': page_size,
+            'writeable': writeable,
+        }
+
+    @classmethod
+    def create_knowledge_folder(
+            cls,
+            login_user: UserPayload,
+            knowledge_id: int,
+            folder_name: str,
+            parent_path: str = '',
+    ) -> KnowledgeFolder:
+        db_knowledge = cls._judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE_WRITE)
+        parent_path = cls._normalize_dir_path(parent_path)
+        folder_name = (folder_name or '').strip()
+        if not folder_name or '/' in folder_name:
+            raise ServerError(msg='Invalid folder name')
+        full_path = f'{parent_path}/{folder_name}' if parent_path else folder_name
+        if len(full_path) > 512:
+            raise ServerError(msg='Folder path is too long')
+        if cls._folder_sibling_exists(knowledge_id, full_path):
+            raise ServerError(msg='Folder already exists')
+        folder = KnowledgeFolder(
+            knowledge_id=knowledge_id,
+            name=folder_name,
+            full_path=full_path,
+            parent_path=parent_path,
+            level=len(KnowledgeFolderDao.split_path(full_path)) - 1,
+            user_id=login_user.user_id,
+            user_name=login_user.user_name,
+        )
+        ret = KnowledgeFolderDao.add_folder(folder)
+        KnowledgeDao.update_knowledge_update_time(db_knowledge)
+        return ret
+
+    @classmethod
+    def move_knowledge_items(
+            cls,
+            login_user: UserPayload,
+            knowledge_id: int,
+            source_file_ids: list[int],
+            source_folder_paths: list[str],
+            target_path: str,
+    ) -> bool:
+        db_knowledge = cls._judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE_WRITE)
+        target_path = cls._normalize_dir_path(target_path)
+        source_folder_paths = [cls._normalize_dir_path(path) for path in source_folder_paths if cls._normalize_dir_path(path)]
+        if any(target_path == path or target_path.startswith(path + '/') for path in source_folder_paths):
+            raise ServerError(msg='Cannot move a folder into itself')
+        for folder_path in source_folder_paths:
+            folder_name = folder_path.split('/')[-1]
+            target_full_path = f'{target_path}/{folder_name}' if target_path else folder_name
+            if len(target_full_path) > 512:
+                raise ServerError(msg='Folder path is too long')
+            if target_full_path != folder_path and cls._folder_sibling_exists(knowledge_id, target_full_path):
+                raise ServerError(msg='Folder already exists in target path')
+        KnowledgeFileDao.move_items(knowledge_id, source_file_ids, source_folder_paths, target_path)
+        KnowledgeFolderDao.move_folders(knowledge_id, source_folder_paths, target_path)
+        KnowledgeDao.update_knowledge_update_time(db_knowledge)
+        return True
+
+    @classmethod
+    def rename_knowledge_folder(
+            cls,
+            login_user: UserPayload,
+            knowledge_id: int,
+            old_path: str,
+            new_name: str,
+    ) -> bool:
+        db_knowledge = cls._judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE_WRITE)
+        old_path = cls._normalize_dir_path(old_path)
+        new_name = (new_name or '').strip()
+        if not old_path or not new_name or '/' in new_name:
+            raise ServerError(msg='Invalid folder name')
+        path_parts = old_path.split('/')
+        path_parts[-1] = new_name
+        new_path = '/'.join(path_parts)
+        if len(new_path) > 512:
+            raise ServerError(msg='Folder path is too long')
+        if new_path != old_path and cls._folder_sibling_exists(knowledge_id, new_path):
+            raise ServerError(msg='Folder already exists')
+        KnowledgeFileDao.rename_folder(knowledge_id, old_path, new_name)
+        KnowledgeFolderDao.rename_folder(knowledge_id, old_path, new_name)
+        KnowledgeDao.update_knowledge_update_time(db_knowledge)
+        return True
+
+    @classmethod
+    def delete_knowledge_folder(
+            cls,
+            request: Request,
+            login_user: UserPayload,
+            knowledge_id: int,
+            folder_path: str,
+    ) -> bool:
+        db_knowledge = cls._judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE_WRITE)
+        folder_path = cls._normalize_dir_path(folder_path)
+        if not folder_path:
+            raise ServerError(msg='Cannot delete root folder')
+        folders = KnowledgeFolderDao.list_descendants(knowledge_id, folder_path)
+        folder_paths = {folder_path, *[one.full_path for one in folders]}
+        file_ids = [one.id for one in KnowledgeFileDao.get_files_under_path(knowledge_id, folder_path)]
+        if file_ids:
+            cls.delete_knowledge_file(request, login_user, file_ids)
+        KnowledgeFolderDao.delete_paths(knowledge_id, list(folder_paths))
+        KnowledgeDao.update_knowledge_update_time(db_knowledge)
+        return True
 
     @classmethod
     def judge_qa_knowledge_write(

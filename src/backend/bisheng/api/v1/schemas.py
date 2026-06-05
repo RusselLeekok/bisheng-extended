@@ -528,6 +528,7 @@ class KnowledgeFileProcess(FileProcessBase):
     file_list: List[KnowledgeFileOne] = Field(..., description='List of files')
     callback_url: Optional[str] = Field(default=None, description='Asynchronous Task Callback Address')
     extra: Optional[str] = Field(default=None, description='Additional Information')
+    dir_path: Optional[str] = Field(default='', description='Directory path for uploaded files')
 
 
 # Knowledge Base Re-Segment Adjustment

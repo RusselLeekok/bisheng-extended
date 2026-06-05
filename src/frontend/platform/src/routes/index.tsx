@@ -29,9 +29,9 @@ const DiffFlowPage = lazy(() => import("@/pages/DiffFlowPage"));
 const EvaluatingPage = lazy(() => import("@/pages/EvaluationPage"));
 const EvaluatingCreate = lazy(() => import("@/pages/EvaluationPage/EvaluationCreate"));
 const KnowledgePage = lazy(() => import("@/pages/KnowledgePage"));
+const KnowledgeQaList = lazy(() => import("@/pages/KnowledgePage/KnowledgeQa"));
 const PersonalKnowledgePage = lazy(() => import("@/pages/KnowledgePage/PersonalKnowledgePage"));
 const AdjustFilesUpload = lazy(() => import("@/pages/KnowledgePage/AdjustFilesUpload"));
-const FilesPage = lazy(() => import("@/pages/KnowledgePage/detail"));
 const FilesUpload = lazy(() => import("@/pages/KnowledgePage/filesUpload"));
 const QasPage = lazy(() => import("@/pages/KnowledgePage/qas"));
 const LabelPage = lazy(() => import("@/pages/LabelPage"));
@@ -93,10 +93,11 @@ const privateRouter = [
     children: [
       // { path: "", element: <SkillChatPage />, },
       { path: "filelib", element: <KnowledgePage />, permission: 'knowledge', },
-      { path: "filelib/:id", element: <FilesPage />, permission: 'knowledge', },
       { path: "filelib/upload/:id", element: <FilesUpload />, permission: 'knowledge', },
       { path: "filelib/adjust/:fileId", element: <AdjustFilesUpload />, permission: 'knowledge', },
+      { path: "filelib/qalib", element: <KnowledgeQaList />, permission: 'knowledge', },
       { path: "filelib/qalib/:id", element: <QasPage />, permission: 'knowledge', },
+      { path: "filelib/:id", element: <KnowledgePage />, permission: 'knowledge', },
       { path: "build/apps", element: <Apps />, permission: 'build', },
       // { path: "build/assist", element: <SkillAssisPage />, permission: 'build', },
       // { path: "build/skills", element: <SkillsPage />, permission: 'build', },
@@ -128,7 +129,7 @@ const privateRouter = [
   { path: "personal-knowledge", element: <PersonalKnowledgePage />, errorElement: <RouteErrorBoundary /> },
   { path: "personal-knowledge/upload/:id", element: <FilesUpload showCreateAgentCard={false} personalMode />, errorElement: <RouteErrorBoundary /> },
   { path: "personal-knowledge/adjust/:fileId", element: <AdjustFilesUpload personalMode />, errorElement: <RouteErrorBoundary /> },
-  { path: "personal-knowledge/:id", element: <FilesPage personalMode />, errorElement: <RouteErrorBoundary /> },
+  { path: "personal-knowledge/:id", element: <PersonalKnowledgePage />, errorElement: <RouteErrorBoundary /> },
   { path: "dashboard/:id", element: <EditorPage />, errorElement: <RouteErrorBoundary />, permission: 'board', },
   { path: "dashboard/share/:boardId", element: <SharePage />, errorElement: <RouteErrorBoundary /> },
   { path: "model/doc", element: <Doc />, errorElement: <RouteErrorBoundary /> },
