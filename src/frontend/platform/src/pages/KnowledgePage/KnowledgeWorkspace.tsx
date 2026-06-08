@@ -62,6 +62,7 @@ import {
     X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useModel } from "../ModelPage/manage";
 import { ModelSelect } from "../ModelPage/manage/tabs/WorkbenchModel";
@@ -101,12 +102,6 @@ type KnowledgeTag = {
     name: string;
 };
 
-const STATUS_OPTIONS = [
-    { value: 2, label: "已完成" },
-    { value: 1, label: "解析中" },
-    { value: 3, label: "解析失败" },
-    { value: 6, label: "超时" },
-];
 
 const formatFileSize = (size?: number) => {
     if (size === undefined || size === null) return "-";
@@ -151,7 +146,7 @@ function SimpleDialog({
     title,
     placeholder,
     initialValue = "",
-    confirmText = "确定",
+    confirmText,
     forceLight = false,
     onOpenChange,
     onConfirm,
@@ -165,6 +160,7 @@ function SimpleDialog({
     onOpenChange: (open: boolean) => void;
     onConfirm: (value: string) => void;
 }) {
+    const { t } = useTranslation("knowledge");
     const [value, setValue] = useState(initialValue);
 
     useEffect(() => {
@@ -180,8 +176,8 @@ function SimpleDialog({
                 </DialogHeader>
                 <Input value={value} maxLength={200} placeholder={placeholder} onChange={e => setValue(e.target.value)} />
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
-                    <Button onClick={() => onConfirm(value.trim())}>{confirmText}</Button>
+                    <Button variant="outline" onClick={() => onOpenChange(false)}>{t("cancel")}</Button>
+                    <Button onClick={() => onConfirm(value.trim())}>{confirmText || t("confirm")}</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
@@ -203,6 +199,7 @@ function KnowledgeSpaceSettingsDialog({
     onOpenChange: (open: boolean) => void;
     onSave: (data: { name: string; description: string; modelId: string }) => Promise<void>;
 }) {
+    const { t } = useTranslation("knowledge");
     const { embeddings, isLoading } = useModel();
     const { message } = useToast();
     const [name, setName] = useState("");
@@ -222,10 +219,10 @@ function KnowledgeSpaceSettingsDialog({
             getKnowledgeModelConfig().then(config => {
                 setModelId(config.embedding_model_id ? String(config.embedding_model_id) : "");
             }).catch(() => {
-                message({ variant: "error", description: "加载模型配置失败" });
+                message({ variant: "error", description: t("loadModelConfigFailed") });
             });
         }
-    }, [message, open, space]);
+    }, [message, open, space, t]);
 
     useEffect(() => {
         if (open) return;
@@ -238,12 +235,12 @@ function KnowledgeSpaceSettingsDialog({
         const nextName = name.trim();
         const nextDescription = description.trim();
 
-        if (!nextName) return message({ variant: "error", description: "请输入知识库名称" });
-        if (nextName.length > 200) return message({ variant: "error", description: "知识库名称不能超过 200 个字符" });
-        if (nextDescription.length > 200) return message({ variant: "error", description: "知识库描述不能超过 200 个字符" });
-        if (!modelId) return message({ variant: "error", description: "请选择 embedding 模型" });
+        if (!nextName) return message({ variant: "error", description: t("inputSpaceName") });
+        if (nextName.length > 200) return message({ variant: "error", description: t("spaceNameLengthLimit") });
+        if (nextDescription.length > 200) return message({ variant: "error", description: t("descLengthLimit") });
+        if (!modelId) return message({ variant: "error", description: t("embeddingModelRequired") });
         if (spaces.some(item => item.id !== space.id && item.name === nextName)) {
-            return message({ variant: "error", description: "知识库名称已存在" });
+            return message({ variant: "error", description: t("spaceNameExists") });
         }
 
         setSubmitting(true);
@@ -259,50 +256,50 @@ function KnowledgeSpaceSettingsDialog({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className={cn("sm:max-w-[625px]", forceLight && "knowledge-workspace-force-light")}>
                 <DialogHeader>
-                    <DialogTitle>知识库设置</DialogTitle>
-                    <DialogDescription className="sr-only">修改知识库名称、描述和 embedding 模型。</DialogDescription>
+                    <DialogTitle>{t("knowledgeBaseSettings")}</DialogTitle>
+                    <DialogDescription className="sr-only">{t("settingsDescription")}</DialogDescription>
                 </DialogHeader>
                 <div className="flex flex-col gap-4 py-2">
                     {space && (
                         <div className="space-y-4">
                             <div className="grid grid-cols-[220px_1fr] items-center gap-6">
-                                <label className="bisheng-label text-sm text-gray-500">知识库ID</label>
+                                <label className="bisheng-label text-sm text-gray-500">{t("knowledgeBaseId")}</label>
                                 <div className="text-sm">{space.id}</div>
                             </div>
                             <div className="grid grid-cols-[220px_1fr] items-center gap-6">
-                                <label className="bisheng-label text-sm text-gray-500">创建时间</label>
+                                <label className="bisheng-label text-sm text-gray-500">{t("creationTime")}</label>
                                 <div className="text-sm">{space.create_time ? space.create_time.replace("T", " ") : "-"}</div>
                             </div>
                         </div>
                     )}
                     <div>
-                        <label htmlFor="workspace-knowledge-name" className="bisheng-label">知识库名称</label>
+                        <label htmlFor="workspace-knowledge-name" className="bisheng-label">{t("knowledgeBaseName")}</label>
                         <span className="text-red-500">*</span>
                         <Input
                             id="workspace-knowledge-name"
                             value={name}
                             maxLength={200}
-                            placeholder="请输入知识库名称"
+                            placeholder={t("inputSpaceName")}
                             onChange={event => setName(event.target.value)}
                         />
                     </div>
                     <div>
-                        <label htmlFor="workspace-knowledge-desc" className="bisheng-label">知识库描述</label>
+                        <label htmlFor="workspace-knowledge-desc" className="bisheng-label">{t("knowledgeBaseDesc")}</label>
                         <Textarea
                             id="workspace-knowledge-desc"
                             value={description}
                             rows={8}
                             maxLength={200}
-                            placeholder="请输入知识库描述"
+                            placeholder={t("pleaseEnterDesc")}
                             onChange={event => setDescription(event.target.value)}
                         />
                     </div>
                     <div>
-                        <label htmlFor="workspace-knowledge-model" className="bisheng-label">知识库embedding模型选择</label>
+                        <label htmlFor="workspace-knowledge-model" className="bisheng-label">{t("embeddingModelSelection")}</label>
                         {isLoading ? (
                             <div className="flex items-center gap-2 rounded-md border bg-gray-50 p-3">
                                 <LoadIcon className="size-4 animate-spin" />
-                                <span className="text-sm text-gray-600">加载模型列表中</span>
+                                <span className="text-sm text-gray-600">{t("loadingModels")}</span>
                             </div>
                         ) : embeddings.length > 0 ? (
                             <ModelSelect
@@ -317,21 +314,21 @@ function KnowledgeSpaceSettingsDialog({
                                 }}
                             />
                         ) : (
-                            <div className="rounded-md border bg-gray-50 p-3 text-sm text-gray-600">暂无可用模型</div>
+                            <div className="rounded-md border bg-gray-50 p-3 text-sm text-gray-600">{t("noModelsAvailable")}</div>
                         )}
                         {modelChanged && (
                             <p className="mt-1 flex items-center gap-1 text-sm text-red-500">
                                 <CircleAlert className="size-4" />
-                                embedding 模型变更后将触发知识库重建
+                                {t("embeddingModelWarning")}
                             </p>
                         )}
                     </div>
                 </div>
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
+                    <Button variant="outline" onClick={() => onOpenChange(false)}>{t("cancel")}</Button>
                     <Button onClick={handleSubmit} disabled={submitting}>
                         {submitting && <LoadIcon className="mr-1 size-4 animate-spin" />}
-                        确认
+                        {t("confirm")}
                     </Button>
                 </DialogFooter>
             </DialogContent>
@@ -342,7 +339,7 @@ function KnowledgeSpaceSettingsDialog({
 function KnowledgeTagDialog({
     open,
     tags,
-    title = "打标签",
+    title,
     initialTagIds = [],
     forceLight = false,
     onOpenChange,
@@ -354,8 +351,10 @@ function KnowledgeTagDialog({
     initialTagIds?: number[];
     forceLight?: boolean;
     onOpenChange: (open: boolean) => void;
-    onSave: (tagIds: number[], newTagName: string) => void | Promise<void>;
+    onSave: (selectedTagIds: number[], newTagName: string) => void;
 }) {
+    const { t } = useTranslation("knowledge");
+    const displayTitle = title || t("tagging");
     const [selected, setSelected] = useState<number[]>([]);
     const [newName, setNewName] = useState("");
 
@@ -374,8 +373,8 @@ function KnowledgeTagDialog({
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className={cn("sm:max-w-[520px]", forceLight && "knowledge-workspace-force-light")}>
                 <DialogHeader>
-                    <DialogTitle>{title}</DialogTitle>
-                    <DialogDescription className="sr-only">为所选文件选择已有标签或新建标签。</DialogDescription>
+                    <DialogTitle>{displayTitle}</DialogTitle>
+                    <DialogDescription className="sr-only">{t("tagDialogDesc")}</DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4">
                     <div className="flex max-h-52 flex-wrap gap-2 overflow-y-auto">
@@ -392,13 +391,13 @@ function KnowledgeTagDialog({
                                 {tag.name}
                             </button>
                         ))}
-                        {!tags.length && <span className="text-sm text-muted-foreground">暂无标签</span>}
+                        {!tags.length && <span className="text-sm text-muted-foreground">{t("noTags")}</span>}
                     </div>
-                    <Input value={newName} maxLength={32} placeholder="新建标签" onChange={e => setNewName(e.target.value)} />
+                    <Input value={newName} maxLength={32} placeholder={t("newTag")} onChange={e => setNewName(e.target.value)} />
                 </div>
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
-                    <Button onClick={() => onSave(selected, newName.trim())}>保存</Button>
+                    <Button variant="outline" onClick={() => onOpenChange(false)}>{t("cancel")}</Button>
+                    <Button onClick={() => onSave(selected, newName.trim())}>{t("save")}</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
@@ -416,6 +415,7 @@ function FileTagBadges({ tags, className }: { tags?: Array<{ id: number; name: s
 }
 
 export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: WorkspaceMode }) {
+    const { t } = useTranslation("knowledge");
     const navigate = useNavigate();
     const { id } = useParams();
     const [searchParams] = useSearchParams();
@@ -424,6 +424,13 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
     const config = WORKSPACE_CONFIG[mode];
     const isPersonalMode = mode === "personal";
     const forceLightClass = isPersonalMode ? "knowledge-workspace-force-light" : "";
+
+    const statusOptions = useMemo(() => [
+        { value: 2, label: t("completed") },
+        { value: 1, label: t("parsing") },
+        { value: 3, label: t("parseFailed") },
+        { value: 6, label: t("timeout") },
+    ], [t]);
 
     const [spaces, setSpaces] = useState<KnowledgeSpace[]>([]);
     const [spacesLoading, setSpacesLoading] = useState(false);
@@ -591,7 +598,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
     };
 
     const handleCreateSpace = async (name: string) => {
-        if (!name) return message({ variant: "error", description: `请输入${config.spacePlaceholder}` });
+        if (!name) return message({ variant: "error", description: t("inputSpaceNameRequired", { placeholder: t(`${mode}.spacePlaceholder`) }) });
         const modelConfig = await getKnowledgeModelConfig();
         await captureAndAlertRequestErrorHoc(
             createFileLib({
@@ -608,7 +615,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
     };
 
     const getCopyName = (space: KnowledgeSpace) => {
-        const rawBase = `${space.name} 副本`.slice(0, 196);
+        const rawBase = t("copyOf", { name: space.name }).slice(0, 196);
         if (!spaces.some(item => item.name === rawBase)) return rawBase;
 
         for (let index = 2; index < 1000; index += 1) {
@@ -617,14 +624,14 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
             if (!spaces.some(item => item.name === nextName)) return nextName;
         }
 
-        return `${space.name.slice(0, 180)} 副本 ${Date.now().toString().slice(-8)}`;
+        return `${t("copyOf", { name: space.name.slice(0, 180) })} ${Date.now().toString().slice(-8)}`;
     };
 
     const handleCopySpace = async (space: KnowledgeSpace) => {
         const nextName = getCopyName(space);
         await captureAndAlertRequestErrorHoc(
             copyLibDatabase(space.id, nextName).then(() => {
-                message({ variant: "success", description: "复制成功" });
+                message({ variant: "success", description: t("copySuccess") });
                 loadSpaces();
             })
         );
@@ -640,7 +647,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                 model_id: modelId,
                 model_type: "embedding",
             }).then(() => {
-                message({ variant: "success", description: "保存成功" });
+                message({ variant: "success", description: t("saveSuccess") });
                 loadSpaces();
                 if (settingsSpace.id === selectedSpaceId) loadDirectory();
             })
@@ -649,8 +656,8 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
 
     const handleDeleteSpace = async (space: KnowledgeSpace) => {
         const ok = await bsConfirm({
-            title: "删除知识空间",
-            desc: `确定删除「${space.name}」吗？`,
+            title: t("deleteSpaceTitle"),
+            desc: t("deleteSpaceConfirm", { name: space.name }),
         });
         if (!ok) return;
         await captureAndAlertRequestErrorHoc(deleteFileLib(space.id).then(() => {
@@ -679,8 +686,8 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
     const handleDeleteFolders = async (paths: string[]) => {
         if (!selectedSpaceId || !paths.length) return;
         const ok = await bsConfirm({
-            title: "删除目录",
-            desc: "目录及其子目录中的文件会一起删除，确定继续吗？",
+            title: t("deleteFolderTitle"),
+            desc: t("deleteFolderConfirm"),
         });
         if (!ok) return;
         for (const path of paths) {
@@ -692,8 +699,8 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
     const handleDeleteFiles = async (fileIds: number[]) => {
         if (!fileIds.length) return;
         const ok = await bsConfirm({
-            title: "删除文件",
-            desc: `确定删除 ${fileIds.length} 个文件吗？`,
+            title: t("deleteFileTitle"),
+            desc: t("deleteFileConfirm", { count: fileIds.length }),
         });
         if (!ok) return;
         await Promise.all(fileIds.map(fileId => deleteFile(fileId)));
@@ -703,8 +710,8 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
     const handleBatchDelete = async () => {
         if (!selectedFiles.length && !selectedFolders.length) return;
         const ok = await bsConfirm({
-            title: "删除所选项",
-            desc: "所选目录及其子目录中的文件会一起删除，确定继续吗？",
+            title: t("deleteSelectedTitle"),
+            desc: t("deleteSelectedConfirm"),
         });
         if (!ok) return;
         await Promise.all(selectedFiles.map(fileId => deleteFile(fileId)));
@@ -790,9 +797,9 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
     const handleShare = async () => {
         try {
             await navigator.clipboard.writeText(window.location.href);
-            message({ variant: "success", description: "链接已复制" });
+            message({ variant: "success", description: t("linkCopied") });
         } catch {
-            message({ variant: "error", description: "复制链接失败" });
+            message({ variant: "error", description: t("copyLinkFailed") });
         }
     };
 
@@ -820,7 +827,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                     className="h-8 bg-background px-3 text-foreground hover:bg-background"
                                     onClick={() => navigate(config.routeBase)}
                                 >
-                                    文档知识库
+                                    {t("docKnowledge")}
                                 </Button>
                                 <Button
                                     size="sm"
@@ -828,19 +835,19 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                     className="h-8 px-3 text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
                                     onClick={() => navigate("/filelib/qalib")}
                                 >
-                                    QA知识库
+                                    {t("qaKnowledge")}
                                 </Button>
                             </div>
                         ) : (
-                            <div className="font-semibold">{config.spaceTitle}</div>
+                            <div className="font-semibold">{t(`${mode}.spaceTitle`)}</div>
                         )}
                         <Button size="sm" variant="outline" onClick={() => setSpaceDialogOpen(true)}>
-                            <Plus className="mr-1 size-4" />创建
+                            <Plus className="mr-1 size-4" />{t("create")}
                         </Button>
                     </div>
                 </div>
                 <div className="flex-1 overflow-y-auto p-2">
-                    <div className="px-3 pb-2 pt-1 text-xs text-muted-foreground">我创建的</div>
+                    <div className="px-3 pb-2 pt-1 text-xs text-muted-foreground">{t("createdByMe")}</div>
                     {spacesLoading && <div className="flex justify-center py-8"><LoadingIcon /></div>}
                     {!spacesLoading && spaces.map(space => (
                         <div
@@ -863,20 +870,20 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end" className={cn("w-36", forceLightClass)}>
                                     <DropdownMenuItem onClick={() => handleCopySpace(space)}>
-                                        <Copy className="mr-2 size-4" />复制
+                                        <Copy className="mr-2 size-4" />{t("copy")}
                                     </DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => setSettingsSpace(space)}>
-                                        <Settings className="mr-2 size-4" />设置
+                                        <Settings className="mr-2 size-4" />{t("settings")}
                                     </DropdownMenuItem>
                                     <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteSpace(space)}>
-                                        <Trash2 className="mr-2 size-4" />删除
+                                        <Trash2 className="mr-2 size-4" />{t("delete")}
                                     </DropdownMenuItem>
                                 </DropdownMenuContent>
                             </DropdownMenu>
                         </div>
                     ))}
                     {!spacesLoading && !spaces.length && (
-                        <div className="px-3 py-8 text-center text-sm text-muted-foreground">{config.emptyText}</div>
+                        <div className="px-3 py-8 text-center text-sm text-muted-foreground">{t(`${mode}.emptyText`)}</div>
                     )}
                 </div>
             </aside>
@@ -885,7 +892,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                 <div className="border-b bg-background px-5 py-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex min-w-0 items-center gap-1 text-sm">
-                            <button className="font-medium text-primary" onClick={() => enterPath("")}>{selectedSpace?.name || config.fallbackName}</button>
+                            <button className="font-medium text-primary" onClick={() => enterPath("")}>{selectedSpace?.name || t(`${mode}.fallbackName`)}</button>
                             {pathParts.map((part, index) => {
                                 const partPath = pathParts.slice(0, index + 1).join("/");
                                 return (
@@ -898,7 +905,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                         </div>
                         <div className="flex items-center gap-2">
                             <Button variant="ghost" size="sm" onClick={handleShare} disabled={!selectedSpaceId}>
-                                <Share2 className="mr-1 size-4" />分享
+                                <Share2 className="mr-1 size-4" />{t("share")}
                             </Button>
                         </div>
                     </div>
@@ -906,7 +913,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                         <div className="relative min-w-[260px] flex-1">
                             <SearchInput
                                 value={keyword}
-                                placeholder="搜索文件名称"
+                                placeholder={t("searchFileName")}
                                 inputClassName="pr-28"
                                 onChange={e => { setKeyword(e.target.value); setPage(1); }}
                             />
@@ -922,7 +929,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                         )}
                                     >
                                         <Tag className="size-4" />
-                                        标签
+                                        {t("tag")}
                                         <ChevronDown className="size-3" />
                                     </Button>
                                 </DropdownMenuTrigger>
@@ -930,7 +937,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                     <div className="pb-2">
                                         <Input
                                             value={tagKeyword}
-                                            placeholder="搜索标签名称"
+                                            placeholder={t("metadatainfor.searchMetadata")}
                                             className="h-9 rounded-md bg-background"
                                             onChange={e => setTagKeyword(e.target.value)}
                                         />
@@ -952,13 +959,13 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                             >
                                                 {tag.name}
                                             </DropdownMenuCheckboxItem>
-                                        )) : <div className="rounded-md px-3 py-6 text-center text-sm text-muted-foreground">{tags.length ? "没有匹配的标签" : "暂无标签"}</div>}
+                                        )) : <div className="rounded-md px-3 py-6 text-center text-sm text-muted-foreground">{tags.length ? t("noMatchingTags") : t("noTags")}</div>}
                                     </div>
                                     {!!tagFilters.length && (
                                         <>
                                             <DropdownMenuSeparator className="my-2" />
                                             <DropdownMenuItem className="h-9 rounded-md text-sm text-muted-foreground" onClick={() => { setTagFilters([]); setPage(1); }}>
-                                                清空标签筛选
+                                                {t("clearTagFilter")}
                                             </DropdownMenuItem>
                                         </>
                                     )}
@@ -974,8 +981,8 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" sideOffset={8} className={cn("w-40 rounded-lg p-2 shadow-lg", forceLightClass)}>
-                                <DropdownMenuLabel className="px-2 pb-2 pt-1 text-xs font-medium text-muted-foreground">解析状态</DropdownMenuLabel>
-                                {STATUS_OPTIONS.map(option => (
+                                <DropdownMenuLabel className="px-2 pb-2 pt-1 text-xs font-medium text-muted-foreground">{t("parseStatus")}</DropdownMenuLabel>
+                                {statusOptions.map(option => (
                                     <DropdownMenuCheckboxItem
                                         key={option.value}
                                         checked={statusFilters.includes(option.value)}
@@ -993,7 +1000,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                     <>
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem className="h-9 rounded-md text-sm text-muted-foreground" onClick={() => { setStatusFilters([]); setPage(1); }}>
-                                                清空状态筛选
+                                                {t("clearStatusFilter")}
                                             </DropdownMenuItem>
                                     </>
                                 )}
@@ -1002,37 +1009,37 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <Button disabled={!writeable || !selectedSpaceId}>
-                                    <Plus className="mr-1 size-4" />新增
+                                    <Plus className="mr-1 size-4" />{t("addNew")}
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className={cn("w-36", forceLightClass)}>
                                 <DropdownMenuItem onClick={() => setFolderDialogOpen(true)}>
-                                    <FolderPlus className="mr-2 size-4" />新建目录
+                                    <FolderPlus className="mr-2 size-4" />{t("newFolder")}
                                 </DropdownMenuItem>
                                 <DropdownMenuItem onClick={() => navigate(uploadUrl)}>
-                                    <Upload className="mr-2 size-4" />上传文件
+                                    <Upload className="mr-2 size-4" />{t("uploadFile")}
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
                     </div>
                     {isSearching && (
                         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-                            {!!keyword.trim() && <Badge>关键词：{keyword}</Badge>}
-                            {statusFilters.map(status => <Badge key={status}>状态：{STATUS_OPTIONS.find(item => item.value === status)?.label || status}</Badge>)}
-                            {tagFilters.map(tagId => <Badge key={tagId}>标签：{tags.find(item => item.id === tagId)?.name || tagId}</Badge>)}
+                            {!!keyword.trim() && <Badge>{t("keywordLabel")}{keyword}</Badge>}
+                            {statusFilters.map(status => <Badge key={status}>{t("statusLabel")}{statusOptions.find(item => item.value === status)?.label || status}</Badge>)}
+                            {tagFilters.map(tagId => <Badge key={tagId}>{t("tagLabel")}{tags.find(item => item.id === tagId)?.name || tagId}</Badge>)}
                             <Button variant="ghost" size="sm" onClick={() => { setKeyword(""); setStatusFilters([]); setTagFilters([]); setPage(1); }}>
-                                <X className="mr-1 size-4" />清空
+                                <X className="mr-1 size-4" />{t("clear")}
                             </Button>
                         </div>
                     )}
                     {!!selectedCount && (
                         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md bg-primary/5 px-3 py-2 text-sm">
-                            <span>已选 {selectedFiles.length} 个文件、{selectedFolders.length} 个目录</span>
-                            <Button size="sm" variant="outline" onClick={() => { setMoveTargetPath(""); setMoveOpen(true); }} disabled={!writeable}><Move className="mr-1 size-4" />移动</Button>
-                            <Button size="sm" variant="outline" onClick={openBatchTagDialog} disabled={!writeable || !selectedFiles.length}><Tag className="mr-1 size-4" />打标签</Button>
-                            <Button size="sm" variant="outline" onClick={handleRetry} disabled={!writeable || !selectedFiles.length}><RotateCw className="mr-1 size-4" />重试</Button>
-                            <Button size="sm" variant="outline" className="text-red-600" onClick={handleBatchDelete} disabled={!writeable}><Trash2 className="mr-1 size-4" />删除</Button>
-                            <Button size="sm" variant="ghost" onClick={clearSelection}>取消选择</Button>
+                            <span>{t("selectedItemsFormat", { files: selectedFiles.length, folders: selectedFolders.length })}</span>
+                            <Button size="sm" variant="outline" onClick={() => { setMoveTargetPath(""); setMoveOpen(true); }} disabled={!writeable}><Move className="mr-1 size-4" />{t("move")}</Button>
+                            <Button size="sm" variant="outline" onClick={openBatchTagDialog} disabled={!writeable || !selectedFiles.length}><Tag className="mr-1 size-4" />{t("tagging")}</Button>
+                            <Button size="sm" variant="outline" onClick={handleRetry} disabled={!writeable || !selectedFiles.length}><RotateCw className="mr-1 size-4" />{t("retry")}</Button>
+                            <Button size="sm" variant="outline" className="text-red-600" onClick={handleBatchDelete} disabled={!writeable}><Trash2 className="mr-1 size-4" />{t("delete")}</Button>
+                            <Button size="sm" variant="ghost" onClick={clearSelection}>{t("cancelSelection")}</Button>
                         </div>
                     )}
                 </div>
@@ -1042,7 +1049,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                     {!dirLoading && !selectedSpaceId && (
                         <div className="flex h-56 flex-col items-center justify-center gap-3 text-muted-foreground">
                             <Folder className="size-10" />
-                            <span>{config.emptyText}</span>
+                            <span>{t(`${mode}.emptyText`)}</span>
                         </div>
                     )}
                     {!dirLoading && selectedSpaceId && viewMode === "list" && (
@@ -1057,12 +1064,12 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                                 onCheckedChange={toggleCurrentPageSelection}
                                             />
                                         </TableHead>
-                                        <TableHead>名称</TableHead>
-                                        <TableHead>状态</TableHead>
-                                        <TableHead>标签</TableHead>
-                                        <TableHead>大小</TableHead>
-                                        <TableHead>更新时间</TableHead>
-                                        <TableHead className="w-16">操作</TableHead>
+                                        <TableHead>{t("name")}</TableHead>
+                                        <TableHead>{t("status")}</TableHead>
+                                        <TableHead>{t("tag")}</TableHead>
+                                        <TableHead>{t("size")}</TableHead>
+                                        <TableHead>{t("updateTime")}</TableHead>
+                                        <TableHead className="w-16">{t("operations")}</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -1075,7 +1082,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                                     <span className="truncate font-medium">{folder.name}</span>
                                                 </button>
                                             </TableCell>
-                                            <TableCell><span className="text-sm text-muted-foreground">{folder.success_file_num || 0}/{folder.file_num || 0} 文件</span></TableCell>
+                                            <TableCell><span className="text-sm text-muted-foreground">{t("filesCountFormat", { success: folder.success_file_num || 0, total: folder.file_num || 0 })}</span></TableCell>
                                             <TableCell>-</TableCell>
                                             <TableCell>-</TableCell>
                                             <TableCell>{folder.update_time?.replace('T', ' ') || "-"}</TableCell>
@@ -1083,8 +1090,8 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                                 <DropdownMenu>
                                                     <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
                                                     <DropdownMenuContent align="end" className={cn("w-36", forceLightClass)}>
-                                                        <Button variant="ghost" className="w-full justify-start" onClick={() => setRenameFolder(folder)}><Edit className="mr-2 size-4" />重命名</Button>
-                                                        <Button variant="ghost" className="w-full justify-start text-red-600" onClick={() => handleDeleteFolders([folder.full_path])}><Trash2 className="mr-2 size-4" />删除</Button>
+                                                        <Button variant="ghost" className="w-full justify-start" onClick={() => setRenameFolder(folder)}><Edit className="mr-2 size-4" />{t("rename")}</Button>
+                                                        <Button variant="ghost" className="w-full justify-start text-red-600" onClick={() => handleDeleteFolders([folder.full_path])}><Trash2 className="mr-2 size-4" />{t("delete")}</Button>
                                                     </DropdownMenuContent>
                                                 </DropdownMenu>
                                             </TableCell>
@@ -1110,10 +1117,10 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                                     <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
                                                     <DropdownMenuContent align="end" className={cn("w-36", forceLightClass)}>
                                                         <DropdownMenuItem onClick={() => openSingleTagDialog(file)} disabled={!writeable}>
-                                                            <Tag className="mr-2 size-4" />打标签
+                                                            <Tag className="mr-2 size-4" />{t("tagging")}
                                                         </DropdownMenuItem>
                                                         <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteFiles([file.id])} disabled={!writeable}>
-                                                            <Trash2 className="mr-2 size-4" />删除
+                                                            <Trash2 className="mr-2 size-4" />{t("delete")}
                                                         </DropdownMenuItem>
                                                     </DropdownMenuContent>
                                                 </DropdownMenu>
@@ -1123,7 +1130,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                     {!folders.length && !files.length && (
                                         <TableRow>
                                             <TableCell colSpan={7} className="h-40 text-center text-muted-foreground">
-                                                {isSearching ? "没有匹配的文件" : "当前目录为空"}
+                                                {isSearching ? t("file.noSearchResults") : t("emptyFolder")}
                                             </TableCell>
                                         </TableRow>
                                     )}
@@ -1140,7 +1147,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                     onCheckedChange={toggleCurrentPageSelection}
                                 />
                                 <button className="text-muted-foreground hover:text-foreground" onClick={toggleCurrentPageSelection}>
-                                    {allCurrentPageSelected ? "取消全选当前页" : "全选当前页"}
+                                    {allCurrentPageSelected ? t("deselectPage") : t("selectPage")}
                                 </button>
                             </div>
                         )}
@@ -1154,7 +1161,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                         </button>
                                         <Checkbox checked={selectedFolders.includes(folder.full_path)} onCheckedChange={() => toggleFolder(folder.full_path)} />
                                     </div>
-                                    <div className="text-sm text-muted-foreground">{folder.success_file_num || 0}/{folder.file_num || 0} 文件</div>
+                                    <div className="text-sm text-muted-foreground">{t("filesCountFormat", { success: folder.success_file_num || 0, total: folder.file_num || 0 })}</div>
                                 </div>
                             ))}
                             {files.map(file => (
@@ -1181,7 +1188,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                             ))}
                             {!folders.length && !files.length && (
                                 <div className="col-span-full flex h-40 items-center justify-center text-muted-foreground">
-                                    {isSearching ? "没有匹配的文件" : "当前目录为空"}
+                                    {isSearching ? t("file.noSearchResults") : t("emptyFolder")}
                                 </div>
                             )}
                         </div>
@@ -1190,12 +1197,12 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                 </div>
 
                 <div className="flex items-center justify-between border-t bg-background px-5 py-3 text-sm text-muted-foreground">
-                    <span>当前位置：{currentPath || "根目录"}</span>
+                    <span>{t("currentLocation")}{currentPath || t("rootFolder")}</span>
                     <AutoPagination page={page} pageSize={pageSize} total={total} onChange={setPage} className="m-0 w-auto justify-end" />
                 </div>
             </main>
 
-            <SimpleDialog open={spaceDialogOpen} title={config.createSpaceTitle} placeholder={config.spacePlaceholder} forceLight={isPersonalMode} onOpenChange={setSpaceDialogOpen} onConfirm={handleCreateSpace} />
+            <SimpleDialog open={spaceDialogOpen} title={t(`${mode}.createSpaceTitle`)} placeholder={t(`${mode}.spacePlaceholder`)} forceLight={isPersonalMode} onOpenChange={setSpaceDialogOpen} onConfirm={handleCreateSpace} />
             <KnowledgeSpaceSettingsDialog
                 open={!!settingsSpace}
                 space={settingsSpace}
@@ -1206,13 +1213,13 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                 }}
                 onSave={handleSaveSpaceSettings}
             />
-            <SimpleDialog open={folderDialogOpen} title="新建目录" placeholder="目录名称" forceLight={isPersonalMode} onOpenChange={setFolderDialogOpen} onConfirm={handleCreateFolder} />
-            <SimpleDialog open={!!renameFolder} title="重命名目录" placeholder="目录名称" initialValue={renameFolder?.name || ""} forceLight={isPersonalMode} onOpenChange={open => !open && setRenameFolder(null)} onConfirm={handleRenameFolder} />
-            <SimpleDialog open={moveOpen} title="移动到目录" placeholder="目标目录，留空表示根目录" initialValue={moveTargetPath} forceLight={isPersonalMode} onOpenChange={setMoveOpen} onConfirm={value => handleMove(value)} />
+            <SimpleDialog open={folderDialogOpen} title={t("newFolder")} placeholder={t("folderName")} forceLight={isPersonalMode} onOpenChange={setFolderDialogOpen} onConfirm={handleCreateFolder} />
+            <SimpleDialog open={!!renameFolder} title={t("renameFolder")} placeholder={t("folderName")} initialValue={renameFolder?.name || ""} forceLight={isPersonalMode} onOpenChange={open => !open && setRenameFolder(null)} onConfirm={handleRenameFolder} />
+            <SimpleDialog open={moveOpen} title={t("moveToFolder")} placeholder={t("targetFolderPlaceholder")} initialValue={moveTargetPath} forceLight={isPersonalMode} onOpenChange={setMoveOpen} onConfirm={value => handleMove(value)} />
             <KnowledgeTagDialog
                 open={tagDialogOpen}
                 tags={tags}
-                title={tagDialogMode === "single" ? "编辑文件标签" : "批量打标签"}
+                title={tagDialogMode === "single" ? t("editFileTag") : t("batchTagging")}
                 initialTagIds={tagDialogInitialTagIds}
                 forceLight={isPersonalMode}
                 onOpenChange={(open) => {

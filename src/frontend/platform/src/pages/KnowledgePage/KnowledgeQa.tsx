@@ -379,14 +379,14 @@ export default function KnowledgeQa(params) {
                             className="h-8 px-3 text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
                             onClick={() => navigate("/filelib")}
                         >
-                            文档知识库
+                            {t('docKnowledge')}
                         </Button>
                         <Button
                             size="sm"
                             variant="secondary"
                             className="h-8 bg-background px-3 text-foreground hover:bg-background"
                         >
-                            QA知识库
+                            {t('qaKnowledge')}
                         </Button>
                     </div>
                     <div className="flex items-center gap-4">

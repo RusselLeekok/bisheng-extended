@@ -129,17 +129,18 @@ function FileTagDialog({
     open,
     onOpenChange,
     tags,
-    initialTagIds,
+    initialTagIds = [],
     title,
     onSave,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     tags: KnowledgeTag[];
-    initialTagIds: number[];
+    initialTagIds?: number[];
     title: string;
     onSave: (tagIds: number[], newTagName: string) => void;
 }) {
+    const { t } = useTranslation("knowledge");
     const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
     const [newTagName, setNewTagName] = useState("");
 
@@ -177,18 +178,18 @@ function FileTagDialog({
                                 {tag.name}
                             </button>
                         ))}
-                        {tags.length === 0 && <span className="text-sm text-muted-foreground">暂无标签</span>}
+                        {tags.length === 0 && <span className="text-sm text-muted-foreground">{t("noTags")}</span>}
                     </div>
                     <Input
                         value={newTagName}
                         onChange={(e) => setNewTagName(e.target.value)}
-                        placeholder="新建标签"
+                        placeholder={t("newTag")}
                         maxLength={32}
                     />
                 </div>
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => onOpenChange(false)}>取消</Button>
-                    <Button onClick={() => onSave(selectedTagIds, newTagName)}>保存</Button>
+                    <Button variant="outline" onClick={() => onOpenChange(false)}>{t("cancel")}</Button>
+                    <Button onClick={() => onSave(selectedTagIds, newTagName)}>{t("save")}</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>
@@ -592,7 +593,7 @@ export default function Files({ onPreview, personalMode = false }) {
                                 className={`h-8 shrink-0 gap-1 px-2 ${selectedTagFilters.length > 0 ? 'text-blue-500' : ''}`}
                             >
                                 <Tag size={16} />
-                                标签
+                                {t("tag")}
                                 <ChevronDown size={14} />
                             </Button>
                         </DropdownMenuTrigger>
@@ -620,7 +621,7 @@ export default function Files({ onPreview, personalMode = false }) {
                                     </div>
                                 ))}
                                 {knowledgeTags.length === 0 && (
-                                    <div className="px-2 py-4 text-sm text-muted-foreground">暂无标签</div>
+                                    <div className="px-2 py-4 text-sm text-muted-foreground">{t("noTags")}</div>
                                 )}
                             </div>
                         </DropdownMenuContent>
@@ -639,7 +640,7 @@ export default function Files({ onPreview, personalMode = false }) {
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <Button variant="outline" className="shrink-0 gap-1 whitespace-nowrap">
-                            批量操作
+                            {t("batchOperations")}
                             <ChevronDown size={14} />
                         </Button>
                     </DropdownMenuTrigger>
@@ -647,7 +648,7 @@ export default function Files({ onPreview, personalMode = false }) {
                         className="z-[1000] w-36 p-1 shadow-lg rounded-md border bg-white dark:bg-[#303134]"
                         align="end"
                     >
-                        <Tip content={!isEditable ? t('noOperationPermission') : selectedFileObjs.length === 0 ? '请先选择文件' : ''} side='left'>
+                        <Tip content={!isEditable ? t('noOperationPermission') : selectedFileObjs.length === 0 ? t('selectFilesFirst') : ''} side='left'>
                             <button
                                 type="button"
                                 onClick={openBatchTagDialog}
@@ -655,10 +656,10 @@ export default function Files({ onPreview, personalMode = false }) {
                                 className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-gray-100 disabled:pointer-events-auto disabled:opacity-50"
                             >
                                 <Tag size={16} />
-                                标签
+                                {t("tag")}
                             </button>
                         </Tip>
-                        <Tip content={!isEditable ? t('noOperationPermission') : selectedFileObjs.length === 0 ? '请先选择文件' : ''} side='left'>
+                        <Tip content={!isEditable ? t('noOperationPermission') : selectedFileObjs.length === 0 ? t('selectFilesFirst') : ''} side='left'>
                             <button
                                 type="button"
                                 onClick={handleBatchDelete}
@@ -669,7 +670,7 @@ export default function Files({ onPreview, personalMode = false }) {
                                 {t('delete')}
                             </button>
                         </Tip>
-                        <Tip content={!isEditable ? t('noOperationPermission') : !hasSelectedFailedFiles ? '请选择解析失败的文件' : ''} side='left'>
+                        <Tip content={!isEditable ? t('noOperationPermission') : !hasSelectedFailedFiles ? t('selectFailedFilesFirst') : ''} side='left'>
                             <button
                                 type="button"
                                 onClick={handleBatchRetry}
@@ -727,7 +728,7 @@ export default function Files({ onPreview, personalMode = false }) {
                                     className="flex items-center gap-1 disabled:pointer-events-auto"
                                 >
                                     <Tag size={16} />
-                                    标签
+                                    {t("tag")}
                                 </Button>
                             </Tip>
                         </div>
@@ -757,7 +758,7 @@ export default function Files({ onPreview, personalMode = false }) {
                             className={`px-3 whitespace-nowrap ${selectedTagFilters.length > 0 ? 'text-blue-500' : ''}`}
                         >
                             <Tag size={16} className="mr-1" />
-                            标签
+                            {t("tag")}
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent
@@ -788,7 +789,7 @@ export default function Files({ onPreview, personalMode = false }) {
                                 </div>
                             ))}
                             {knowledgeTags.length === 0 && (
-                                <div className="px-2 py-4 text-sm text-muted-foreground">暂无标签</div>
+                                <div className="px-2 py-4 text-sm text-muted-foreground">{t("noTags")}</div>
                             )}
                         </div>
                         <div className="border-t border-gray-200"></div>
@@ -835,8 +836,8 @@ export default function Files({ onPreview, personalMode = false }) {
                                 />
                             </TableHead>
                             <TableHead className="min-w-[250px]">{t('fileName')}</TableHead>
-                            <TableHead className="min-w-[110px]">文件大小</TableHead>
-                            <TableHead className="min-w-[180px]">标签</TableHead>
+                            <TableHead className="min-w-[110px]">{t('fileSize')}</TableHead>
+                            <TableHead className="min-w-[180px]">{t('tag')}</TableHead>
                             <TableHead>{t('segmentationStrategy')}</TableHead>
                             <TableHead className="min-w-[100px]">{t('updateTime')}</TableHead>
                             <TableHead className="flex items-center gap-4 min-w-[130px]">
@@ -1004,7 +1005,7 @@ export default function Files({ onPreview, personalMode = false }) {
                                                             e.stopPropagation();
                                                             captureAndAlertRequestErrorHoc(handleRemoveFileTag(el, tag.id));
                                                         }}
-                                                        title="删除标签"
+                                                        title={t("deleteTag")}
                                                     >
                                                         <X size={10} />
                                                     </button>
@@ -1024,7 +1025,7 @@ export default function Files({ onPreview, personalMode = false }) {
                                                     e.stopPropagation();
                                                     openSingleTagDialog(el);
                                                 }}
-                                                title="添加标签"
+                                                title={t("addTag")}
                                             >
                                                 <Tag size={14} />
                                             </Button>
@@ -1119,7 +1120,7 @@ export default function Files({ onPreview, personalMode = false }) {
                 initialTagIds={tagDialogMode === "single" && currentTagFile
                     ? (currentTagFile.tags || []).map((tag: KnowledgeTag) => tag.id)
                     : []}
-                title={tagDialogMode === "single" ? "文件标签" : "批量打标签"}
+                title={tagDialogMode === "single" ? t("fileTag") : t("batchTagging")}
                 onSave={(tagIds, newTagName) => {
                     captureAndAlertRequestErrorHoc(handleSaveTags(tagIds, newTagName));
                 }}
