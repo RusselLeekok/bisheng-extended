@@ -171,11 +171,7 @@ class LLMNode(BaseNode):
         return self._parse_output(raw_output), llm_callback.reasoning_content, raw_output
 
     def _append_json_output_prompt(self, system: str) -> str:
-        if self._output_format not in self.STRUCTURED_OUTPUT_FORMATS:
-            return system
-        if system:
-            return f'{system}\n\n{self.JSON_OUTPUT_PROMPT}'
-        return self.JSON_OUTPUT_PROMPT
+        return system
 
     def _parse_output(self, content: str) -> Any:
         if self._output_format not in self.STRUCTURED_OUTPUT_FORMATS:

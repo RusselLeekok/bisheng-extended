@@ -86,6 +86,22 @@ filetype_load_map = {
     "pptx": UnstructuredPowerPointLoader,
 }
 
+MINERU_SUPPORTED_FILE_EXTENSIONS = {
+    "pdf",
+    "png",
+    "jpg",
+    "jpeg",
+    "bmp",
+    "webp",
+    "tif",
+    "tiff",
+    "doc",
+    "docx",
+    "ppt",
+    "pptx",
+    "xlsx",
+}
+
 KNOWLEDGE_MIN_CHUNK_SIZE = 300
 KNOWLEDGE_MERGED_CHUNK_MAX_SIZE = 2000
 KNOWLEDGE_MAX_CHUNK_SIZE = 2000
@@ -114,6 +130,71 @@ def _special_chunk_max_size(semantic_max_chunk_size: int) -> int:
     except (TypeError, ValueError):
         semantic_max = KNOWLEDGE_MAX_CHUNK_SIZE
     return min(max(semantic_max, KNOWLEDGE_MAX_CHUNK_SIZE), KNOWLEDGE_SPECIAL_MAX_CHUNK_SIZE)
+
+
+def _should_use_mineru_loader(file_extension_name: str, knowledge_conf: Any) -> bool:
+    loader_provider = getattr(knowledge_conf, "loader_provider", "etl4lm")
+    return (
+        loader_provider == "mineru"
+        and file_extension_name in MINERU_SUPPORTED_FILE_EXTENSIONS
+        and bool(getattr(knowledge_conf.mineru, "url", ""))
+    )
+
+
+def _load_documents_with_mineru(
+        file_name: str,
+        input_file: str,
+        knowledge_id: Optional[int],
+        mineru_settings: Any,
+) -> tuple[List[Document], Any, MineruLoader]:
+    loader = MineruLoader(
+        file_name=file_name,
+        file_path=input_file,
+        url=mineru_settings.url,
+        timeout=mineru_settings.timeout,
+        headers=mineru_settings.headers,
+        request_kwargs=mineru_settings.request_kwargs,
+        knowledge_id=knowledge_id,
+    )
+    documents = loader.load()
+    partitions = parse_partitions(loader.partitions)
+    return documents, partitions, loader
+
+
+def _prepare_mineru_input_file(file_name: str, input_file: str, file_extension_name: str) -> tuple[str, str, bool]:
+    if file_extension_name == "doc":
+        converted_file = convert_doc_to_docx(input_doc_path=input_file)
+        if not converted_file:
+            raise Exception(f"failed to convert {file_name} to docx, please check backend log")
+        return f"{file_name.rsplit('.', 1)[0]}.docx", converted_file, True
+
+    if file_extension_name == "ppt":
+        converted_file = convert_ppt_to_pptx(input_path=input_file)
+        if not converted_file:
+            return file_name, input_file, False
+        return f"{file_name.rsplit('.', 1)[0]}.pptx", converted_file, True
+
+    return file_name, input_file, True
+
+
+async def _async_load_documents_with_mineru(
+        file_name: str,
+        input_file: str,
+        knowledge_id: Optional[int],
+        mineru_settings: Any,
+) -> tuple[List[Document], Any, MineruLoader]:
+    loader = MineruLoader(
+        file_name=file_name,
+        file_path=input_file,
+        url=mineru_settings.url,
+        timeout=mineru_settings.timeout,
+        headers=mineru_settings.headers,
+        request_kwargs=mineru_settings.request_kwargs,
+        knowledge_id=knowledge_id,
+    )
+    documents = await loader.aload()
+    partitions = parse_partitions(loader.partitions)
+    return documents, partitions, loader
 
 
 def _metadata_value(metadata: Any, key: str, default: Any = None) -> Any:
@@ -1857,11 +1938,38 @@ def _legacy_read_chunk_text(
     texts = []
     chunking_warning = ""
     knowledge_conf = settings.get_knowledge()
-    loader_provider = getattr(knowledge_conf, "loader_provider", "etl4lm")
     etl_for_lm_url = knowledge_conf.etl4lm.url
     file_extension_name = file_name.split(".")[-1].lower()
+    loaded_by_mineru = False
 
-    if file_extension_name in ["xls", "xlsx", "csv"]:
+    if _should_use_mineru_loader(file_extension_name, knowledge_conf):
+        if file_extension_name == "pdf" and is_pdf_damaged(input_file):
+            raise KnowledgeFileDamagedError()
+        mineru_file_name, mineru_input_file, use_mineru = _prepare_mineru_input_file(
+            file_name,
+            input_file,
+            file_extension_name,
+        )
+        if use_mineru:
+            parse_type = ParseType.MINERU.value
+            try:
+                documents, partitions, loader = _load_documents_with_mineru(
+                    file_name=mineru_file_name,
+                    input_file=mineru_input_file,
+                    knowledge_id=knowledge_id,
+                    mineru_settings=knowledge_conf.mineru,
+                )
+            except Exception as e:
+                raise EtlException(str(e)) from e
+            loaded_by_mineru = True
+            if loader.local_image_dir and retain_images == 1:
+                put_images_to_minio(
+                    local_image_dir=loader.local_image_dir,
+                    knowledge_id=knowledge_id,
+                    doc_id=loader.doc_id,
+                )
+
+    if not loaded_by_mineru and file_extension_name in ["xls", "xlsx", "csv"]:
         # set default values.
         if not excel_rule:
             excel_rule = ExcelRule()
@@ -1882,7 +1990,7 @@ def _legacy_read_chunk_text(
         # skip following processes and return splited values.
         texts, documents = combine_multiple_md_files_to_raw_texts(path=md_files_path)
 
-    elif file_extension_name in ["doc", "docx", "html", "mhtml", "ppt", "pptx"]:
+    elif not loaded_by_mineru and file_extension_name in ["doc", "docx", "html", "mhtml", "ppt", "pptx"]:
         use_markdown_loader = True
 
         if file_extension_name == "doc":
@@ -1941,36 +2049,11 @@ def _legacy_read_chunk_text(
             loader = filetype_load_map["md"](file_path=md_file_name, encoding="utf-8")
             documents = loader.load()
 
-    elif file_extension_name in ["txt", "md"]:
+    elif not loaded_by_mineru and file_extension_name in ["txt", "md"]:
         loader = filetype_load_map[file_extension_name](file_path=input_file, encoding="utf-8")
         documents = loader.load()
-    else:
-        if file_extension_name == "pdf" and loader_provider == "mineru" and knowledge_conf.mineru.url:
-            if is_pdf_damaged(input_file):
-                raise KnowledgeFileDamagedError()
-            mineru_settings = knowledge_conf.mineru
-            parse_type = ParseType.MINERU.value
-            try:
-                loader = MineruLoader(
-                    file_name=file_name,
-                    file_path=input_file,
-                    url=mineru_settings.url,
-                    timeout=mineru_settings.timeout,
-                    headers=mineru_settings.headers,
-                    request_kwargs=mineru_settings.request_kwargs,
-                    knowledge_id=knowledge_id,
-                )
-                documents = loader.load()
-            except Exception as e:
-                raise EtlException(str(e)) from e
-            if loader.local_image_dir and retain_images == 1:
-                put_images_to_minio(
-                    local_image_dir=loader.local_image_dir,
-                    knowledge_id=knowledge_id,
-                    doc_id=loader.doc_id,
-                )
-            partitions = parse_partitions(loader.partitions)
-        elif etl_for_lm_url:
+    elif not loaded_by_mineru:
+        if etl_for_lm_url:
             if file_extension_name in ["pdf"]:
                 # Determine if the document is damaged
                 if is_pdf_damaged(input_file):
@@ -2034,7 +2117,7 @@ def _legacy_read_chunk_text(
             one.metadata["title"] = parse_document_title(title)
         logger.info("file_extract_title=success timecost={}", time.time() - t)
 
-    if file_extension_name in ["xls", "xlsx", "csv"]:
+    if file_extension_name in ["xls", "xlsx", "csv"] and not loaded_by_mineru:
         for one in texts:
             one.metadata["title"] = documents[0].metadata.get("title", "")
     else:
@@ -2243,11 +2326,36 @@ async def _legacy_async_read_chunk_text(
     texts = []
     chunking_warning = ""
     knowledge_conf = await settings.async_get_knowledge()
-    loader_provider = getattr(knowledge_conf, "loader_provider", "etl4lm")
     etl_for_lm_url = knowledge_conf.etl4lm.url
     file_extension_name = file_name.split(".")[-1].lower()
+    loaded_by_mineru = False
 
-    if file_extension_name in ["xls", "xlsx", "csv"]:
+    if _should_use_mineru_loader(file_extension_name, knowledge_conf):
+        if file_extension_name == "pdf" and is_pdf_damaged(input_file):
+            raise Exception('The file is damaged.')
+        mineru_file_name, mineru_input_file, use_mineru = await asyncio.to_thread(
+            _prepare_mineru_input_file,
+            file_name,
+            input_file,
+            file_extension_name,
+        )
+        if use_mineru:
+            documents, partitions, loader = await _async_load_documents_with_mineru(
+                file_name=mineru_file_name,
+                input_file=mineru_input_file,
+                knowledge_id=knowledge_id,
+                mineru_settings=knowledge_conf.mineru,
+            )
+            parse_type = ParseType.MINERU.value
+            loaded_by_mineru = True
+            if loader.local_image_dir and retain_images == 1:
+                await async_images_to_minio(
+                    local_image_dir=loader.local_image_dir,
+                    knowledge_id=knowledge_id,
+                    doc_id=loader.doc_id,
+                )
+
+    if not loaded_by_mineru and file_extension_name in ["xls", "xlsx", "csv"]:
         # set default values.
         if not excel_rule:
             excel_rule = ExcelRule()
@@ -2268,7 +2376,7 @@ async def _legacy_async_read_chunk_text(
         # skip following processes and return splited values.
         texts, documents = await util.sync_func_to_async(combine_multiple_md_files_to_raw_texts)(path=md_files_path)
 
-    elif file_extension_name in ["doc", "docx", "html", "mhtml", "ppt", "pptx"]:
+    elif not loaded_by_mineru and file_extension_name in ["doc", "docx", "html", "mhtml", "ppt", "pptx"]:
         use_markdown_loader = True
 
         if file_extension_name == "doc":
@@ -2327,33 +2435,11 @@ async def _legacy_async_read_chunk_text(
             loader = filetype_load_map["md"](file_path=md_file_name, encoding="utf-8")
             documents = await loader.aload()
 
-    elif file_extension_name in ["txt", "md"]:
+    elif not loaded_by_mineru and file_extension_name in ["txt", "md"]:
         loader = filetype_load_map[file_extension_name](file_path=input_file, encoding="utf-8")
         documents = await loader.aload()
-    else:
-        if file_extension_name == "pdf" and loader_provider == "mineru" and knowledge_conf.mineru.url:
-            if is_pdf_damaged(input_file):
-                raise Exception('The file is damaged.')
-            mineru_settings = knowledge_conf.mineru
-            loader = MineruLoader(
-                file_name=file_name,
-                file_path=input_file,
-                url=mineru_settings.url,
-                timeout=mineru_settings.timeout,
-                headers=mineru_settings.headers,
-                request_kwargs=mineru_settings.request_kwargs,
-                knowledge_id=knowledge_id,
-            )
-            documents = await loader.aload()
-            parse_type = ParseType.MINERU.value
-            if loader.local_image_dir and retain_images == 1:
-                await async_images_to_minio(
-                    local_image_dir=loader.local_image_dir,
-                    knowledge_id=knowledge_id,
-                    doc_id=loader.doc_id,
-                )
-            partitions = parse_partitions(loader.partitions)
-        elif etl_for_lm_url:
+    elif not loaded_by_mineru:
+        if etl_for_lm_url:
             if file_extension_name in ["pdf"]:
                 # Determine if the document is damaged
                 if is_pdf_damaged(input_file):
@@ -2414,7 +2500,7 @@ async def _legacy_async_read_chunk_text(
             one.metadata["title"] = parse_document_title(title)
         logger.info("file_extract_title=success timecost={}", time.time() - t)
 
-    if file_extension_name in ["xls", "xlsx", "csv"]:
+    if file_extension_name in ["xls", "xlsx", "csv"] and not loaded_by_mineru:
         for one in texts:
             one.metadata["title"] = documents[0].metadata.get("title", "")
     else:
