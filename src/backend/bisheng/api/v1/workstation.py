@@ -1216,13 +1216,17 @@ def _tool_calling_prompt_hint(ws_config: WorkstationConfig, data: APIChatComplet
     can_use_knowledge_search = _knowledge_tool_prompt_enabled(ws_config, data)
     if can_use_web_search and can_use_knowledge_search:
         return (
-            '可使用知识库检索和联网检索。'
-            '需要企业资料、内部文档、制度规范时调用 knowledge_search；'
+            '用户已勾选知识库，表示期望优先依据已选知识库回答；同时也可使用联网检索。'
+            '只要问题可能由企业资料、内部文档、制度规范或已选知识库内容回答，应先调用 knowledge_search，不要仅凭模型知识直接回答；'
             '需要最新信息、外部事实、实时数据或网页来源时调用 web_search；'
             '问题同时依赖两类信息时可组合调用。'
         )
     if can_use_knowledge_search:
-        return '可使用知识库检索；需要企业资料、内部文档、制度规范时调用 knowledge_search。'
+        return (
+            '用户已勾选知识库，表示期望优先依据已选知识库回答。'
+            '只要问题可能由企业资料、内部文档、制度规范或已选知识库内容回答，应先调用 knowledge_search，'
+            '不要仅凭模型知识直接回答；只有确认问题与知识库无关时才可不调用。'
+        )
     if can_use_web_search:
         return '可使用联网检索；需要最新信息、外部事实、实时数据或网页来源时调用 web_search。'
     return ''
@@ -1476,8 +1480,10 @@ async def _run_daily_tool_calling(
             name='knowledge_search',
             description=(
                 "知识库检索工具，用于检索用户当前选择的个人知识库或组织知识库内容。"
+                "用户勾选知识库表示期望优先依据已选知识库回答；"
                 "当用户问题需要依据企业资料、上传到知识库的文档、制度规范、内部手册、历史沉淀知识、"
-                "或任何可能存在于已选知识库中的信息回答时，应主动调用本工具。"
+                "或任何可能存在于已选知识库中的信息回答时，必须主动调用本工具，不要仅凭模型知识直接回答。"
+                "只有确认问题与已选知识库无关时，才可以不调用。"
                 "query 参数必须是独立、清晰、适合向量检索的中文问题；如果用户当前提问包含指代，"
                 "必须结合历史对话补全核心实体和查询意图。"
             )

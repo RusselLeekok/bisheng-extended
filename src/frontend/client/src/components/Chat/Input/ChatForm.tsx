@@ -59,6 +59,7 @@ const isPersonalKnowledgeItem = (id: string | number) => String(id).startsWith(P
 const getRawKnowledgeId = (id: string | number) =>
   isPersonalKnowledgeItem(id) ? String(id).replace(PERSONAL_KB_PREFIX, "") : String(id);
 const DEFAULT_CHAT_INPUT_MAX_LENGTH = 2048;
+const allowKnowledgeAndWebSearchTogether = true;
 
 const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
   const submitButtonRef = useRef<HTMLButtonElement>(null);
@@ -257,6 +258,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
   }, [searchType, enableOrgKb, isNetSearchOn]);
 
   useEffect(() => {
+    if (allowKnowledgeAndWebSearchTogether) return;
     if (!isKnowledgeOn || !isNetSearchOn) return;
     setNetSearch(false);
     if (searchType === "netSearch") {
@@ -703,7 +705,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
                 config={bsConfig}
                 searchType={searchType}
                 setSearchType={setSearchType}
-                disabled={!!files.size || readOnly || isNetSearchOn}
+                disabled={!!files.size || readOnly || (!allowKnowledgeAndWebSearchTogether && isNetSearchOn)}
                 selectedOrgKbs={selectedOrgKbs}
                 setSelectedOrgKbs={setSelectedOrgKbs}
                 enableOrgKb={enableOrgKb}
@@ -717,7 +719,7 @@ const ChatForm = ({ isLingsi, setShowCode, readOnly, index = 0 }) => {
               config={bsConfig}
               netSearch={isNetSearchOn}
               setNetSearch={setNetSearch}
-              disabled={!!files.size || readOnly || isKnowledgeOn}
+              disabled={!!files.size || readOnly || (!allowKnowledgeAndWebSearchTogether && isKnowledgeOn)}
             />
             {showEnableThinking && (
               <div

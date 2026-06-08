@@ -95,7 +95,10 @@ def test_tool_calling_prompt_hint_mentions_both_registered_search_tools():
         ),
     )
 
-    assert "知识库检索和联网检索" in hint
+    assert "用户已勾选知识库" in hint
+    assert "优先依据已选知识库回答" in hint
+    assert "应先调用 knowledge_search" in hint
+    assert "不要仅凭模型知识直接回答" in hint
     assert "knowledge_search" in hint
     assert "web_search" in hint
     assert "组合调用" in hint
@@ -113,6 +116,9 @@ def test_tool_calling_prompt_hint_is_specific_for_single_search_tool():
     )
 
     assert "knowledge_search" in knowledge_hint
+    assert "用户已勾选知识库" in knowledge_hint
+    assert "应先调用 knowledge_search" in knowledge_hint
+    assert "只有确认问题与知识库无关时才可不调用" in knowledge_hint
     assert "web_search" not in knowledge_hint
     assert "web_search" in web_hint
     assert "knowledge_search" not in web_hint
