@@ -277,6 +277,8 @@ grpcio==1.78.0
     #   weaviate-client
 grpcio-status==1.78.0
     # via google-api-core
+gunicorn==26.0.0
+    # via backend (pyproject.toml)
 h11==0.16.0
     # via
     #   httpcore
@@ -647,6 +649,7 @@ packaging==25.0
     #   datasets
     #   deprecation
     #   e2b
+    #   gunicorn
     #   huggingface-hub
     #   kombu
     #   langchain-core

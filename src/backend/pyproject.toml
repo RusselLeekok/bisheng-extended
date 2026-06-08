@@ -23,6 +23,7 @@ dependencies = [
     "e2b-code-interpreter==1.5.2",
     "emoji>=2.15.0",
     "fastapi>=0.120.4",
+    "gunicorn>=23.0.0",
     "ibm-db>=3.2.7",
     "ibm-db-sa>=0.4.2",
     "jieba>=0.42.1",

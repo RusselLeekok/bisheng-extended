@@ -31,7 +31,18 @@ start_default(){
 
 if [ "$start_mode" = "api" ]; then
     echo "Starting API server..."
-    uvicorn bisheng.main:app --host 0.0.0.0 --port 7860 --no-access-log --workers 8
+    BS_API_WORKERS=${BS_API_WORKERS:-8}
+    BS_API_MAX_REQUESTS=${BS_API_MAX_REQUESTS:-500}
+    BS_API_MAX_REQUESTS_JITTER=${BS_API_MAX_REQUESTS_JITTER:-50}
+    BS_API_TIMEOUT=${BS_API_TIMEOUT:-0}
+
+    exec gunicorn bisheng.main:app \
+        --bind 0.0.0.0:7860 \
+        --worker-class uvicorn.workers.UvicornWorker \
+        --workers "${BS_API_WORKERS}" \
+        --max-requests "${BS_API_MAX_REQUESTS}" \
+        --max-requests-jitter "${BS_API_MAX_REQUESTS_JITTER}" \
+        --timeout "${BS_API_TIMEOUT}"
 elif [ "$start_mode" = "knowledge" ]; then
     echo "Starting Knowledge Celery worker..."
     start_knowledge

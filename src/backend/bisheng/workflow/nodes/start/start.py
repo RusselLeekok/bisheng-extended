@@ -19,8 +19,10 @@ class StartNode(BaseNode):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        # Initialize Current Time
-        self.node_params['current_time'] = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        # 初始化当前时间（包含星期信息）
+        now = datetime.datetime.now()
+        weekdays = ['星期一', '星期二', '星期三', '星期四', '星期五', '星期六', '星期日']
+        self.node_params['current_time'] = now.strftime(f'%Y-%m-%d {weekdays[now.weekday()]} %H:%M:%S')
         # Initialize chat history
         self.graph_state.history_memory = ConversationBufferWindowMemory(
             k=self.node_params.get('chat_history', 10))
