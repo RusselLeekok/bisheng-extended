@@ -1078,7 +1078,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                             <TableCell><span className="text-sm text-muted-foreground">{folder.success_file_num || 0}/{folder.file_num || 0} 文件</span></TableCell>
                                             <TableCell>-</TableCell>
                                             <TableCell>-</TableCell>
-                                            <TableCell>{folder.update_time || "-"}</TableCell>
+                                            <TableCell>{folder.update_time?.replace('T', ' ') || "-"}</TableCell>
                                             <TableCell>
                                                 <DropdownMenu>
                                                     <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
@@ -1104,7 +1104,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                                 <FileTagBadges tags={file.tags} className="max-w-[360px]" />
                                             </TableCell>
                                             <TableCell>{formatFileSize(file.file_size)}</TableCell>
-                                            <TableCell>{file.update_time || "-"}</TableCell>
+                                            <TableCell>{file.update_time?.replace('T', ' ') || "-"}</TableCell>
                                             <TableCell>
                                                 <DropdownMenu>
                                                     <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
@@ -1176,7 +1176,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                             <Trash2 className="size-4" />
                                         </Button>
                                     </div>
-                                    <div className="mt-3 text-xs text-muted-foreground">{file.update_time || "-"}</div>
+                                    <div className="mt-3 text-xs text-muted-foreground">{file.update_time?.replace('T', ' ') || "-"}</div>
                                 </div>
                             ))}
                             {!folders.length && !files.length && (
