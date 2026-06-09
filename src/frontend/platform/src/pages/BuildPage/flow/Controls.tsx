@@ -1,5 +1,6 @@
-import { FileIcon, Maximize, ZoomIn, ZoomOut } from "lucide-react";
+import { FileIcon, Lock, Maximize, Unlock, ZoomIn, ZoomOut } from "lucide-react";
 import { forwardRef, type Dispatch, type SetStateAction } from "react";
+import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/bs-ui/button";
 import { cn } from "@/util/utils";
@@ -19,14 +20,18 @@ type ControlsProps = Omit<PanelProps, "children"> & {
     edges: Edge[];
     setNodes: Dispatch<SetStateAction<Node[]>>;
     takeSnapshot: () => void;
+    isCanvasLocked: boolean;
+    onCanvasLockChange: Dispatch<SetStateAction<boolean>>;
 };
 
 export const Controls = forwardRef<
     HTMLDivElement,
     ControlsProps
->(({ className, onCreateNote, nodes, edges, setNodes, takeSnapshot, ...props }) => {
+>(({ className, onCreateNote, nodes, edges, setNodes, takeSnapshot, isCanvasLocked, onCanvasLockChange, ...props }) => {
+    const { t } = useTranslation('flow');
     const { zoomIn, zoomOut, fitView } = useReactFlow();
     const { handleLayout } = useWorkflowOrganize({ nodes, edges, setNodes, takeSnapshot });
+    const canvasLockTitle = t(isCanvasLocked ? 'unlockNodePositions' : 'lockNodePositions');
 
     return (
         <Panel
@@ -73,6 +78,15 @@ export const Controls = forwardRef<
                 data-tooltip="优化布局 (Ctrl/⌘ + Shift + U)"
             >
                 <OrganizeLayoutIcon className="size-5" />
+            </Button>
+            <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => onCanvasLockChange((locked) => !locked)}
+                aria-label={canvasLockTitle}
+                aria-pressed={isCanvasLocked}
+            >
+                {isCanvasLocked ? <Lock className="size-5" /> : <Unlock className="size-5" />}
             </Button>
             <Button
                 variant="ghost"

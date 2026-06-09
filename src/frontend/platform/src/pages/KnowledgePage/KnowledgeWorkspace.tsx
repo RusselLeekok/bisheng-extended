@@ -477,18 +477,30 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
         return tags.filter(tag => tag.name.toLowerCase().includes(normalized));
     }, [tagKeyword, tags]);
 
-    const loadSpaces = useCallback(() => {
+    const loadSpaces = useCallback((ignoreRouteId = false) => {
         setSpacesLoading(true);
         captureAndAlertRequestErrorHoc(
             readFileLibDatabase({ page: 1, pageSize: 100, name: "", type: config.knowledgeType })
                 .then(res => {
                     const list = res.data || [];
                     setSpaces(list);
-                    if (!id && list.length) {
-                        navigate(`${config.routeBase}/${list[0].id}`, { replace: true });
+                    const routeSpaceId = !ignoreRouteId && id ? Number(id) : undefined;
+                    const routeSpace = routeSpaceId ? list.find(space => space.id === routeSpaceId) : undefined;
+
+                    if (routeSpace) {
+                        setSelectedSpaceId(routeSpace.id);
+                        return;
+                    }
+
+                    if (list.length) {
                         setSelectedSpaceId(list[0].id);
-                    } else if (id) {
-                        setSelectedSpaceId(Number(id));
+                        navigate(`${config.routeBase}/${list[0].id}`, { replace: true });
+                        return;
+                    }
+
+                    setSelectedSpaceId(undefined);
+                    if (routeSpaceId) {
+                        navigate(config.routeBase, { replace: true });
                     }
                 })
                 .finally(() => setSpacesLoading(false))
@@ -654,17 +666,23 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
         );
     };
 
-    const handleDeleteSpace = async (space: KnowledgeSpace) => {
-        const ok = await bsConfirm({
+    const handleDeleteSpace = (space: KnowledgeSpace) => {
+        bsConfirm({
             title: t("deleteSpaceTitle"),
             desc: t("deleteSpaceConfirm", { name: space.name }),
+            onOk(next) {
+                captureAndAlertRequestErrorHoc(deleteFileLib(space.id).then(() => {
+                    setSelectedSpaceId(undefined);
+                    setFolders([]);
+                    setFiles([]);
+                    setTotal(0);
+                    setSelectedFiles([]);
+                    setSelectedFolders([]);
+                    navigate(config.routeBase, { replace: true });
+                    loadSpaces(true);
+                })).finally(next);
+            },
         });
-        if (!ok) return;
-        await captureAndAlertRequestErrorHoc(deleteFileLib(space.id).then(() => {
-            setSelectedSpaceId(undefined);
-            navigate(config.routeBase, { replace: true });
-            loadSpaces();
-        }));
     };
 
     const handleCreateFolder = async (name: string) => {
@@ -683,44 +701,52 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
         }));
     };
 
-    const handleDeleteFolders = async (paths: string[]) => {
+    const handleDeleteFolders = (paths: string[]) => {
         if (!selectedSpaceId || !paths.length) return;
-        const ok = await bsConfirm({
+        bsConfirm({
             title: t("deleteFolderTitle"),
             desc: t("deleteFolderConfirm"),
+            onOk(next) {
+                captureAndAlertRequestErrorHoc((async () => {
+                    for (const path of paths) {
+                        await deleteKnowledgeFolderApi(selectedSpaceId, path);
+                    }
+                    reloadAfterMutation();
+                })()).finally(next);
+            },
         });
-        if (!ok) return;
-        for (const path of paths) {
-            await deleteKnowledgeFolderApi(selectedSpaceId, path);
-        }
-        reloadAfterMutation();
     };
 
-    const handleDeleteFiles = async (fileIds: number[]) => {
+    const handleDeleteFiles = (fileIds: number[]) => {
         if (!fileIds.length) return;
-        const ok = await bsConfirm({
+        bsConfirm({
             title: t("deleteFileTitle"),
             desc: t("deleteFileConfirm", { count: fileIds.length }),
+            onOk(next) {
+                captureAndAlertRequestErrorHoc(Promise.all(fileIds.map(fileId => deleteFile(fileId))).then(() => {
+                    reloadAfterMutation();
+                })).finally(next);
+            },
         });
-        if (!ok) return;
-        await Promise.all(fileIds.map(fileId => deleteFile(fileId)));
-        reloadAfterMutation();
     };
 
-    const handleBatchDelete = async () => {
+    const handleBatchDelete = () => {
         if (!selectedFiles.length && !selectedFolders.length) return;
-        const ok = await bsConfirm({
+        bsConfirm({
             title: t("deleteSelectedTitle"),
             desc: t("deleteSelectedConfirm"),
+            onOk(next) {
+                captureAndAlertRequestErrorHoc((async () => {
+                    await Promise.all(selectedFiles.map(fileId => deleteFile(fileId)));
+                    if (selectedSpaceId) {
+                        for (const path of selectedFolders) {
+                            await deleteKnowledgeFolderApi(selectedSpaceId, path);
+                        }
+                    }
+                    reloadAfterMutation();
+                })()).finally(next);
+            },
         });
-        if (!ok) return;
-        await Promise.all(selectedFiles.map(fileId => deleteFile(fileId)));
-        if (selectedSpaceId) {
-            for (const path of selectedFolders) {
-                await deleteKnowledgeFolderApi(selectedSpaceId, path);
-            }
-        }
-        reloadAfterMutation();
     };
 
     const handleMove = async (targetPath = moveTargetPath) => {
@@ -1090,8 +1116,12 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                                 <DropdownMenu>
                                                     <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
                                                     <DropdownMenuContent align="end" className={cn("w-36", forceLightClass)}>
-                                                        <Button variant="ghost" className="w-full justify-start" onClick={() => setRenameFolder(folder)}><Edit className="mr-2 size-4" />{t("rename")}</Button>
-                                                        <Button variant="ghost" className="w-full justify-start text-red-600" onClick={() => handleDeleteFolders([folder.full_path])}><Trash2 className="mr-2 size-4" />{t("delete")}</Button>
+                                                        <DropdownMenuItem onClick={() => setRenameFolder(folder)}>
+                                                            <Edit className="mr-2 size-4" />{t("rename")}
+                                                        </DropdownMenuItem>
+                                                        <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteFolders([folder.full_path])}>
+                                                            <Trash2 className="mr-2 size-4" />{t("delete")}
+                                                        </DropdownMenuItem>
                                                     </DropdownMenuContent>
                                                 </DropdownMenu>
                                             </TableCell>

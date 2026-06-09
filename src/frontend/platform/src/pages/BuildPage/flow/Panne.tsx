@@ -25,6 +25,7 @@ const nodeTypes = { flowNode: FlowNode, noteNode: NoteNode };
 // 流程编排面板
 export default function Panne({ flow, preFlow }: { flow: WorkFlow, preFlow: string }) {
     const [reactFlowInstance, setReactFlowInstance] = useState(null);
+    const [isCanvasLocked, setIsCanvasLocked] = useState(false);
     const { t } = useTranslation('flow')
     const flowBgMode = window.ThemeStyle?.bg ?? 'logo'
     // 导入自适应布局
@@ -167,6 +168,7 @@ export default function Panne({ flow, preFlow }: { flow: WorkFlow, preFlow: stri
                             }}
                             minZoom={0.1}
                             maxZoom={8}
+                            nodesDraggable={!isCanvasLocked}
                             disableKeyboardA11y={true}
                             // fitView
                             className={flowBgMode === 'logo' ? "flow-bg-logo" : undefined}
@@ -206,6 +208,8 @@ export default function Panne({ flow, preFlow }: { flow: WorkFlow, preFlow: stri
                                 edges={edges}
                                 setNodes={setNodes}
                                 takeSnapshot={takeSnapshot}
+                                isCanvasLocked={isCanvasLocked}
+                                onCanvasLockChange={setIsCanvasLocked}
                             ></Controls>
                         </ReactFlow>
                     </div>

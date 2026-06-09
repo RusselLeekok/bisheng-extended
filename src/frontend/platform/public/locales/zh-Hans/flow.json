@@ -69,6 +69,8 @@
   "basicNodes": "基础节点",
   "toolNodes": "工具节点",
   "workflowPreview": "工作流预览",
+  "lockNodePositions": "锁定节点位置",
+  "unlockNodePositions": "解锁节点位置",
   "viewLogs": "查看日志",
   "running": "运行中",
   "runSuccess": "运行成功",

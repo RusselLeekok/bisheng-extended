@@ -69,6 +69,8 @@
   "basicNodes": "Basic",
   "toolNodes": "Tool",
   "workflowPreview": "Workflow Preview",
+  "lockNodePositions": "Lock node positions",
+  "unlockNodePositions": "Unlock node positions",
   "viewLogs": "View Logs",
   "running": "Running",
   "runSuccess": "Run Success",
