@@ -51,12 +51,44 @@ export type ApiInvokeRecord = {
   update_time?: string;
 };
 
+export type ApiDashboardStats = {
+  api_key: {
+    total: number;
+    enabled: number;
+  };
+  api_invoke: {
+    total: number;
+    trend: Array<{
+      date: string;
+      count: number;
+    }>;
+  };
+};
+
 export function getApiKeysApi({ name = "", page, pageSize }) {
   return axios.get("/api/v1/api_key/list", {
     params: {
       name,
       page_num: page,
       page_size: pageSize,
+    },
+  });
+}
+
+export function getApiDashboardStatsApi({
+  start_time,
+  end_time,
+  granularity = "month",
+}: {
+  start_time?: string;
+  end_time?: string;
+  granularity?: "day" | "month";
+}): Promise<ApiDashboardStats> {
+  return axios.get("/api/v1/api_key/stats/dashboard", {
+    params: {
+      start_time,
+      end_time,
+      granularity,
     },
   });
 }

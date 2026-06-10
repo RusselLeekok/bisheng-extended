@@ -2,9 +2,11 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from loguru import logger
+from sqlmodel import func, select
 
 from bisheng.api.v1.schemas import resp_200
 from bisheng.common.dependencies.user_deps import UserPayload
+from bisheng.core.database import get_async_db_session
 from bisheng.database.models.api_key import (
     ApiKey,
     ApiKeyCreate,
@@ -20,7 +22,7 @@ from bisheng.database.models.api_key import (
 from bisheng.database.models.flow import FlowDao, FlowStatus, FlowType
 from bisheng.database.models.message import ChatMessageDao
 from bisheng.database.models.role_access import WebMenuResource
-from bisheng.database.models.session import MessageSessionDao
+from bisheng.database.models.session import MessageSession, MessageSessionDao
 from bisheng.user.domain.models.user import UserDao
 
 router = APIRouter(prefix='/api_key', tags=['ApiKey'])
@@ -321,6 +323,66 @@ async def count_api_invoke_records(api_key_ids: list[str] = None, flow_type: lis
         source='api',
         include_delete=False,
     )
+
+
+@router.get('/stats/dashboard')
+async def get_api_dashboard_stats(
+        start_time: datetime = Query(default=None),
+        end_time: datetime = Query(default=None),
+        granularity: str = Query(default='month'),
+        _login_user: UserPayload = Depends(UserPayload.get_login_user),
+):
+    if granularity not in {'day', 'month'}:
+        raise HTTPException(status_code=400, detail=f'Unsupported granularity: {granularity}')
+
+    date_format = '%Y-%m-%d' if granularity == 'day' else '%Y-%m'
+    date_expr = func.date_format(MessageSession.create_time, date_format)
+
+    invoke_statement = select(
+        date_expr.label('date'),
+        func.count(MessageSession.chat_id).label('count'),
+    ).where(
+        MessageSession.source == 'api',
+        MessageSession.is_delete == False,  # noqa
+    )
+    invoke_total_statement = select(func.count(MessageSession.chat_id)).where(
+        MessageSession.source == 'api',
+        MessageSession.is_delete == False,  # noqa
+    )
+
+    if start_time:
+        invoke_statement = invoke_statement.where(MessageSession.create_time >= start_time)
+        invoke_total_statement = invoke_total_statement.where(MessageSession.create_time >= start_time)
+    if end_time:
+        invoke_statement = invoke_statement.where(MessageSession.create_time <= end_time)
+        invoke_total_statement = invoke_total_statement.where(MessageSession.create_time <= end_time)
+
+    invoke_statement = invoke_statement.group_by(date_expr).order_by(date_expr)
+
+    async with get_async_db_session() as session:
+        total_api_count = await session.scalar(select(func.count(ApiKey.id)))
+        enabled_api_count = await session.scalar(
+            select(func.count(ApiKey.id)).where(ApiKey.status == ApiKeyStatus.ENABLED.value)
+        )
+        invoke_total = await session.scalar(invoke_total_statement)
+        invoke_rows = (await session.exec(invoke_statement)).all()
+
+    return resp_200({
+        'api_key': {
+            'total': total_api_count or 0,
+            'enabled': enabled_api_count or 0,
+        },
+        'api_invoke': {
+            'total': invoke_total or 0,
+            'trend': [
+                {
+                    'date': row[0],
+                    'count': row[1],
+                }
+                for row in invoke_rows
+            ],
+        },
+    })
 
 
 @router.get('/invoke/history')

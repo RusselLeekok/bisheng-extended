@@ -10,7 +10,14 @@ const BUILTIN_DASHBOARD_LABEL_KEY_MAP: Record<string, string> = {
     "总QA知识库数": "total_qa_knowledge_base_count",
     "总知识库数": "total_knowledge_base_count",
     "点赞次数": "like_count",
-    "点踩次数": "dislike_count"
+    "点踩次数": "dislike_count",
+    "API数": "api_total_metric",
+    "API 数据": "api_data",
+    "API 调用数据": "api_invoke_data",
+    "API总数": "api_total_count",
+    "启用API数": "api_enabled_count",
+    "API数量": "api_count",
+    "API调用次数": "api_invoke_count"
 }
 
 export const translateDashboardLabel = (label: string | undefined, t: TFunction): string => {

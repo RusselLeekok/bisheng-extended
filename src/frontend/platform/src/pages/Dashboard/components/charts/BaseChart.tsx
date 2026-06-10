@@ -296,7 +296,7 @@ const getCartesianChartOption = (
       formatter: function (value) {
         if (!value) return '';
         const lines = value.split('\n');
-        return lines.map(line => line.length > 10 ? line.slice(0, 10) + '...' : line).join('\n');
+        return lines.map(line => line.length > 16 ? line.slice(0, 16) + '...' : line).join('\n');
       },
       hideOverlap: true,
       color: '#666'
