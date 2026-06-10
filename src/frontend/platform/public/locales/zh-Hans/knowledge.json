@@ -52,6 +52,7 @@
     "supportedFormats": "支持 CSV, XLSX, XLS 格式",
     "previewFailed": "预览失败",
     "downloadOriginal": "下载原始文件",
+    "download": "下载",
     "metacommon": {
         "delete": "删除",
         "cancel": "取消",
@@ -395,6 +396,7 @@
     "embeddingModelWarning": "修改 embedding 模型可能会消耗大量模型资源且耗时较久，请谨慎进行",
     "completeCreation": "完成创建",
     "copyCompleted": "{{name}} 复制完成",
+    "copy": "复制",
     "copyOf": "{{name}}的副本",
     "copying": "复制中",
     "disable": "禁用",

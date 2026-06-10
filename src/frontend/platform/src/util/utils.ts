@@ -22,6 +22,14 @@ export function downloadFile(url, label) {
     }).catch(console.error);
 }
 
+export function downloadBlob(blob: Blob, fileName: string) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = fileName;
+    link.click();
+    URL.revokeObjectURL(link.href);
+}
+
 export function downloadJson(content) {
     const jsonStr = JSON.stringify(content)
     const jsonString = `data:text/json;chatset=utf-8,${encodeURIComponent(jsonStr)}`;

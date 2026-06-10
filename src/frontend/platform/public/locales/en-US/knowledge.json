@@ -56,6 +56,7 @@
     "supportedFormats": "Supports CSV, XLSX, XLS formats",
     "previewFailed": "Preview failed",
     "downloadOriginal": "Download original file",
+    "download": "Download",
     "metacommon": {
         "delete": "Delete",
         "cancel": "Cancel",
@@ -372,6 +373,7 @@
     "embeddingModelWarning": "Modifying the embedding model may consume substantial model resources and take considerable time. Please proceed with caution",
     "completeCreation": "Complete Creation",
     "copyCompleted": "{{name}} copied successfully",
+    "copy": "Copy",
     "copyOf": "Copy of {{name}}",
     "copying": "Copying",
     "disable": "Disable",

@@ -17,9 +17,9 @@ import { Checkbox } from "@/components/bs-ui/checkBox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/bs-ui/dialog";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/bs-ui/tooltip";
 import Tip from "@/components/bs-ui/tooltip/tip";
-import { truncateString } from "@/util/utils";
+import { downloadBlob, truncateString } from "@/util/utils";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/bs-ui/dropdownMenu";
-import { ChevronDown, CircleAlertIcon, ClipboardPenLine, Filter, RotateCw, Tag, Trash2, X } from "lucide-react";
+import { ChevronDown, CircleAlertIcon, ClipboardPenLine, Download, Filter, RotateCw, Tag, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Input, SearchInput } from "../../../components/bs-ui/input";
@@ -28,6 +28,7 @@ import {
     batchAddKnowledgeFileTagsApi,
     createKnowledgeTagApi,
     deleteFile,
+    downloadKnowledgeFileApi,
     getKnowledgeDetailApi,
     getKnowledgeTagsApi,
     readFileByLibDatabase,
@@ -322,6 +323,14 @@ export default function Files({ onPreview, personalMode = false }) {
             reload()
         }))
     }
+
+    const handleDownload = (file: Record<string, any>) => {
+        captureAndAlertRequestErrorHoc(
+            downloadKnowledgeFileApi(file.id).then((blob) => {
+                downloadBlob(blob, file.file_name || `knowledge-file-${file.id}`);
+            })
+        );
+    };
 
     // Select all/Deselect all (storing complete file objects)
     const toggleSelectAll = (checked: boolean) => {
@@ -953,7 +962,7 @@ export default function Files({ onPreview, personalMode = false }) {
                                     </DropdownMenu>
                                 </div>
                             </TableHead>
-                            <TableHead className="text-right pr-6">{t('operations')}</TableHead>
+                            <TableHead className="w-[132px] text-right pr-6">{t('operations')}</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1068,25 +1077,41 @@ export default function Files({ onPreview, personalMode = false }) {
                                                 </Button>
                                             </Tip>
                                         )}
-                                        <Tip
-                                            content={!isEditable && t('noOperationPermission')}
-                                            side='top'
-                                            styleClasses="-translate-x-6"
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="size-8"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleDownload(el);
+                                            }}
                                         >
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                className="disabled:pointer-events-auto"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    handleDelete(el.id);
-                                                }}
-                                                disabled={!isEditable}
-                                                title={t('delete')}
-                                            >
-                                                <Trash2 size={16} />
-                                            </Button>
-                                        </Tip>
+                                            <Download size={16} />
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="size-8 disabled:pointer-events-auto"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                openSingleTagDialog(el);
+                                            }}
+                                            disabled={!isEditable}
+                                        >
+                                            <Tag size={16} />
+                                        </Button>
+                                        <Button
+                                            variant="ghost"
+                                            size="icon"
+                                            className="size-8 text-red-600 disabled:pointer-events-auto"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleDelete(el.id);
+                                            }}
+                                            disabled={!isEditable}
+                                        >
+                                            <Trash2 size={16} />
+                                        </Button>
                                     </div>
                                 </TableCell>
                             </TableRow>

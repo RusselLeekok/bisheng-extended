@@ -27,6 +27,7 @@ import {
     deleteFile,
     deleteFileLib,
     deleteKnowledgeFolderApi,
+    downloadKnowledgeFileApi,
     getKnowledgeTagsApi,
     moveKnowledgeItemsApi,
     readFileLibDatabase,
@@ -38,12 +39,13 @@ import {
 } from "@/controllers/API";
 import { getKnowledgeModelConfig } from "@/controllers/API/finetune";
 import { captureAndAlertRequestErrorHoc } from "@/controllers/request";
-import { cn } from "@/util/utils";
+import { cn, downloadBlob } from "@/util/utils";
 import {
     ChevronDown,
     ChevronRight,
     CircleAlert,
     Copy,
+    Download,
     Edit,
     Funnel,
     Folder,
@@ -816,6 +818,14 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
         }).then(reloadAfterMutation));
     };
 
+    const handleDownload = async (file: KnowledgeFileItem) => {
+        await captureAndAlertRequestErrorHoc(
+            downloadKnowledgeFileApi(file.id).then(blob => {
+                downloadBlob(blob, file.file_name || `knowledge-file-${file.id}`);
+            })
+        );
+    };
+
     const uploadUrl = selectedSpaceId
         ? `${config.uploadBase}/${selectedSpaceId}${currentPath ? `?path=${encodeURIComponent(currentPath)}` : ""}`
         : config.routeBase;
@@ -1095,7 +1105,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                         <TableHead>{t("tag")}</TableHead>
                                         <TableHead>{t("size")}</TableHead>
                                         <TableHead>{t("updateTime")}</TableHead>
-                                        <TableHead className="w-16">{t("operations")}</TableHead>
+                                        <TableHead className="w-[132px] text-right">{t("operations")}</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
@@ -1112,7 +1122,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                             <TableCell>-</TableCell>
                                             <TableCell>-</TableCell>
                                             <TableCell>{folder.update_time?.replace('T', ' ') || "-"}</TableCell>
-                                            <TableCell>
+                                            <TableCell className="text-right">
                                                 <DropdownMenu>
                                                     <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
                                                     <DropdownMenuContent align="end" className={cn("w-36", forceLightClass)}>
@@ -1142,18 +1152,18 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                             </TableCell>
                                             <TableCell>{formatFileSize(file.file_size)}</TableCell>
                                             <TableCell>{file.update_time?.replace('T', ' ') || "-"}</TableCell>
-                                            <TableCell>
-                                                <DropdownMenu>
-                                                    <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className="size-8"><MoreHorizontal className="size-4" /></Button></DropdownMenuTrigger>
-                                                    <DropdownMenuContent align="end" className={cn("w-36", forceLightClass)}>
-                                                        <DropdownMenuItem onClick={() => openSingleTagDialog(file)} disabled={!writeable}>
-                                                            <Tag className="mr-2 size-4" />{t("tagging")}
-                                                        </DropdownMenuItem>
-                                                        <DropdownMenuItem className="text-red-600" onClick={() => handleDeleteFiles([file.id])} disabled={!writeable}>
-                                                            <Trash2 className="mr-2 size-4" />{t("delete")}
-                                                        </DropdownMenuItem>
-                                                    </DropdownMenuContent>
-                                                </DropdownMenu>
+                                            <TableCell className="text-right">
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <Button size="icon" variant="ghost" className="size-8" onClick={() => handleDownload(file)}>
+                                                        <Download className="size-4" />
+                                                    </Button>
+                                                    <Button size="icon" variant="ghost" className="size-8" onClick={() => openSingleTagDialog(file)} disabled={!writeable}>
+                                                        <Tag className="size-4" />
+                                                    </Button>
+                                                    <Button size="icon" variant="ghost" className="size-8 text-red-600" onClick={() => handleDeleteFiles([file.id])} disabled={!writeable}>
+                                                        <Trash2 className="size-4" />
+                                                    </Button>
+                                                </div>
                                             </TableCell>
                                         </TableRow>
                                     ))}
@@ -1206,6 +1216,9 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                                     <StatusIndicator status={file.status} remark={file.remark} />
                                     <FileTagBadges tags={file.tags} className="mt-2 min-h-6" />
                                     <div className="mt-3 flex justify-end gap-1">
+                                        <Button size="icon" variant="ghost" className="size-8" onClick={() => handleDownload(file)}>
+                                            <Download className="size-4" />
+                                        </Button>
                                         <Button size="icon" variant="ghost" className="size-8" onClick={() => openSingleTagDialog(file)} disabled={!writeable}>
                                             <Tag className="size-4" />
                                         </Button>

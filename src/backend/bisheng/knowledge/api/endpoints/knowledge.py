@@ -10,11 +10,12 @@ import pandas as pd
 from fastapi import (APIRouter, BackgroundTasks, Body, Depends, File, HTTPException, Query, Request,
                      UploadFile)
 from fastapi.encoders import jsonable_encoder
+from starlette.responses import StreamingResponse
 from loguru import logger
 
 from bisheng.api.services import knowledge_imp
 from bisheng.api.services.knowledge import KnowledgeService
-from bisheng.api.services.knowledge_imp import add_qa
+from bisheng.api.services.knowledge_imp import add_qa, KnowledgeUtils
 from bisheng.api.services.tag import TagService
 from bisheng.api.v1.schemas import (KnowledgeFileProcess, UpdatePreviewFileChunk, UploadFileResponse,
                                     UpdateKnowledgeReq, KnowledgeFileReProcess)
@@ -29,13 +30,14 @@ from bisheng.common.services import telemetry_service
 from bisheng.core.cache.redis_manager import get_redis_client
 from bisheng.core.cache.utils import save_uploaded_file
 from bisheng.core.logger import trace_id_var
+from bisheng.core.storage.minio.minio_manager import get_minio_storage_sync
 from bisheng.database.models.role_access import AccessType
 from bisheng.knowledge.api.dependencies import get_knowledge_service, get_knowledge_file_service
 from bisheng.knowledge.domain.models.knowledge import (KnowledgeCreate, KnowledgeDao, KnowledgeTypeEnum,
                                                        KnowledgeUpdate)
 from bisheng.knowledge.domain.models.knowledge import KnowledgeState
 from bisheng.knowledge.domain.models.knowledge_file import (KnowledgeFileDao, KnowledgeFileStatus,
-                                                            QAKnoweldgeDao, QAKnowledgeUpsert, QAStatus)
+                                                            QAKnoweldgeDao, QAKnowledgeUpsert, QAStatus, ParseType)
 from bisheng.knowledge.domain.schemas.knowledge_schema import AddKnowledgeMetadataFieldsReq, \
     UpdateKnowledgeMetadataFieldsReq, ModifyKnowledgeFileMetaDataReq
 from bisheng.llm.domain import LLMService
@@ -483,6 +485,51 @@ def delete_knowledge_file(*,
     """ Delete Knowledge File Information """
     KnowledgeService.delete_knowledge_file(request, login_user, [file_id])
     return resp_200(message='Delete successful')
+
+
+@router.get('/file/{file_id}/download', status_code=200)
+def download_knowledge_file(*,
+                            file_id: int,
+                            login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    """Download original knowledge file."""
+    knowledge_files = KnowledgeFileDao.get_file_by_ids([file_id])
+    if not knowledge_files:
+        raise NotFoundError.http_exception()
+
+    knowledge_file = knowledge_files[0]
+    KnowledgeService.judge_knowledge_access(
+        login_user,
+        knowledge_file.knowledge_id,
+        AccessType.KNOWLEDGE,
+    )
+
+    if knowledge_file.parse_type in [ParseType.LOCAL.value, ParseType.UNS.value]:
+        object_name = knowledge_file.object_name or KnowledgeUtils.get_knowledge_file_object_name(
+            knowledge_file.id,
+            knowledge_file.file_name,
+        )
+    else:
+        object_name = knowledge_file.object_name
+
+    minio_client = get_minio_storage_sync()
+    if not object_name or not minio_client.object_exists_sync(minio_client.bucket, object_name):
+        raise NotFoundError.http_exception(msg='Knowledge file object does not exist')
+
+    try:
+        file_bytes = minio_client.get_object_sync(bucket_name=minio_client.bucket, object_name=object_name)
+    except Exception as exc:
+        logger.exception('download_knowledge_file_failed file_id={} object_name={} error={}',
+                         file_id, object_name, exc)
+        raise ServerError.http_exception(msg='Knowledge file download failed')
+
+    filename = urllib.parse.quote(knowledge_file.file_name or f'knowledge_file_{file_id}')
+    return StreamingResponse(
+        iter([file_bytes]),
+        media_type='application/octet-stream',
+        headers={
+            'Content-Disposition': f"attachment; filename*=UTF-8''{filename}",
+        },
+    )
 
 
 @router.get('/{knowledge_id}/dir_list', status_code=200)

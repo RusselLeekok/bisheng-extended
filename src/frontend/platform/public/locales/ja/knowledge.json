@@ -57,6 +57,7 @@
     "supportedFormats": "CSV、XLSX、XLS形式に対応",
     "previewFailed": "プレビュー失敗",
     "downloadOriginal": "元ファイルをダウンロード",
+    "download": "ダウンロード",
     "everyRowsAsOneSegment": "毎{{count}}行を1セグメントとして",
     "confirmDeleteSelectedFiles": "選択したファイル（{{count}}個）を削除しますか",
     "metacommon": {
@@ -396,6 +397,7 @@
     "embeddingModelWarning": "Embeddingモデルの変更は大量の処理リソースを消費する可能性があります。ご注意ください",
     "completeCreation": "作成完了",
     "copyCompleted": "{{name}} のコピーが完了しました",
+    "copy": "コピー",
     "copyOf": "{{name}}のコピー",
     "copying": "コピー中",
     "disable": "無効化",

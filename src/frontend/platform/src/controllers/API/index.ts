@@ -229,6 +229,12 @@ export async function readFileByLibDatabase({ id, page, pageSize = 20, name = ''
   // return { data, writeable, pages: Math.ceil(total / pageSize) }
 }
 
+export async function downloadKnowledgeFileApi(fileId: string | number): Promise<Blob> {
+  return await axios.get(`/api/v1/knowledge/file/${fileId}/download`, {
+    responseType: 'blob',
+  });
+}
+
 export async function readKnowledgeDirListApi({
   id,
   page = 1,
