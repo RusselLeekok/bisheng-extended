@@ -130,6 +130,7 @@ notebooks
 # Distribution / packaging
 .Python
 build/
+txt_test/
 ./third_party
 develop-eggs/
 config.dev.yaml
