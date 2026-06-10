@@ -20,6 +20,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useToast } from "@/components/bs-ui/toast/use-toast";
 import {
     batchAddKnowledgeFileTagsApi,
+    batchDownloadKnowledgeFilesApi,
     copyLibDatabase,
     createFileLib,
     createKnowledgeFolderApi,
@@ -798,8 +799,8 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
             if (tagDialogMode === "single" && currentTagFile) {
                 await updateKnowledgeFileTagsApi(selectedSpaceId, currentTagFile.id, nextTagIds);
             } else {
-                if (!selectedFiles.length || !nextTagIds.length) return;
-                await batchAddKnowledgeFileTagsApi(selectedSpaceId, selectedFiles, nextTagIds);
+                if ((!selectedFiles.length && !selectedFolders.length) || !nextTagIds.length) return;
+                await batchAddKnowledgeFileTagsApi(selectedSpaceId, selectedFiles, nextTagIds, selectedFolders);
             }
 
             setTagDialogOpen(false);
@@ -822,6 +823,20 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
         await captureAndAlertRequestErrorHoc(
             downloadKnowledgeFileApi(file.id).then(blob => {
                 downloadBlob(blob, file.file_name || `knowledge-file-${file.id}`);
+            })
+        );
+    };
+
+    const handleBatchDownload = async () => {
+        if (!selectedSpaceId || (!selectedFiles.length && !selectedFolders.length)) return;
+        await captureAndAlertRequestErrorHoc(
+            batchDownloadKnowledgeFilesApi(selectedSpaceId, selectedFiles, selectedFolders).then(blob => {
+                const timestamp = new Date()
+                    .toISOString()
+                    .replace(/[-:]/g, "")
+                    .replace(/\..+/, "")
+                    .replace("T", "_");
+                downloadBlob(blob, `${selectedSpace?.name || "knowledge"}_${timestamp}.zip`);
             })
         );
     };
@@ -1071,6 +1086,7 @@ export default function KnowledgeWorkspace({ mode = "normal" }: { mode?: Workspa
                     {!!selectedCount && (
                         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md bg-primary/5 px-3 py-2 text-sm">
                             <span>{t("selectedItemsFormat", { files: selectedFiles.length, folders: selectedFolders.length })}</span>
+                            <Button size="sm" variant="outline" onClick={handleBatchDownload} disabled={!selectedSpaceId}><Download className="mr-1 size-4" />{t("download")}</Button>
                             <Button size="sm" variant="outline" onClick={() => { setMoveTargetPath(""); setMoveOpen(true); }} disabled={!writeable}><Move className="mr-1 size-4" />{t("move")}</Button>
                             <Button size="sm" variant="outline" onClick={openBatchTagDialog} disabled={!writeable || !selectedFiles.length}><Tag className="mr-1 size-4" />{t("tagging")}</Button>
                             <Button size="sm" variant="outline" onClick={handleRetry} disabled={!writeable || !selectedFiles.length}><RotateCw className="mr-1 size-4" />{t("retry")}</Button>

@@ -235,6 +235,19 @@ export async function downloadKnowledgeFileApi(fileId: string | number): Promise
   });
 }
 
+export async function batchDownloadKnowledgeFilesApi(
+  knowledgeId: string | number,
+  fileIds: Array<string | number>,
+  folderPaths: string[]
+): Promise<Blob> {
+  return await axios.post(`/api/v1/knowledge/${knowledgeId}/batch_download`, {
+    file_ids: fileIds,
+    folder_paths: folderPaths,
+  }, {
+    responseType: 'blob',
+  });
+}
+
 export async function readKnowledgeDirListApi({
   id,
   page = 1,
@@ -378,10 +391,12 @@ export async function updateKnowledgeFileTagsApi(
 export async function batchAddKnowledgeFileTagsApi(
   knowledgeId: string | number,
   fileIds: Array<string | number>,
-  tagIds: Array<string | number>
+  tagIds: Array<string | number>,
+  folderPaths: string[] = []
 ) {
   const response = await axios.post(`/api/v1/knowledge/${knowledgeId}/files/batch-tags`, {
     file_ids: fileIds,
+    folder_paths: folderPaths,
     tag_ids: tagIds,
   });
   notifyKnowledgeTagsChanged(knowledgeId);

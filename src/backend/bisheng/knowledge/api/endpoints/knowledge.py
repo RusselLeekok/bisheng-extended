@@ -2,6 +2,7 @@ import asyncio
 import gc
 import json
 import urllib.parse
+import zipfile
 from datetime import datetime
 from io import BytesIO
 from typing import List, Optional, Any, Literal
@@ -36,6 +37,7 @@ from bisheng.knowledge.api.dependencies import get_knowledge_service, get_knowle
 from bisheng.knowledge.domain.models.knowledge import (KnowledgeCreate, KnowledgeDao, KnowledgeTypeEnum,
                                                        KnowledgeUpdate)
 from bisheng.knowledge.domain.models.knowledge import KnowledgeState
+from bisheng.knowledge.domain.models.knowledge_folder import KnowledgeFolderDao
 from bisheng.knowledge.domain.models.knowledge_file import (KnowledgeFileDao, KnowledgeFileStatus,
                                                             QAKnoweldgeDao, QAKnowledgeUpsert, QAStatus, ParseType)
 from bisheng.knowledge.domain.schemas.knowledge_schema import AddKnowledgeMetadataFieldsReq, \
@@ -423,12 +425,25 @@ def update_knowledge_file_tags(*,
 @router.post('/{knowledge_id}/files/batch-tags', status_code=200)
 def batch_add_knowledge_file_tags(*,
                                   knowledge_id: int,
-                                  file_ids: List[int] = Body(..., embed=True),
+                                  file_ids: List[int] = Body(default=[], embed=True),
+                                  folder_paths: List[str] = Body(default=[], embed=True),
                                   tag_ids: List[int] = Body(..., embed=True),
                                   login_user: UserPayload = Depends(UserPayload.get_login_user)):
     """Append tags to multiple knowledge files."""
     knowledge = KnowledgeService.judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE_WRITE)
-    return resp_200(data=TagService.append_knowledge_file_tags(login_user, knowledge, file_ids, tag_ids))
+    normalized_folder_paths = list(dict.fromkeys([
+        KnowledgeFolderDao.normalize_path(path)
+        for path in (folder_paths or [])
+        if KnowledgeFolderDao.normalize_path(path)
+    ]))
+    target_file_ids = list(dict.fromkeys(file_ids or []))
+    target_file_id_set = set(target_file_ids)
+    for folder_path in normalized_folder_paths:
+        for knowledge_file in KnowledgeFileDao.get_files_under_path(knowledge_id, folder_path):
+            if knowledge_file.id not in target_file_id_set and _is_file_under_folder(knowledge_file, folder_path):
+                target_file_ids.append(knowledge_file.id)
+                target_file_id_set.add(knowledge_file.id)
+    return resp_200(data=TagService.append_knowledge_file_tags(login_user, knowledge, target_file_ids, tag_ids))
 
 
 @router.get('/qa/list/{qa_knowledge_id}', status_code=200)
@@ -526,6 +541,156 @@ def download_knowledge_file(*,
     return StreamingResponse(
         iter([file_bytes]),
         media_type='application/octet-stream',
+        headers={
+            'Content-Disposition': f"attachment; filename*=UTF-8''{filename}",
+        },
+    )
+
+
+def _get_download_object_name(knowledge_file) -> str:
+    if knowledge_file.parse_type in [ParseType.LOCAL.value, ParseType.UNS.value]:
+        return knowledge_file.object_name or KnowledgeUtils.get_knowledge_file_object_name(
+            knowledge_file.id,
+            knowledge_file.file_name,
+        )
+    return knowledge_file.object_name
+
+
+def _safe_zip_path(*parts: str) -> str:
+    cleaned_parts = []
+    for part in parts:
+        for sub_part in str(part or '').replace('\\', '/').split('/'):
+            sub_part = sub_part.strip()
+            if sub_part and sub_part not in ('.', '..'):
+                cleaned_parts.append(sub_part)
+    return '/'.join(cleaned_parts)
+
+
+def _is_file_under_folder(knowledge_file, folder_path: str) -> bool:
+    file_dir = KnowledgeFolderDao.normalize_path(knowledge_file.dir_path)
+    return file_dir == folder_path or file_dir.startswith(folder_path + '/')
+
+
+def _folder_zip_dir_path(folder_path: str, selected_folder_path: str) -> str:
+    folder_name = selected_folder_path.split('/')[-1]
+    if folder_path == selected_folder_path:
+        return _safe_zip_path(folder_name)
+    relative_path = folder_path[len(selected_folder_path):].strip('/')
+    return _safe_zip_path(folder_name, relative_path)
+
+
+def _folder_file_zip_path(knowledge_file, selected_folder_path: str) -> str:
+    folder_name = selected_folder_path.split('/')[-1]
+    file_dir = KnowledgeFolderDao.normalize_path(knowledge_file.dir_path)
+    relative_dir = '' if file_dir == selected_folder_path else file_dir[len(selected_folder_path):].strip('/')
+    return _safe_zip_path(folder_name, relative_dir, knowledge_file.file_name)
+
+
+@router.post('/{knowledge_id}/batch_download', status_code=200)
+def batch_download_knowledge_files(*,
+                                   knowledge_id: int,
+                                   file_ids: List[int] = Body(default=[], embed=True),
+                                   folder_paths: List[str] = Body(default=[], embed=True),
+                                   login_user: UserPayload = Depends(UserPayload.get_login_user)):
+    """Download selected knowledge files and folders as a zip archive."""
+    KnowledgeService.judge_knowledge_access(login_user, knowledge_id, AccessType.KNOWLEDGE)
+    file_ids = list(dict.fromkeys(file_ids or []))
+    folder_paths = list(dict.fromkeys([
+        KnowledgeFolderDao.normalize_path(path)
+        for path in (folder_paths or [])
+        if KnowledgeFolderDao.normalize_path(path)
+    ]))
+    if not file_ids and not folder_paths:
+        raise ServerError.http_exception(msg='No file selected')
+
+    explicit_files = [
+        one for one in KnowledgeFileDao.get_file_by_ids(file_ids)
+        if one.knowledge_id == knowledge_id
+    ]
+    selected_file_entries = {}
+    for folder_path in folder_paths:
+        for one in KnowledgeFileDao.get_files_under_path(knowledge_id, folder_path):
+            if one.id not in selected_file_entries and _is_file_under_folder(one, folder_path):
+                selected_file_entries[one.id] = (one, _folder_file_zip_path(one, folder_path))
+
+    for one in explicit_files:
+        if one.id not in selected_file_entries:
+            selected_file_entries[one.id] = (one, _safe_zip_path(one.file_name))
+
+    zip_buffer = BytesIO()
+    used_names = set()
+    used_dirs = set()
+    file_entry_count = 0
+    minio_client = get_minio_storage_sync()
+
+    def unique_zip_path(path: str) -> str:
+        path = path or 'file'
+        if path not in used_names:
+            used_names.add(path)
+            return path
+        if '/' in path:
+            dir_name, base_name = path.rsplit('/', 1)
+        else:
+            dir_name, base_name = '', path
+        if '.' in base_name:
+            name, suffix = base_name.rsplit('.', 1)
+            suffix = f'.{suffix}'
+        else:
+            name, suffix = base_name, ''
+        index = 1
+        while True:
+            next_base_name = f'{name}({index}){suffix}'
+            next_path = f'{dir_name}/{next_base_name}' if dir_name else next_base_name
+            if next_path not in used_names:
+                used_names.add(next_path)
+                return next_path
+            index += 1
+
+    try:
+        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+            def write_zip_dir(path: str) -> None:
+                dir_path = _safe_zip_path(path)
+                if not dir_path or dir_path in used_dirs:
+                    return
+                used_dirs.add(dir_path)
+                zip_file.writestr(dir_path + '/', b'')
+
+            for folder_path in folder_paths:
+                write_zip_dir(_folder_zip_dir_path(folder_path, folder_path))
+                for folder in KnowledgeFolderDao.list_descendants(knowledge_id, folder_path):
+                    write_zip_dir(_folder_zip_dir_path(folder.full_path, folder_path))
+
+            for knowledge_file, raw_zip_path in selected_file_entries.values():
+                object_name = _get_download_object_name(knowledge_file)
+                if not object_name or not minio_client.object_exists_sync(minio_client.bucket, object_name):
+                    logger.warning(
+                        'batch_download_skip_missing_file file_id={} file_name={} object_name={}',
+                        knowledge_file.id,
+                        knowledge_file.file_name,
+                        object_name,
+                    )
+                    continue
+                file_bytes = minio_client.get_object_sync(
+                    bucket_name=minio_client.bucket,
+                    object_name=object_name,
+                )
+                zip_path = unique_zip_path(raw_zip_path)
+                zip_file.writestr(zip_path, file_bytes)
+                file_entry_count += 1
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception('batch_download_knowledge_files_failed knowledge_id={} error={}', knowledge_id, exc)
+        raise ServerError.http_exception(msg='Knowledge files download failed')
+
+    if file_entry_count == 0:
+        raise NotFoundError.http_exception(msg='No downloadable files found')
+
+    zip_buffer.seek(0)
+    filename = urllib.parse.quote(f'knowledge_{knowledge_id}_{datetime.now().strftime("%Y%m%d%H%M%S")}.zip')
+    return StreamingResponse(
+        iter([zip_buffer.getvalue()]),
+        media_type='application/zip',
         headers={
             'Content-Disposition': f"attachment; filename*=UTF-8''{filename}",
         },
