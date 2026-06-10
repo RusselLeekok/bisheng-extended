@@ -2,15 +2,17 @@ import { Label } from "@/components/bs-ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/bs-ui/select";
 import { Slider } from "@/components/bs-ui/slider";
 import { Switch } from "@/components/bs-ui/switch";
+import { QuestionTooltip } from "@/components/bs-ui/tooltip";
 import { useEffect, useState } from "react";
 import StepNumberInput from "./StepNumberInput";
 
 const DEFAULT_CONFIG = {
-    timeout: 30,
+    timeout: 60,
     retry_on_failure: true,
     max_retries: 1,
     retry_interval: 1000,
     error_handling: "none",
+    return_format: "parsed",
 };
 
 export default function FileParseConfigItem({ data, onChange }) {
@@ -92,6 +94,26 @@ export default function FileParseConfigItem({ data, onChange }) {
                     <SelectContent>
                         <SelectItem value="none">默认报错中断</SelectItem>
                         <SelectItem value="ignore">静默忽略异常</SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+
+            <div className="flex items-center justify-between h-8">
+                <Label className="text-xs font-semibold flex items-center gap-1">
+                    返回格式
+                    <QuestionTooltip content="内容块JSON 对应 content_list, 通常按阅读顺序给出文本、表格、图片等块。版面中间结果JSON 对应 middle_json, 通常包含 pdf_info、页面、块、行、span、bbox 坐标、类型、版面层级等信息，结构更深、更大。Markdown文本对应 parsed，返回解析后的 Markdown 内容，适合直接展示和给下游模型阅读。" />
+                </Label>
+                <Select
+                    value={config.return_format || "parsed"}
+                    onValueChange={(value) => handleConfigChange("return_format", value)}
+                >
+                    <SelectTrigger className="h-8 w-40">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="content_list">内容块JSON</SelectItem>
+                        <SelectItem value="middle">版面中间结果JSON</SelectItem>
+                        <SelectItem value="parsed">Markdown文本</SelectItem>
                     </SelectContent>
                 </Select>
             </div>

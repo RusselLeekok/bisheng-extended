@@ -49,6 +49,7 @@ knowledges: # 知识库相关配置
     timeout: 60
     headers: {}
     request_kwargs:
+      parse_method: "auto"
       backend: "pipeline"
   etl4lm:
     # 文档解析模型服务配置，包括OCR、版式分析、表格识别、公式识别等

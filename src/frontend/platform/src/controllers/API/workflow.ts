@@ -456,11 +456,12 @@ const workflowTemplate = [
                         "label": "true",
                         "type": "file_parse_config",
                         "value": {
-                            "timeout": 30,
+                            "timeout": 60,
                             "retry_on_failure": true,
                             "max_retries": 1,
                             "retry_interval": 1000,
-                            "error_handling": "none"
+                            "error_handling": "none",
+                            "return_format": "parsed"
                         }
                     }
                 ]

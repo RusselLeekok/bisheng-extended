@@ -12,7 +12,7 @@ class FileParseNode(InputNode):
 
     FILE_URL_PATTERN = re.compile(r'https?://\S+', re.IGNORECASE)
     DEFAULT_PARSE_CONFIG = {
-        'timeout': 30,
+        'timeout': 60,
         'retry_on_failure': True,
         'max_retries': 1,
         'retry_interval': 1000,
@@ -28,6 +28,7 @@ class FileParseNode(InputNode):
 
     def _run(self, unique_id: str) -> Dict[str, Any]:
         file_urls = self._normalize_file_urls(self._resolve_file_url(self.node_params.get('file_url')))
+        mineru_request_kwargs = self._get_mineru_request_kwargs()
         key_info = {
             'key': 'file_metadata',
             'file_content': 'file_content',
@@ -36,6 +37,8 @@ class FileParseNode(InputNode):
             'file_type': 'all',
             'file_parse_mode': ParseModeEnum.EXTRACT_TEXT,
             'file_content_size': self.node_params.get('file_content_size', 15000),
+            'mineru_request_kwargs': mineru_request_kwargs,
+            'raw_json_file_content': self._is_raw_json_return_format(mineru_request_kwargs.get('return_format')),
         }
         return self._parse_upload_file_with_retry('file_url', key_info, file_urls)
 
@@ -107,6 +110,30 @@ class FileParseNode(InputNode):
         )
         config['error_handling'] = config.get('error_handling') or self.DEFAULT_PARSE_CONFIG['error_handling']
         return config
+
+    def _get_mineru_request_kwargs(self) -> dict:
+        parse_config = self._get_parse_config()
+        request_kwargs = {}
+
+        return_content_list = parse_config.get('return_content_list')
+        if return_content_list != 'global' and return_content_list is not None:
+            request_kwargs['return_content_list'] = self._normalize_bool(return_content_list)
+
+        return_format = parse_config.get('return_format')
+        if return_format and return_format != 'global':
+            request_kwargs['return_format'] = return_format
+
+        return request_kwargs
+
+    @staticmethod
+    def _is_raw_json_return_format(return_format: str | None) -> bool:
+        return return_format in {'content_list', 'middle', 'middle_json'}
+
+    @staticmethod
+    def _normalize_bool(value: Any) -> bool:
+        if isinstance(value, str):
+            return value.lower() == 'true'
+        return bool(value)
 
     @staticmethod
     def _normalize_positive_int(value: Any, default: int) -> int:

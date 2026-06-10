@@ -453,7 +453,7 @@ class KnowledgeService(KnowledgeUtils):
         file_name = cls.get_upload_file_original_name(file_name)
 
         # Split text through the preview pipeline while preserving the legacy return shape.
-        from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest, PreviewFilePipeline
+        from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest, KnowledgeFilePipeline
 
         pipeline_request = FileParseRequest(
             invoke_user_id=login_user.user_id,
@@ -477,7 +477,7 @@ class KnowledgeService(KnowledgeUtils):
             semantic_max_chars_per_request=req_data.semantic_max_chars_per_request,
             similarity_threshold=req_data.similarity_threshold,
         )
-        pipeline_result = await PreviewFilePipeline(pipeline_request).arun()
+        pipeline_result = await KnowledgeFilePipeline(pipeline_request).arun()
         texts = pipeline_result.texts
         metadatas = pipeline_result.metadatas
         parse_type = pipeline_result.parse_type

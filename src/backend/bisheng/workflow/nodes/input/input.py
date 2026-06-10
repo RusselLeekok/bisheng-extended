@@ -260,7 +260,12 @@ class InputNode(BaseNode):
             ret.append({"key": f'{self.id}.{k}', "value": v, "type": "variable"})
         return [ret]
 
-    def get_upload_file_path_content(self, file_url: str) -> (list, list):
+    def get_upload_file_path_content(
+            self,
+            file_url: str,
+            parse_only: bool = False,
+            mineru_request_kwargs: dict | None = None,
+    ) -> (list, list):
         """
         params:
             file_url: upload to minio share url
@@ -291,6 +296,8 @@ class InputNode(BaseNode):
                 filter_page_header_footer=file_rule.filter_page_header_footer,
                 excel_rule=file_rule.excel_rule,
                 no_summary=True,
+                parse_only=parse_only,
+                mineru_request_kwargs=mineru_request_kwargs,
             )).run()
             texts = pipeline_result.texts
             metadatas = pipeline_result.metadatas
@@ -332,6 +339,8 @@ class InputNode(BaseNode):
 
         file_parse_mode = key_info.get('file_parse_mode', ParseModeEnum.INGEST_TO_KNOWLEDGE_BASE)
         file_content_max_size = int(key_info.get('file_content_size', 15000))
+        raw_json_file_content = bool(key_info.get('raw_json_file_content'))
+        raw_json_file_items = []
 
         file_id = generate_uuid()
 
@@ -358,12 +367,27 @@ class InputNode(BaseNode):
             if file_parse_mode == ParseModeEnum.KEEP_RAW:
                 continue
 
-            texts, metadatas = self.get_upload_file_path_content(one_file_url)
+            texts, metadatas = self.get_upload_file_path_content(
+                one_file_url,
+                parse_only=file_parse_mode == ParseModeEnum.EXTRACT_TEXT,
+                mineru_request_kwargs=key_info.get('mineru_request_kwargs'),
+            )
             if file_content_length < file_content_max_size:
                 file_content = "\n".join(texts)
-                file_content = file_content[:file_content_max_size - file_content_length]
-                file_content_length += len(file_content)
-                all_file_content += f"[file name]: {file_name}\n[file content begin]\n{file_content}\n[file content end]\n"
+                if raw_json_file_content:
+                    try:
+                        parsed_content = json.loads(file_content)
+                    except json.JSONDecodeError:
+                        parsed_content = file_content
+                    raw_json_file_items.append({
+                        'file_name': file_name,
+                        'content': parsed_content,
+                    })
+                    file_content_length += len(file_content)
+                else:
+                    file_content = file_content[:file_content_max_size - file_content_length]
+                    file_content_length += len(file_content)
+                    all_file_content += f"[file name]: {file_name}\n[file content begin]\n{file_content}\n[file content end]\n"
             if not texts:
                 logger.debug(f"{self.id}.{key} extract file text is empty")
                 continue
@@ -387,6 +411,12 @@ class InputNode(BaseNode):
 
             logger.debug(f'workflow_record_file_metadata file={key} file_name={file_name}')
             all_metadata[-1] = new_metadata[0]
+        if raw_json_file_content and raw_json_file_items:
+            raw_json_content = (
+                raw_json_file_items[0]['content']
+                if len(raw_json_file_items) == 1 else raw_json_file_items
+            )
+            all_file_content = json.dumps(raw_json_content, ensure_ascii=False)
         # Documentation metadata, other nodes according to metadataData to retrieve corresponding files
         return {
             key_info['key']: all_metadata,

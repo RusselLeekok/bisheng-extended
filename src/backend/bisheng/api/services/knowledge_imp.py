@@ -99,7 +99,6 @@ MINERU_SUPPORTED_FILE_EXTENSIONS = {
     "docx",
     "ppt",
     "pptx",
-    "xlsx",
 }
 
 KNOWLEDGE_MIN_CHUNK_SIZE = 300
@@ -146,14 +145,19 @@ def _load_documents_with_mineru(
         input_file: str,
         knowledge_id: Optional[int],
         mineru_settings: Any,
+        request_kwargs_override: Optional[dict] = None,
 ) -> tuple[List[Document], Any, MineruLoader]:
+    request_kwargs = _merge_mineru_request_kwargs(
+        getattr(mineru_settings, "request_kwargs", {}) or {},
+        request_kwargs_override,
+    )
     loader = MineruLoader(
         file_name=file_name,
         file_path=input_file,
         url=mineru_settings.url,
         timeout=mineru_settings.timeout,
         headers=mineru_settings.headers,
-        request_kwargs=mineru_settings.request_kwargs,
+        request_kwargs=request_kwargs,
         knowledge_id=knowledge_id,
     )
     documents = loader.load()
@@ -165,7 +169,7 @@ def _prepare_mineru_input_file(file_name: str, input_file: str, file_extension_n
     if file_extension_name == "doc":
         converted_file = convert_doc_to_docx(input_doc_path=input_file)
         if not converted_file:
-            raise Exception(f"failed to convert {file_name} to docx, please check backend log")
+            raise Exception(f"failed to convert {file_name} to docx, please check backend log. Ensure LibreOffice or Microsoft Word is installed.")
         return f"{file_name.rsplit('.', 1)[0]}.docx", converted_file, True
 
     if file_extension_name == "ppt":
@@ -182,19 +186,34 @@ async def _async_load_documents_with_mineru(
         input_file: str,
         knowledge_id: Optional[int],
         mineru_settings: Any,
+        request_kwargs_override: Optional[dict] = None,
 ) -> tuple[List[Document], Any, MineruLoader]:
+    request_kwargs = _merge_mineru_request_kwargs(
+        getattr(mineru_settings, "request_kwargs", {}) or {},
+        request_kwargs_override,
+    )
     loader = MineruLoader(
         file_name=file_name,
         file_path=input_file,
         url=mineru_settings.url,
         timeout=mineru_settings.timeout,
         headers=mineru_settings.headers,
-        request_kwargs=mineru_settings.request_kwargs,
+        request_kwargs=request_kwargs,
         knowledge_id=knowledge_id,
     )
     documents = await loader.aload()
     partitions = parse_partitions(loader.partitions)
     return documents, partitions, loader
+
+
+def _merge_mineru_request_kwargs(global_kwargs: dict, override_kwargs: Optional[dict] = None) -> dict:
+    request_kwargs = dict(global_kwargs or {})
+    for key, value in (override_kwargs or {}).items():
+        if value is None:
+            request_kwargs.pop(key, None)
+        else:
+            request_kwargs[key] = value
+    return request_kwargs
 
 
 def _metadata_value(metadata: Any, key: str, default: Any = None) -> Any:
@@ -209,6 +228,66 @@ def _metadata_max_chunk_size(metadata: Any, special_max_chunk_size: int) -> int:
     if chunk_type in {"Table", "toc"} or "semantic_chunk" in quality_flags.split(","):
         return special_max_chunk_size
     return KNOWLEDGE_MAX_CHUNK_SIZE
+
+
+def _documents_to_raw_parse_result(documents: List[Document], file_name: str) -> tuple[List[str], List[Metadata]]:
+    documents = [doc for doc in documents if (doc.page_content or "").strip()]
+    raw_texts = [doc.page_content or "" for doc in documents]
+    metadatas = [
+        Metadata(
+            bbox=json.dumps({"bboxes": doc.metadata.get("bboxes", "")}),
+            page=doc.metadata.get("page", 0),
+            document_name=file_name,
+            abstract=doc.metadata.get("title", ""),
+            chunk_index=index,
+            source_start=_metadata_source_offset(doc.metadata.get("source_start")),
+            source_end=_metadata_source_offset(doc.metadata.get("source_end")),
+            overlap_context=_metadata_text(doc.metadata.get("overlap_context")),
+            doc_title=_metadata_text(doc.metadata.get("doc_title")),
+            sub_document=_metadata_text(doc.metadata.get("sub_document")),
+            section_path=_metadata_text(doc.metadata.get("section_path")),
+            chunk_type=_metadata_text(doc.metadata.get("chunk_type")),
+            page_start=_metadata_source_offset(doc.metadata.get("page_start")),
+            page_end=_metadata_source_offset(doc.metadata.get("page_end")),
+            table_name=_metadata_text(doc.metadata.get("table_name")),
+            row_range=_metadata_text(doc.metadata.get("row_range")),
+            quality_flags=_metadata_text(doc.metadata.get("quality_flags")),
+            quality_score=_metadata_score(doc.metadata.get("quality_score")),
+            parent_start=_metadata_source_offset(doc.metadata.get("parent_start")),
+            parent_end=_metadata_source_offset(doc.metadata.get("parent_end")),
+            user_metadata={},
+        )
+        for index, doc in enumerate(documents)
+    ]
+    return raw_texts, metadatas
+
+
+def _maybe_json_loads(value: Any) -> Any:
+    if isinstance(value, bytes):
+        value = value.decode("utf-8")
+    if not isinstance(value, str):
+        return value
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return value
+
+
+def _load_preview_parse_cache(preview_cache_key: str) -> tuple[List[str], List[Metadata], str, Any, str]:
+    all_chunk_info = KnowledgeUtils.get_preview_cache(preview_cache_key)
+    if not all_chunk_info:
+        return [], [], "", None, ""
+
+    texts, metadatas = [], []
+    for key, val in sorted(all_chunk_info.items(), key=lambda item: int(item[0])):
+        texts.append(val["text"])
+        metadatas.append(Metadata(**val["metadata"]))
+
+    redis_client = get_redis_client_sync()
+    parse_type = _maybe_json_loads(redis_client.get(f"{preview_cache_key}_parse_type")) or ParseType.UN_ETL4LM.value
+    partitions = _maybe_json_loads(redis_client.get(f"{preview_cache_key}_partitions"))
+    chunking_warning = _maybe_json_loads(redis_client.get(f"{preview_cache_key}_chunking_warning")) or ""
+    return texts, metadatas, parse_type, partitions, chunking_warning
 
 
 class KnowledgeUtils:
@@ -772,57 +851,56 @@ def add_file_embedding(
         )
         similarity_threshold = split_rule.get("similarity_threshold", similarity_threshold)
     semantic_min_chunk_size = _normalize_min_chunk_size(semantic_min_chunk_size)
-    # # extract text from file
-    try:
-        from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest, KnowledgeFilePipeline
+    texts, metadatas, parse_type, partitions, chunking_warning = [], [], ParseType.UN_ETL4LM.value, [], ""
 
-        pipeline_result = KnowledgeFilePipeline(FileParseRequest(
-            invoke_user_id=db_file.user_id,
-            input_file=filepath,
-            file_name=db_file.file_name,
-            separator=separator,
-            separator_rule=separator_rule,
-            chunk_size=chunk_size,
-            chunk_overlap=chunk_overlap,
-            knowledge_id=knowledge_id,
-            retain_images=retain_images,
-            enable_formula=enable_formula,
-            force_ocr=force_ocr,
-            filter_page_header_footer=filter_page_header_footer,
-            excel_rule=excel_rule,
-            chunking_strategy=chunking_strategy,
-            semantic_min_chunk_size=semantic_min_chunk_size,
-            semantic_max_chunk_size=semantic_max_chunk_size,
-            semantic_chunk_overlap=semantic_chunk_overlap,
-            semantic_max_chars_per_request=semantic_max_chars_per_request,
-            similarity_threshold=similarity_threshold,
-        )).run()
-        texts = pipeline_result.texts
-        metadatas = pipeline_result.metadatas
-        parse_type = pipeline_result.parse_type
-        partitions = pipeline_result.partitions
-        chunking_warning = pipeline_result.chunking_warning
-    except EtlException as e:
-        db_file.parse_type = ParseType.ETL4LM.value
-        raise FileParseException(str(e)) from e
-    except BaseErrorCode as e:
-        raise e
-    except Exception as e:
-        raise FileParseException(str(e)) from e
+    if preview_cache_key:
+        texts, metadatas, parse_type, partitions, chunking_warning = _load_preview_parse_cache(preview_cache_key)
+        if texts:
+            logger.info(
+                f"use_preview_parse_cache file={db_file.id} file_name={db_file.file_name}"
+            )
+
+    if not texts:
+        # # extract text from file
+        try:
+            from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest, KnowledgeFilePipeline
+
+            pipeline_result = KnowledgeFilePipeline(FileParseRequest(
+                invoke_user_id=db_file.user_id,
+                input_file=filepath,
+                file_name=db_file.file_name,
+                separator=separator,
+                separator_rule=separator_rule,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
+                knowledge_id=knowledge_id,
+                retain_images=retain_images,
+                enable_formula=enable_formula,
+                force_ocr=force_ocr,
+                filter_page_header_footer=filter_page_header_footer,
+                excel_rule=excel_rule,
+                chunking_strategy=chunking_strategy,
+                semantic_min_chunk_size=semantic_min_chunk_size,
+                semantic_max_chunk_size=semantic_max_chunk_size,
+                semantic_chunk_overlap=semantic_chunk_overlap,
+                semantic_max_chars_per_request=semantic_max_chars_per_request,
+                similarity_threshold=similarity_threshold,
+            )).run()
+            texts = pipeline_result.texts
+            metadatas = pipeline_result.metadatas
+            parse_type = pipeline_result.parse_type
+            partitions = pipeline_result.partitions
+            chunking_warning = pipeline_result.chunking_warning
+        except EtlException as e:
+            db_file.parse_type = ParseType.ETL4LM.value
+            raise FileParseException(str(e)) from e
+        except BaseErrorCode as e:
+            raise e
+        except Exception as e:
+            raise FileParseException(str(e)) from e
 
     if len(texts) == 0:
         raise KnowledgeFileEmptyError()
-    # If there is data in the cache, the data in the cache is used to go to the warehouse because the user edited it in the interface.
-    if preview_cache_key:
-        all_chunk_info = KnowledgeUtils.get_preview_cache(preview_cache_key)
-        if all_chunk_info:
-            logger.info(
-                f"get_preview_cache file={db_file.id} file_name={db_file.file_name}"
-            )
-            texts, metadatas = [], []
-            for key, val in all_chunk_info.items():
-                texts.append(val["text"])
-                metadatas.append(Metadata(**val["metadata"]))
     special_max_chunk_size = _special_chunk_max_size(semantic_max_chunk_size)
     for index, one in enumerate(texts):
         max_chunk_size = _metadata_max_chunk_size(metadatas[index], special_max_chunk_size)
@@ -1240,6 +1318,13 @@ TABLE_UNIT_RE = re.compile(
     r'^(单位|计量单位|金额单位|币种|Unit|Units)\s*[:：].+',
     re.I,
 )
+TABLE_NOTE_HEADER_RE = re.compile(r'^(注|备注|说明|注释|Note|Notes)\s*[:：]\s*(.*)$', re.I)
+TABLE_NOTE_ITEM_RE = re.compile(
+    r'^(?:[①②③④⑤⑥⑦⑧⑨⑩]|[(（]?\d+[)）.．、]|[(（]?[一二三四五六七八九十]+[)）.．、])'
+)
+SECTION_HEADING_RE = re.compile(
+    r'^(?:第[一二三四五六七八九十百]+[章节条]|[一二三四五六七八九十百]+[、.．]|[0-9]+[.．、])\s*\S+'
+)
 TABLE_TITLE_EXCLUDE_RE = re.compile(
     r'(如下|如下表|见下表|见表|如下所示|如下图|下表|上表)\s*[:：。；;]?$'
 )
@@ -1312,6 +1397,57 @@ def _infer_markdown_table_name(prefix: str) -> str:
     return ""
 
 
+def _table_title_start_line(lines: List[str], min_line: int, table_start: int) -> int:
+    cursor = table_start - 1
+    while cursor >= min_line and not lines[cursor].strip():
+        cursor -= 1
+
+    while cursor >= min_line and _is_table_unit_line(lines[cursor].strip()):
+        cursor -= 1
+
+    if cursor >= min_line and _is_table_title_line(lines[cursor].strip(), fallback=True):
+        return cursor
+    return table_start
+
+
+def _table_note_end_line(lines: List[str], table_end: int) -> int:
+    cursor = table_end
+    while cursor < len(lines) and not lines[cursor].strip():
+        cursor += 1
+
+    if cursor >= len(lines):
+        return table_end
+
+    header_match = TABLE_NOTE_HEADER_RE.match(_clean_markdown_inline_text(lines[cursor]))
+    if not header_match:
+        return table_end
+
+    note_header = header_match.group(1)
+    allow_numbered_items = not header_match.group(2).strip()
+    allow_plain_numbered_items = allow_numbered_items and note_header in {"说明", "备注"}
+    cursor += 1
+    while cursor < len(lines):
+        stripped = _clean_markdown_inline_text(lines[cursor])
+        if not stripped:
+            cursor += 1
+            continue
+        if _is_markdown_table_row(stripped) or _is_table_title_line(stripped, fallback=True):
+            break
+        if not allow_numbered_items and TABLE_NOTE_ITEM_RE.match(stripped):
+            break
+        if not allow_numbered_items and SECTION_HEADING_RE.match(stripped):
+            break
+        if allow_numbered_items and SECTION_HEADING_RE.match(stripped) and not TABLE_NOTE_ITEM_RE.match(stripped):
+            break
+        if allow_numbered_items and not allow_plain_numbered_items and SECTION_HEADING_RE.match(stripped):
+            break
+        if allow_numbered_items and not TABLE_NOTE_ITEM_RE.match(stripped):
+            break
+        cursor += 1
+
+    return cursor
+
+
 def _table_title_prefix(metadata: dict) -> str:
     table_name = str(metadata.get("table_name") or "").strip()
     if not table_name:
@@ -1376,6 +1512,7 @@ def _split_mixed_markdown_table_document(
     text_docs = []
     table_docs = []
     text_start = 0
+    text_start_line = 0
     index = 0
     while index < len(lines):
         if not _is_markdown_table_row(lines[index].strip()):
@@ -1392,26 +1529,36 @@ def _split_mixed_markdown_table_document(
         if not has_separator or index - table_start < 2:
             continue
 
+        title_start = _table_title_start_line(lines, text_start_line, table_start)
         start_offset = line_starts[table_start]
-        end_offset = line_starts[index]
-        prefix = content[text_start:start_offset].strip()
+        title_start_offset = line_starts[title_start]
+        table_end_offset = line_starts[index]
+        note_end = _table_note_end_line(lines, index)
+        end_offset = line_starts[note_end]
+        prefix = content[text_start:title_start_offset].strip()
+        title_text = content[title_start_offset:start_offset].strip()
         if prefix:
             metadata = dict(doc.metadata)
             metadata["source_start"] = text_start
-            metadata["source_end"] = start_offset
+            metadata["source_end"] = title_start_offset
             text_docs.append(Document(page_content=prefix, metadata=metadata))
 
-        table_text = content[start_offset:end_offset].strip()
+        table_text = content[start_offset:table_end_offset].strip()
+        note_text = content[table_end_offset:end_offset].strip()
+        if table_text and note_text:
+            table_text = f"{table_text}\n\n{note_text}"
         if table_text:
             metadata = dict(doc.metadata)
             metadata["chunk_type"] = "Table"
-            metadata["source_start"] = start_offset
+            metadata["source_start"] = title_start_offset
             metadata["source_end"] = end_offset
-            table_name = _infer_markdown_table_name(prefix)
+            table_name = _infer_markdown_table_name(title_text) or _infer_markdown_table_name(prefix)
             if table_name and not metadata.get("table_name"):
                 metadata["table_name"] = table_name
             table_docs.append(Document(page_content=table_text, metadata=metadata))
         text_start = end_offset
+        text_start_line = note_end
+        index = note_end
 
     suffix = content[text_start:].strip()
     if suffix:
@@ -1641,7 +1788,7 @@ def _merge_small_documents(
         if content_len == 0:
             continue
 
-        if doc.metadata.get("chunk_type") == "toc":
+        if doc.metadata.get("chunk_type") in {"toc", "Table"}:
             if buffer:
                 result.append(_merge_document_group(buffer))
                 buffer = []
@@ -1674,7 +1821,11 @@ def _merge_small_documents(
             result.append(doc)
 
     if buffer:
-        if result and len(result[-1].page_content or "") + buffer_len <= max_chunk_size:
+        if (
+                result
+                and result[-1].metadata.get("chunk_type") != "Table"
+                and len(result[-1].page_content or "") + buffer_len <= max_chunk_size
+        ):
             previous = result.pop()
             result.append(_merge_document_group([previous] + buffer))
         else:
@@ -1735,9 +1886,12 @@ def _split_documents_by_strategy(
         semantic_chunk_overlap: int,
         semantic_max_chars_per_request: int,
         similarity_threshold: Optional[float] = None,
+        clean_text_after_table_extraction: bool = False,
 ) -> tuple[List[Document], str]:
     # Table-aware preprocessing: extract and split table documents independently
     text_docs, table_docs = _split_table_aware_documents(documents)
+    if clean_text_after_table_extraction:
+        text_docs = _clean_documents_before_chunking(text_docs)
     table_chunks = _split_table_documents(
         table_docs,
         max_chunk_size=_special_chunk_max_size(semantic_max_chunk_size),
@@ -1817,9 +1971,12 @@ async def _async_split_documents_by_strategy(
         semantic_chunk_overlap: int,
         semantic_max_chars_per_request: int,
         similarity_threshold: Optional[float] = None,
+        clean_text_after_table_extraction: bool = False,
 ) -> tuple[List[Document], str]:
     # Table-aware preprocessing: extract and split table documents independently
     text_docs, table_docs = _split_table_aware_documents(documents)
+    if clean_text_after_table_extraction:
+        text_docs = _clean_documents_before_chunking(text_docs)
     table_chunks = _split_table_documents(
         table_docs,
         max_chunk_size=_special_chunk_max_size(semantic_max_chunk_size),
@@ -1908,6 +2065,8 @@ def _legacy_read_chunk_text(
         semantic_max_chars_per_request: int = 100000,
         similarity_threshold: Optional[float] = None,
         return_chunking_warning: bool = False,
+        parse_only: bool = False,
+        mineru_request_kwargs: Optional[dict] = None,
 ) -> (List[str], List[dict], str, Any):  # type: ignore
     """
     0：chunks text
@@ -1941,8 +2100,10 @@ def _legacy_read_chunk_text(
     etl_for_lm_url = knowledge_conf.etl4lm.url
     file_extension_name = file_name.split(".")[-1].lower()
     loaded_by_mineru = False
+    local_loader_reason = "mineru_not_selected"
 
     if _should_use_mineru_loader(file_extension_name, knowledge_conf):
+        local_loader_reason = "mineru_empty"
         if file_extension_name == "pdf" and is_pdf_damaged(input_file):
             raise KnowledgeFileDamagedError()
         mineru_file_name, mineru_input_file, use_mineru = _prepare_mineru_input_file(
@@ -1958,16 +2119,39 @@ def _legacy_read_chunk_text(
                     input_file=mineru_input_file,
                     knowledge_id=knowledge_id,
                     mineru_settings=knowledge_conf.mineru,
+                    request_kwargs_override=mineru_request_kwargs,
+                )
+            except KnowledgeFileEmptyError:
+                parse_type = ParseType.UN_ETL4LM.value
+                partitions = []
+                logger.warning(
+                    "mineru_parse_empty_fallback_local file_name={} input_file={}",
+                    mineru_file_name,
+                    mineru_input_file,
                 )
             except Exception as e:
                 raise EtlException(str(e)) from e
-            loaded_by_mineru = True
-            if loader.local_image_dir and retain_images == 1:
+            else:
+                loaded_by_mineru = True
+                logger.info(
+                    "file_loader_selected file_name={} loader=mineru",
+                    mineru_file_name,
+                )
+            if loaded_by_mineru and loader.local_image_dir and retain_images == 1:
                 put_images_to_minio(
                     local_image_dir=loader.local_image_dir,
                     knowledge_id=knowledge_id,
                     doc_id=loader.doc_id,
                 )
+        else:
+            local_loader_reason = "mineru_prepare_fallback"
+
+    if not loaded_by_mineru:
+        logger.info(
+            "file_loader_selected file_name={} loader=local reason={}",
+            file_name,
+            local_loader_reason,
+        )
 
     if not loaded_by_mineru and file_extension_name in ["xls", "xlsx", "csv"]:
         # set default values.
@@ -2103,6 +2287,14 @@ def _legacy_read_chunk_text(
                 loader = filetype_load_map[file_extension_name](file_path=input_file)
                 documents = loader.load()
 
+    if parse_only:
+        parse_documents = texts if file_extension_name in ["xls", "xlsx", "csv"] and not loaded_by_mineru else documents
+        raw_texts, metadatas = _documents_to_raw_parse_result(parse_documents, file_name)
+        logger.info(f"file_parse_only_over file_name=={file_name}")
+        if return_chunking_warning:
+            return raw_texts, metadatas, parse_type, partitions, chunking_warning
+        return raw_texts, metadatas, parse_type, partitions
+
     logger.info(f"start_extract_title file_name={file_name}")
     if llm:
         t = time.time()
@@ -2121,7 +2313,8 @@ def _legacy_read_chunk_text(
         for one in texts:
             one.metadata["title"] = documents[0].metadata.get("title", "")
     else:
-        documents = _clean_documents_before_chunking(documents)
+        if not loaded_by_mineru:
+            documents = _clean_documents_before_chunking(documents)
         logger.info(f"start_split_text file_name={file_name}")
         texts, chunking_warning = _split_documents_by_strategy(
             invoke_user_id,
@@ -2136,6 +2329,7 @@ def _legacy_read_chunk_text(
             semantic_chunk_overlap,
             semantic_max_chars_per_request,
             similarity_threshold,
+            clean_text_after_table_extraction=loaded_by_mineru,
         )
 
     raw_texts = [t.page_content for t in texts]
@@ -2198,6 +2392,8 @@ def _build_file_parse_request(
         semantic_chunk_overlap: int = 80,
         semantic_max_chars_per_request: int = 100000,
         similarity_threshold: Optional[float] = None,
+        parse_only: bool = False,
+        mineru_request_kwargs: Optional[dict] = None,
 ):
     from bisheng.knowledge.rag.file_parse_pipeline import FileParseRequest
 
@@ -2222,6 +2418,8 @@ def _build_file_parse_request(
         semantic_chunk_overlap=semantic_chunk_overlap,
         semantic_max_chars_per_request=semantic_max_chars_per_request,
         similarity_threshold=similarity_threshold,
+        parse_only=parse_only,
+        mineru_request_kwargs=mineru_request_kwargs,
     )
 
 
@@ -2247,6 +2445,7 @@ def read_chunk_text(
         semantic_max_chars_per_request: int = 100000,
         similarity_threshold: Optional[float] = None,
         return_chunking_warning: bool = False,
+        mineru_request_kwargs: Optional[dict] = None,
 ) -> (List[str], List[dict], str, Any):  # type: ignore
     from bisheng.knowledge.rag.file_parse_pipeline import FileParsePipeline
 
@@ -2271,6 +2470,7 @@ def read_chunk_text(
         semantic_chunk_overlap=semantic_chunk_overlap,
         semantic_max_chars_per_request=semantic_max_chars_per_request,
         similarity_threshold=similarity_threshold,
+        mineru_request_kwargs=mineru_request_kwargs,
     )
     result = FileParsePipeline(request).run()
     if return_chunking_warning:
@@ -2300,6 +2500,8 @@ async def _legacy_async_read_chunk_text(
         semantic_max_chars_per_request: int = 100000,
         similarity_threshold: Optional[float] = None,
         return_chunking_warning: bool = False,
+        parse_only: bool = False,
+        mineru_request_kwargs: Optional[dict] = None,
 ) -> (List[str], List[Metadata], str, Any):  # type: ignore
     """Asynchronous version of read_chunk_text"""
     semantic_min_chunk_size = _normalize_min_chunk_size(semantic_min_chunk_size)
@@ -2329,8 +2531,10 @@ async def _legacy_async_read_chunk_text(
     etl_for_lm_url = knowledge_conf.etl4lm.url
     file_extension_name = file_name.split(".")[-1].lower()
     loaded_by_mineru = False
+    local_loader_reason = "mineru_not_selected"
 
     if _should_use_mineru_loader(file_extension_name, knowledge_conf):
+        local_loader_reason = "mineru_empty"
         if file_extension_name == "pdf" and is_pdf_damaged(input_file):
             raise Exception('The file is damaged.')
         mineru_file_name, mineru_input_file, use_mineru = await asyncio.to_thread(
@@ -2340,20 +2544,42 @@ async def _legacy_async_read_chunk_text(
             file_extension_name,
         )
         if use_mineru:
-            documents, partitions, loader = await _async_load_documents_with_mineru(
-                file_name=mineru_file_name,
-                input_file=mineru_input_file,
-                knowledge_id=knowledge_id,
-                mineru_settings=knowledge_conf.mineru,
-            )
-            parse_type = ParseType.MINERU.value
-            loaded_by_mineru = True
-            if loader.local_image_dir and retain_images == 1:
+            try:
+                documents, partitions, loader = await _async_load_documents_with_mineru(
+                    file_name=mineru_file_name,
+                    input_file=mineru_input_file,
+                    knowledge_id=knowledge_id,
+                    mineru_settings=knowledge_conf.mineru,
+                    request_kwargs_override=mineru_request_kwargs,
+                )
+            except KnowledgeFileEmptyError:
+                logger.warning(
+                    "mineru_parse_empty_fallback_local file_name={} input_file={}",
+                    mineru_file_name,
+                    mineru_input_file,
+                )
+            else:
+                parse_type = ParseType.MINERU.value
+                loaded_by_mineru = True
+                logger.info(
+                    "file_loader_selected file_name={} loader=mineru",
+                    mineru_file_name,
+                )
+            if loaded_by_mineru and loader.local_image_dir and retain_images == 1:
                 await async_images_to_minio(
                     local_image_dir=loader.local_image_dir,
                     knowledge_id=knowledge_id,
                     doc_id=loader.doc_id,
                 )
+        else:
+            local_loader_reason = "mineru_prepare_fallback"
+
+    if not loaded_by_mineru:
+        logger.info(
+            "file_loader_selected file_name={} loader=local reason={}",
+            file_name,
+            local_loader_reason,
+        )
 
     if not loaded_by_mineru and file_extension_name in ["xls", "xlsx", "csv"]:
         # set default values.
@@ -2486,6 +2712,14 @@ async def _legacy_async_read_chunk_text(
                 loader = filetype_load_map[file_extension_name](file_path=input_file)
                 documents = await loader.aload()
 
+    if parse_only:
+        parse_documents = texts if file_extension_name in ["xls", "xlsx", "csv"] and not loaded_by_mineru else documents
+        raw_texts, metadatas = _documents_to_raw_parse_result(parse_documents, file_name)
+        logger.info(f"file_parse_only_over file_name=={file_name}")
+        if return_chunking_warning:
+            return raw_texts, metadatas, parse_type, partitions, chunking_warning
+        return raw_texts, metadatas, parse_type, partitions
+
     logger.info(f"start_extract_title file_name={file_name}")
     if llm:
         t = time.time()
@@ -2504,7 +2738,8 @@ async def _legacy_async_read_chunk_text(
         for one in texts:
             one.metadata["title"] = documents[0].metadata.get("title", "")
     else:
-        documents = _clean_documents_before_chunking(documents)
+        if not loaded_by_mineru:
+            documents = _clean_documents_before_chunking(documents)
         logger.info(f"start_split_text file_name={file_name}")
         texts, chunking_warning = await _async_split_documents_by_strategy(
             invoke_user_id,
@@ -2519,6 +2754,7 @@ async def _legacy_async_read_chunk_text(
             semantic_chunk_overlap,
             semantic_max_chars_per_request,
             similarity_threshold,
+            clean_text_after_table_extraction=loaded_by_mineru,
         )
 
     raw_texts = [t.page_content for t in texts]
@@ -2582,6 +2818,7 @@ async def async_read_chunk_text(
         semantic_max_chars_per_request: int = 100000,
         similarity_threshold: Optional[float] = None,
         return_chunking_warning: bool = False,
+        mineru_request_kwargs: Optional[dict] = None,
 ) -> (List[str], List[Metadata], str, Any):  # type: ignore
     from bisheng.knowledge.rag.file_parse_pipeline import FileParsePipeline
 
@@ -2606,6 +2843,7 @@ async def async_read_chunk_text(
         semantic_chunk_overlap=semantic_chunk_overlap,
         semantic_max_chars_per_request=semantic_max_chars_per_request,
         similarity_threshold=similarity_threshold,
+        mineru_request_kwargs=mineru_request_kwargs,
     )
     result = await FileParsePipeline(request).arun()
     if return_chunking_warning:

@@ -141,7 +141,60 @@ def convert_doc_to_docx(input_doc_path, output_dir=None):
     if not input_doc_path.lower().endswith((".doc", ".docx")):
         logger.debug(f"Error: Input file '{input_doc_path}' is not a .doc file.")
         return None
-    return _convert_file_extension(input_doc_path, "docx:Office Open XML Text", output_dir, except_file_ext="docx")
+    converted_path = _convert_file_extension(input_doc_path, "docx:Office Open XML Text", output_dir, except_file_ext="docx")
+    if converted_path:
+        return converted_path
+    return _convert_doc_to_docx_with_word(input_doc_path, output_dir)
+
+
+def _convert_doc_to_docx_with_word(input_path, output_dir=None):
+    if os.name != "nt":
+        return None
+    if not os.path.isabs(input_path):
+        input_path = os.path.abspath(input_path)
+    if output_dir is None:
+        output_dir = os.path.dirname(input_path)
+    elif not os.path.isabs(output_dir):
+        output_dir = os.path.abspath(output_dir)
+    try:
+        os.makedirs(output_dir, exist_ok=True)
+        import pythoncom
+        import win32com.client
+
+        pythoncom.CoInitialize()
+        word = None
+        doc = None
+        output_path = os.path.join(
+            output_dir,
+            f"{os.path.splitext(os.path.basename(input_path))[0]}.docx",
+        )
+        if os.path.exists(output_path):
+            os.remove(output_path)
+        try:
+            word = win32com.client.DispatchEx("Word.Application")
+            word.Visible = False
+            doc = word.Documents.Open(
+                input_path,
+                ConfirmConversions=False,
+                ReadOnly=True,
+                AddToRecentFiles=False,
+            )
+            # 12 代表 wdFormatXMLDocument (docx)
+            doc.SaveAs2(output_path, FileFormat=12)
+        finally:
+            if doc is not None:
+                doc.Close()
+            if word is not None:
+                word.Quit()
+            pythoncom.CoUninitialize()
+        if os.path.exists(output_path):
+            logger.debug(f"Successfully converted '{input_path}' to '{output_path}' with Word.")
+            return output_path
+        logger.debug(f"Word conversion finished but output file '{output_path}' was not found.")
+        return None
+    except Exception as e:
+        logger.debug(f"Word conversion failed for '{input_path}': {e}")
+        return None
 
 
 def convert_ppt_to_pdf(input_path, output_dir=None):

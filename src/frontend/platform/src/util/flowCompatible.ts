@@ -34,11 +34,13 @@ const comptibleFileParse = (node) => {
                 label: "true",
                 type: "file_parse_config",
                 value: {
-                    timeout: 30,
+                    timeout: 60,
                     retry_on_failure: true,
                     max_retries: 1,
                     retry_interval: 1000,
                     error_handling: "none",
+                    return_content_list: "global",
+                    return_format: "parsed",
                 },
             };
             inputGroup.params.splice(fileContentSizeIndex + 1, 0, parseConfigParam);
@@ -48,6 +50,24 @@ const comptibleFileParse = (node) => {
     const parseConfig = node.group_params?.[0]?.params?.find(p => p.key === 'parse_config');
     if (parseConfig?.value && parseConfig.value.error_handling === undefined) {
         parseConfig.value.error_handling = "none";
+    }
+    if (parseConfig?.value && parseConfig.value.parse_method !== undefined) {
+        delete parseConfig.value.parse_method;
+    }
+    if (parseConfig?.value && parseConfig.value.return_content_list === undefined) {
+        parseConfig.value.return_content_list = "global";
+    }
+    if (parseConfig?.value && parseConfig.value.return_format === undefined) {
+        parseConfig.value.return_format = "parsed";
+    }
+    if (parseConfig?.value && parseConfig.value.return_format === "md_content") {
+        parseConfig.value.return_format = "parsed";
+    }
+    if (parseConfig?.value && parseConfig.value.return_format === "middle_json") {
+        parseConfig.value.return_format = "middle";
+    }
+    if (parseConfig?.value && parseConfig.value.return_format === "middle_json.pdf_info") {
+        parseConfig.value.return_format = "middle";
     }
 }
 

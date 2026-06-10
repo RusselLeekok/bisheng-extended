@@ -1,3 +1,4 @@
+import json
 import sys
 import types
 from unittest.mock import MagicMock, patch
@@ -100,12 +101,58 @@ def test_file_parse_node_default_parse_config_enables_single_retry():
     node = create_file_parse_node()
 
     assert node._get_parse_config() == {
-        "timeout": 30,
+        "timeout": 60,
         "retry_on_failure": True,
         "max_retries": 1,
         "retry_interval": 1000,
         "error_handling": "none",
     }
+
+
+def test_file_parse_node_builds_mineru_request_kwargs_from_parse_config():
+    node = create_file_parse_node(parse_config={
+        "return_content_list": False,
+        "return_format": "parsed",
+    })
+
+    assert node._get_mineru_request_kwargs() == {
+        "return_content_list": False,
+        "return_format": "parsed",
+    }
+
+
+def test_file_parse_node_ignores_node_parse_method_and_keeps_global_mineru_config():
+    node = create_file_parse_node(parse_config={
+        "parse_method": "ocr",
+        "return_content_list": "global",
+    })
+
+    assert node._get_mineru_request_kwargs() == {}
+
+
+@patch("bisheng.workflow.nodes.input.input.KnowledgeService.get_upload_file_original_name")
+@patch("bisheng.workflow.nodes.input.input.file_download")
+def test_file_parse_node_keeps_raw_json_file_content_without_text_wrapper(mock_file_download, mock_original_name):
+    node = create_file_parse_node(parse_config={"return_format": "content_list"})
+    mock_file_download.return_value = ("local.pdf", "demo.pdf")
+    mock_original_name.return_value = "demo.pdf"
+    node.get_upload_file_path_content = MagicMock(return_value=([
+        json.dumps([{"type": "text", "text": "hello"}], ensure_ascii=False)
+    ], []))
+
+    result = node.parse_upload_file('file_url', {
+        'key': 'file_metadata',
+        'file_content': 'file_content',
+        'file_path': 'file_path',
+        'image_file': 'image_file',
+        'file_parse_mode': ParseModeEnum.EXTRACT_TEXT,
+        'file_content_size': 15000,
+        'mineru_request_kwargs': {'return_format': 'content_list'},
+        'raw_json_file_content': True,
+    }, ["http://example.com/demo.pdf"])
+
+    assert json.loads(result["file_content"]) == [{"type": "text", "text": "hello"}]
+    assert "[file name]" not in result["file_content"]
 
 
 @patch("bisheng.workflow.nodes.file_parse.file_parse.time.sleep")

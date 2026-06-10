@@ -28,6 +28,8 @@ class FileParseRequest:
     semantic_chunk_overlap: int = 80
     semantic_max_chars_per_request: int = 100000
     similarity_threshold: Optional[float] = None
+    parse_only: bool = False
+    mineru_request_kwargs: Optional[dict] = None
 
 
 class LegacyFileParseLoader:
@@ -60,6 +62,8 @@ class LegacyFileParseLoader:
             semantic_chunk_overlap=self.request.semantic_chunk_overlap,
             semantic_max_chars_per_request=self.request.semantic_max_chars_per_request,
             similarity_threshold=self.request.similarity_threshold,
+            parse_only=self.request.parse_only,
+            mineru_request_kwargs=self.request.mineru_request_kwargs,
             return_chunking_warning=True,
         )
         return PipelineResult(
@@ -95,6 +99,8 @@ class LegacyFileParseLoader:
             semantic_chunk_overlap=self.request.semantic_chunk_overlap,
             semantic_max_chars_per_request=self.request.semantic_max_chars_per_request,
             similarity_threshold=self.request.similarity_threshold,
+            parse_only=self.request.parse_only,
+            mineru_request_kwargs=self.request.mineru_request_kwargs,
             return_chunking_warning=True,
         )
         return PipelineResult(
@@ -123,19 +129,17 @@ class FileParsePipeline(BasePipeline):
         return await self.pipeline.arun(config)
 
 
-class PreviewFilePipeline(FileParsePipeline):
-    def __init__(self, request: FileParseRequest, transformers: List = None):
-        request.no_summary = True
-        super().__init__(request=request, transformers=transformers)
-
-
 class TempFilePipeline(FileParsePipeline):
     def __init__(self, request: FileParseRequest, transformers: List = None):
         request.no_summary = True
         request.knowledge_id = request.knowledge_id or 0
+        request.mineru_request_kwargs = dict(request.mineru_request_kwargs or {})
+        request.mineru_request_kwargs.setdefault("return_format", "parsed")
         super().__init__(request=request, transformers=transformers)
 
 
 class KnowledgeFilePipeline(FileParsePipeline):
     def __init__(self, request: FileParseRequest, transformers: List = None, ingesters: List = None):
+        request.mineru_request_kwargs = dict(request.mineru_request_kwargs or {})
+        request.mineru_request_kwargs["return_format"] = None
         super().__init__(request=request, transformers=transformers, ingesters=ingesters)
