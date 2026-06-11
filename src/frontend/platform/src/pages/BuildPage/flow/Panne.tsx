@@ -4,9 +4,10 @@ import { copyReportTemplate } from "@/controllers/API/workflow";
 import { WorkFlow, WorkflowNode } from "@/types/flow";
 import { autoNodeName, calculatePosition, filterUselessFlow, initNode, useCopyPasteNode } from "@/util/flowUtils";
 import { useUndoRedo } from "@/util/hook";
-import { Background, BackgroundVariant, Connection, ReactFlow, addEdge, applyEdgeChanges, applyNodeChanges, useReactFlow } from '@xyflow/react';
+import { Background, BackgroundVariant, Connection, ReactFlow, addEdge, applyEdgeChanges, applyNodeChanges, getNodesBounds, getViewportForBounds, useReactFlow } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import '@xyflow/react/dist/style.css';
+import { toPng } from "html-to-image";
 import cloneDeep from "lodash-es/cloneDeep";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,6 +23,53 @@ import { useShortcuts } from "./workflow/use-shortcuts";
 
 // 自定义组件
 const nodeTypes = { flowNode: FlowNode, noteNode: NoteNode };
+
+const EXPORT_IMAGE_PADDING = 80;
+const MIN_EXPORT_WIDTH = 1024;
+const MIN_EXPORT_HEIGHT = 768;
+const MAX_EXPORT_WIDTH = 4096;
+const MAX_EXPORT_HEIGHT = 4096;
+
+const waitNextFrame = () => new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+});
+
+const sanitizeFileName = (name: string) => {
+    return (name || "workflow")
+        .replace(/[\\/:*?"<>|]/g, "_")
+        .replace(/\s+/g, " ")
+        .trim();
+};
+
+const downloadImage = (dataUrl: string, fileName: string) => {
+    const link = document.createElement("a");
+    link.href = dataUrl;
+    link.download = fileName;
+    link.click();
+};
+
+const isExportableFlowElement = (node: HTMLElement) => {
+    const classList = node.classList;
+    return !(
+        classList?.contains("react-flow__panel")
+        || classList?.contains("react-flow__controls")
+        || classList?.contains("react-flow__attribution")
+        || classList?.contains("react-flow__minimap")
+    );
+};
+
+const isTransparentColor = (color: string) => {
+    return !color || color === "transparent" || color === "rgba(0, 0, 0, 0)";
+};
+
+const getExportBackgroundColor = (reactFlowNode: HTMLElement, fallbackNode: HTMLElement) => {
+    const reactFlowBackground = window.getComputedStyle(reactFlowNode).backgroundColor;
+    if (!isTransparentColor(reactFlowBackground)) return reactFlowBackground;
+
+    const parentBackground = window.getComputedStyle(fallbackNode).backgroundColor;
+    return isTransparentColor(parentBackground) ? "#f8fafc" : parentBackground;
+};
+
 // 流程编排面板
 export default function Panne({ flow, preFlow }: { flow: WorkFlow, preFlow: string }) {
     const [reactFlowInstance, setReactFlowInstance] = useState(null);
@@ -107,11 +155,65 @@ export default function Panne({ flow, preFlow }: { flow: WorkFlow, preFlow: stri
 
     const [showApiPage, setShowApiPage] = useState(false)
 
+    const handleExportWorkflowImage = useCallback(async (versionName?: string) => {
+        if (!reactFlowInstance || !reactFlowWrapper.current || !nodes?.length) {
+            throw new Error("EMPTY_WORKFLOW");
+        }
+
+        await waitNextFrame();
+
+        const flowNodes = reactFlowInstance.getNodes();
+        if (!flowNodes.length) {
+            throw new Error("EMPTY_WORKFLOW");
+        }
+
+        const reactFlowNode = reactFlowWrapper.current.querySelector(".react-flow") as HTMLElement;
+        if (!reactFlowNode) {
+            throw new Error("FLOW_ROOT_NOT_FOUND");
+        }
+
+        const nodesBounds = getNodesBounds(flowNodes);
+        const exportBounds = {
+            x: nodesBounds.x - EXPORT_IMAGE_PADDING,
+            y: nodesBounds.y - EXPORT_IMAGE_PADDING,
+            width: nodesBounds.width + EXPORT_IMAGE_PADDING * 2,
+            height: nodesBounds.height + EXPORT_IMAGE_PADDING * 2,
+        };
+        const imageWidth = Math.min(Math.max(Math.ceil(exportBounds.width), MIN_EXPORT_WIDTH), MAX_EXPORT_WIDTH);
+        const imageHeight = Math.min(Math.max(Math.ceil(exportBounds.height), MIN_EXPORT_HEIGHT), MAX_EXPORT_HEIGHT);
+        const exportViewport = getViewportForBounds(exportBounds, imageWidth, imageHeight, 0.1, 2, 0);
+        const currentViewport = reactFlowInstance.getViewport();
+
+        let dataUrl = "";
+        try {
+            await reactFlowInstance.setViewport(exportViewport, { duration: 0 });
+            await waitNextFrame();
+
+            dataUrl = await toPng(reactFlowNode, {
+                backgroundColor: getExportBackgroundColor(reactFlowNode, reactFlowWrapper.current),
+                width: imageWidth,
+                height: imageHeight,
+                pixelRatio: 2,
+                filter: (node) => isExportableFlowElement(node as HTMLElement),
+                style: {
+                    width: `${imageWidth}px`,
+                    height: `${imageHeight}px`,
+                },
+            });
+        } finally {
+            await reactFlowInstance.setViewport(currentViewport, { duration: 0 });
+        }
+
+        const fileName = sanitizeFileName(`${flow.name || t('defaultWorkflowData')}${versionName ? `-${versionName}` : ""}.png`);
+        downloadImage(dataUrl, fileName);
+    }, [flow.name, nodes, reactFlowInstance, reactFlowWrapper, t]);
+
     return <div className="flex flex-col h-full overflow-hidden">
         <Header
             flow={flow}
             nodes={nodes}
             onTabChange={(type) => setShowApiPage('api' === type)}
+            onExportWorkflowImage={handleExportWorkflowImage}
             preFlow={preFlow}
             onImportFlow={(nodes, edges, viewport) => {
                 setNodes(nodes)

@@ -28,7 +28,11 @@ import { ChatTest } from "./FlowChat/ChatTest";
 import useFlowStore from "./flowStore";
 import Notification from "./Notification";
 
-const Header = ({ flow, nodes, onTabChange, preFlow, onPreFlowChange, onImportFlow }) => {
+const waitNextFrame = () => new Promise<void>((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+});
+
+const Header = ({ flow, nodes, onTabChange, onExportWorkflowImage, preFlow, onPreFlowChange, onImportFlow }) => {
     const { message } = useToast()
     const { dark } = useContext(darkContext);
     const testRef = useRef(null)
@@ -156,6 +160,31 @@ const Header = ({ flow, nodes, onTabChange, preFlow, onPreFlowChange, onImportFl
         link.download = `${flow.name || t('defaultWorkflowData')}.json`
 
         link.click();
+    }
+
+    const handleExportImageClick = async () => {
+        setOpen(false)
+        if (tabType !== 'edit') {
+            setTabType('edit')
+            onTabChange('edit')
+            await waitNextFrame()
+        }
+
+        try {
+            await onExportWorkflowImage?.(version?.name)
+            message({
+                variant: 'success',
+                description: t('exportWorkflowImageSuccess')
+            })
+        } catch (error) {
+            console.error("Export workflow image error:", error);
+            message({
+                variant: 'error',
+                description: error?.message === "EMPTY_WORKFLOW"
+                    ? t('emptyWorkflowImageExport')
+                    : t('exportWorkflowImageFailed')
+            })
+        }
     }
 
     const { toast } = useToast()
@@ -399,6 +428,9 @@ const Header = ({ flow, nodes, onTabChange, preFlow, onPreFlowChange, onImportFl
                         <div
                             className="rounded-sm py-1.5 pl-2 pr-8 text-sm hover:bg-[#EBF0FF] dark:text-gray-50 dark:hover:bg-gray-700"
                             onClick={handleExportClick}> {t('exportWorkflow')}</div>
+                        <div
+                            className="rounded-sm py-1.5 pl-2 pr-8 text-sm hover:bg-[#EBF0FF] dark:text-gray-50 dark:hover:bg-gray-700"
+                            onClick={handleExportImageClick}>{t('exportWorkflowImage')}</div>
                     </PopoverContent>
                 </Popover>
             </div>
