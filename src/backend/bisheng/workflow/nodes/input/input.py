@@ -1,5 +1,6 @@
 import copy
 import json
+import re
 import time
 from enum import Enum
 from typing import Any, List, Dict
@@ -318,6 +319,38 @@ class InputNode(BaseNode):
             self._es_client = KnowledgeRag.init_es_vectorstore_sync(self.tmp_collection_name,
                                                                     metadata_schemas=InputFileMetadata)
 
+    @staticmethod
+    def _append_unique_image_path(image_files_path: List[str], image_path: Any):
+        if isinstance(image_path, str) and image_path and image_path not in image_files_path:
+            image_files_path.append(image_path)
+
+    @classmethod
+    def _collect_image_paths_from_json(cls, value: Any, image_files_path: List[str]):
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key in {'img_path', 'image_path'}:
+                    cls._append_unique_image_path(image_files_path, item)
+                else:
+                    cls._collect_image_paths_from_json(item, image_files_path)
+        elif isinstance(value, list):
+            for item in value:
+                cls._collect_image_paths_from_json(item, image_files_path)
+
+    @classmethod
+    def _collect_image_paths_from_texts(cls, texts: List[str], image_files_path: List[str]):
+        for text in texts:
+            if not isinstance(text, str) or not text:
+                continue
+
+            for image_path in re.findall(r'!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)', text):
+                cls._append_unique_image_path(image_files_path, image_path)
+
+            try:
+                parsed_text = json.loads(text)
+            except json.JSONDecodeError:
+                continue
+            cls._collect_image_paths_from_json(parsed_text, image_files_path)
+
     def parse_upload_file(self, key: str, key_info: dict, value: List[str]) -> dict | None:
         """
          parse upload_file
@@ -372,6 +405,7 @@ class InputNode(BaseNode):
                 parse_only=file_parse_mode == ParseModeEnum.EXTRACT_TEXT,
                 mineru_request_kwargs=key_info.get('mineru_request_kwargs'),
             )
+            self._collect_image_paths_from_texts(texts, image_files_path)
             if file_content_length < file_content_max_size:
                 file_content = "\n".join(texts)
                 if raw_json_file_content:

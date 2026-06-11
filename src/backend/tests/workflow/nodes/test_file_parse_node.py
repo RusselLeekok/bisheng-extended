@@ -155,6 +155,55 @@ def test_file_parse_node_keeps_raw_json_file_content_without_text_wrapper(mock_f
     assert "[file name]" not in result["file_content"]
 
 
+@patch("bisheng.workflow.nodes.input.input.KnowledgeService.get_upload_file_original_name")
+@patch("bisheng.workflow.nodes.input.input.file_download")
+def test_file_parse_node_returns_extracted_markdown_image_paths(mock_file_download, mock_original_name):
+    node = create_file_parse_node()
+    mock_file_download.return_value = ("local.pdf", "demo.pdf")
+    mock_original_name.return_value = "demo.pdf"
+    node.get_upload_file_path_content = MagicMock(return_value=([
+        "text\n![image](/bisheng/tmp/images/doc-id/fig.png)"
+    ], []))
+
+    result = node.parse_upload_file('file_url', {
+        'key': 'file_metadata',
+        'file_content': 'file_content',
+        'file_path': 'file_path',
+        'image_file': 'image_file',
+        'file_parse_mode': ParseModeEnum.EXTRACT_TEXT,
+        'file_content_size': 15000,
+    }, ["http://example.com/demo.pdf"])
+
+    assert result["image_file"] == ["/bisheng/tmp/images/doc-id/fig.png"]
+
+
+@patch("bisheng.workflow.nodes.input.input.KnowledgeService.get_upload_file_original_name")
+@patch("bisheng.workflow.nodes.input.input.file_download")
+def test_file_parse_node_returns_extracted_raw_json_image_paths(mock_file_download, mock_original_name):
+    node = create_file_parse_node(parse_config={"return_format": "content_list"})
+    mock_file_download.return_value = ("local.pdf", "demo.pdf")
+    mock_original_name.return_value = "demo.pdf"
+    node.get_upload_file_path_content = MagicMock(return_value=([
+        json.dumps([
+            {"type": "image", "img_path": "/bisheng/tmp/images/doc-id/fig.png"},
+            {"type": "text", "text": "hello"},
+        ], ensure_ascii=False)
+    ], []))
+
+    result = node.parse_upload_file('file_url', {
+        'key': 'file_metadata',
+        'file_content': 'file_content',
+        'file_path': 'file_path',
+        'image_file': 'image_file',
+        'file_parse_mode': ParseModeEnum.EXTRACT_TEXT,
+        'file_content_size': 15000,
+        'mineru_request_kwargs': {'return_format': 'content_list'},
+        'raw_json_file_content': True,
+    }, ["http://example.com/demo.pdf"])
+
+    assert result["image_file"] == ["/bisheng/tmp/images/doc-id/fig.png"]
+
+
 @patch("bisheng.workflow.nodes.file_parse.file_parse.time.sleep")
 def test_file_parse_node_retries_once_then_success(mock_sleep):
     node = create_file_parse_node(parse_config={

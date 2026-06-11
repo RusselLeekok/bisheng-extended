@@ -23,6 +23,7 @@ import RetrievalWeightSlider from "./component/RetrievalWeightSlider";
 import SelectItem from "./component/SelectItem";
 import SliderItem, { SwitchSliderItem } from "./component/SliderItem";
 import SqlConfigItem from "./component/SqlConfigItem";
+import StepNumberItem from "./component/StepNumberItem";
 import SwitchItem from "./component/SwitchItem";
 import TextAreaItem from "./component/TextAreaItem";
 import ToolItem from "./component/ToolItem";
@@ -226,7 +227,14 @@ export default function Parameter({
                 i18nPrefix={i18nPrefix}
             />;
         case 'number':
+            if (node.type === 'workflow_call' && item.key === 'timeout') {
+                return <StepNumberItem data={item} onChange={handleOnNewValue} i18nPrefix={i18nPrefix}
+                />;
+            }
             return <InputItem type='number' data={item} onChange={handleOnNewValue} i18nPrefix={i18nPrefix}
+            />;
+        case 'step_number':
+            return <StepNumberItem data={item} onChange={handleOnNewValue} i18nPrefix={i18nPrefix}
             />;
         case 'char_number':
             return <InputItem char type='number' data={item} onChange={handleOnNewValue} i18nPrefix={i18nPrefix}

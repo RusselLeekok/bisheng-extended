@@ -221,7 +221,7 @@ class MineruLoader:
                 header, base64_data = image_info.split(',', 1)
                 format_match = re.search(r'data:image/(\w+)', header)
                 image_format = format_match.group(1) if format_match else 'jpg'
-                image_file_name = f'{image_name}.{image_format}'
+                image_file_name = image_name if os.path.splitext(image_name)[1] else f'{image_name}.{image_format}'
                 image_path = os.path.join(self.local_image_dir, image_file_name)
 
                 with open(image_path, 'wb') as file:

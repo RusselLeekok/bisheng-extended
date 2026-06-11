@@ -477,6 +477,23 @@ async def async_images_to_minio(local_image_dir, knowledge_id, doc_id):
             )
 
 
+def _replace_mineru_image_paths_in_documents(documents: List[Document], local_image_dir: str, knowledge_id, doc_id):
+    if not documents or not local_image_dir or not os.path.exists(local_image_dir) or not doc_id:
+        return
+
+    minio_client = get_minio_storage_sync()
+    minio_image_path = f"/{minio_client.bucket}/{KnowledgeUtils.get_knowledge_file_image_dir(doc_id, knowledge_id)}"
+    image_files = [file_name for file_name in os.listdir(local_image_dir) if file_name]
+    if not image_files:
+        return
+
+    for doc in documents:
+        content = doc.page_content or ""
+        for file_name in image_files:
+            content = content.replace(f"images/{file_name}", f"{minio_image_path}/{file_name}")
+        doc.page_content = content
+
+
 def _safe_update_knowledge_file(db_file: KnowledgeFile):
     try:
         return KnowledgeFileDao.update(db_file)
@@ -2143,6 +2160,12 @@ def _legacy_read_chunk_text(
                     knowledge_id=knowledge_id,
                     doc_id=loader.doc_id,
                 )
+                _replace_mineru_image_paths_in_documents(
+                    documents=documents,
+                    local_image_dir=loader.local_image_dir,
+                    knowledge_id=knowledge_id,
+                    doc_id=loader.doc_id,
+                )
         else:
             local_loader_reason = "mineru_prepare_fallback"
 
@@ -2567,6 +2590,12 @@ async def _legacy_async_read_chunk_text(
                 )
             if loaded_by_mineru and loader.local_image_dir and retain_images == 1:
                 await async_images_to_minio(
+                    local_image_dir=loader.local_image_dir,
+                    knowledge_id=knowledge_id,
+                    doc_id=loader.doc_id,
+                )
+                _replace_mineru_image_paths_in_documents(
+                    documents=documents,
                     local_image_dir=loader.local_image_dir,
                     knowledge_id=knowledge_id,
                     doc_id=loader.doc_id,

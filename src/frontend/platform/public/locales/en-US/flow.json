@@ -774,6 +774,10 @@
         "placeholder": "Please enter input parameters required by the sub-workflow",
         "help": "Define the variable parameter values to be passed when calling the sub-workflow."
       },
+      "timeout": {
+        "label": "Timeout (seconds)",
+        "help": "Terminate the call when the sub-workflow execution exceeds this duration."
+      },
       "output": {
         "label": "Output Variable",
         "help": "The execution result of the sub-workflow will be output to this variable"

@@ -425,6 +425,54 @@ def test_legacy_async_read_chunk_text_falls_back_local_when_mineru_empty(monkeyp
     assert parse_type == ParseType.UN_ETL4LM.value
 
 
+def test_replace_mineru_image_paths_in_markdown_documents(monkeypatch, tmp_path):
+    from bisheng.api.services import knowledge_imp
+
+    image_dir = tmp_path / "images"
+    image_dir.mkdir()
+    (image_dir / "fig.png").write_bytes(b"image")
+    monkeypatch.setattr(
+        knowledge_imp,
+        "get_minio_storage_sync",
+        lambda: SimpleNamespace(bucket="bisheng"),
+    )
+    documents = [Document(page_content="![image](images/fig.png)", metadata={})]
+
+    knowledge_imp._replace_mineru_image_paths_in_documents(
+        documents=documents,
+        local_image_dir=str(image_dir),
+        knowledge_id=None,
+        doc_id="doc-id",
+    )
+
+    assert documents[0].page_content == "![image](/bisheng/tmp/images/doc-id/fig.png)"
+
+
+def test_replace_mineru_image_paths_in_raw_content_list(monkeypatch, tmp_path):
+    from bisheng.api.services import knowledge_imp
+
+    image_dir = tmp_path / "images"
+    image_dir.mkdir()
+    (image_dir / "fig.png").write_bytes(b"image")
+    monkeypatch.setattr(
+        knowledge_imp,
+        "get_minio_storage_sync",
+        lambda: SimpleNamespace(bucket="bisheng"),
+    )
+    content = json.dumps([{"type": "image", "img_path": "images/fig.png"}], ensure_ascii=False)
+    documents = [Document(page_content=content, metadata={})]
+
+    knowledge_imp._replace_mineru_image_paths_in_documents(
+        documents=documents,
+        local_image_dir=str(image_dir),
+        knowledge_id=10,
+        doc_id="doc-id",
+    )
+
+    parsed = json.loads(documents[0].page_content)
+    assert parsed[0]["img_path"] == "/bisheng/knowledge/images/10/doc-id/fig.png"
+
+
 def test_mineru_loader_support_is_limited_to_configured_extensions():
     from bisheng.api.services import knowledge_imp
 
@@ -807,6 +855,42 @@ def test_mineru_loader_converts_html_tables_in_parsed_content(monkeypatch, tmp_p
     assert "<table" not in docs[0].page_content
     assert "| A | B |" in docs[0].page_content
     assert "| 1 | 2 |" in docs[0].page_content
+
+
+def test_mineru_loader_does_not_duplicate_image_suffix(monkeypatch, tmp_path):
+    from bisheng.api.services import mineru_loader
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "results": {
+                    "demo.pdf": {
+                        "content_list": "",
+                        "middle_json": "",
+                        "md_content": "![image](images/fig.png)",
+                        "images": {
+                            "fig.png": "data:image/png;base64,aW1hZ2U=",
+                        },
+                    }
+                }
+            }
+
+    file_path = tmp_path / "demo.pdf"
+    file_path.write_bytes(b"pdf")
+    monkeypatch.setattr(mineru_loader.requests, "post", lambda *args, **kwargs: FakeResponse())
+
+    docs = mineru_loader.MineruLoader(
+        file_name="demo.pdf",
+        file_path=str(file_path),
+        url="http://mineru/file_parse",
+        request_kwargs={"return_format": "parsed"},
+    ).load()
+
+    assert "images/fig.png" in docs[0].page_content
+    assert "fig.png.png" not in docs[0].page_content
 
 
 def test_mineru_loader_preserves_parse_method_when_returning_parsed(monkeypatch, tmp_path):

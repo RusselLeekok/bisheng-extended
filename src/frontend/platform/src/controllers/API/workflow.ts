@@ -1369,6 +1369,15 @@ const workflowTemplate = [
                         "value": [],
                         "placeholder": "true",
                         "help": "true"
+                    },
+                    {
+                        "key": "timeout",
+                        "label": "true",
+                        "type": "step_number",
+                        "value": 300,
+                        "min": 1,
+                        "max": 86400,
+                        "help": "true"
                     }
                 ]
             },

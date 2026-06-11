@@ -1,5 +1,7 @@
 import copy
+import contextvars
 import json
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
 from typing import Any, Dict, List
 from loguru import logger
 
@@ -20,6 +22,8 @@ class WorkflowCallNode(BaseNode):
     调用子工作流节点
     支持在当前工作流中同步运行另一个已发布的子工作流，并传递参数与捕获输出。
     """
+    DEFAULT_TIMEOUT_SECONDS = 300
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -163,9 +167,78 @@ class WorkflowCallNode(BaseNode):
         if missing_model_nodes:
             raise Exception(f"子工作流模型未配置，请先在子工作流节点中选择模型: {', '.join(missing_model_nodes)}")
 
+    def _get_timeout_seconds(self) -> int:
+        value = self.node_params.get('timeout', self.DEFAULT_TIMEOUT_SECONDS)
+        try:
+            timeout_seconds = int(value)
+        except (TypeError, ValueError):
+            return self.DEFAULT_TIMEOUT_SECONDS
+        return timeout_seconds if timeout_seconds > 0 else self.DEFAULT_TIMEOUT_SECONDS
+
     def _create_sub_flow(self, **kwargs):
         from bisheng.workflow.graph.workflow import Workflow
         return Workflow(**kwargs)
+
+    def _run_sub_flow(self, sub_flow, resolved_params: dict) -> tuple[str, str]:
+        from bisheng.workflow.common.node import NodeType
+
+        status, reason = sub_flow.run()
+
+        # 解决子工作流等待输入（INPUT）状态卡死问题
+        max_input_attempts = 10
+        attempts = 0
+        while status == WorkflowStatus.INPUT.value:
+            attempts += 1
+            if attempts > max_input_attempts:
+                raise Exception("子工作流交互输入次数过多，可能存在死循环或未配置的必填输入节点。")
+
+            # 获取当前需要输入的节点
+            state = sub_flow.graph_engine.graph.get_state(sub_flow.graph_engine.graph_config)
+            next_nodes = state.next
+
+            input_data = {}
+            has_input_node = False
+            for node_id in next_nodes:
+                node_instance = sub_flow.graph_engine.nodes_map.get(node_id)
+                if node_instance and node_instance.type == NodeType.INPUT.value:
+                    has_input_node = True
+                    node_input_data = {}
+                    if hasattr(node_instance, 'is_dialog_input') and node_instance.is_dialog_input():
+                        if 'user_input' in resolved_params:
+                            node_input_data['user_input'] = resolved_params['user_input']
+                    else:
+                        params_map = getattr(node_instance, '_node_params_map', {})
+                        for key in params_map.keys():
+                            if key in resolved_params:
+                                node_input_data[key] = resolved_params[key]
+                    input_data[node_id] = node_input_data
+                elif node_instance and node_instance.type == NodeType.FAKE_OUTPUT.value:
+                    if node_instance.get_input_schema():
+                        raise Exception("子工作流包含需要用户交互的输出节点，调用工作流节点不支持自动处理该交互。")
+
+            if not has_input_node:
+                # 若被挂起并非因为 input 节点（例如 fake_output 节点触发的等待），则直接传入空 dict 继续推进流程
+                status, reason = sub_flow.run({})
+            else:
+                status, reason = sub_flow.run(input_data)
+
+        return status, reason
+
+    def _run_sub_flow_with_timeout(self, sub_flow, resolved_params: dict, timeout_seconds: int) -> tuple[str, str]:
+        executor = ThreadPoolExecutor(max_workers=1)
+        context = contextvars.copy_context()
+        future = executor.submit(context.run, self._run_sub_flow, sub_flow, resolved_params)
+        try:
+            return future.result(timeout=timeout_seconds)
+        except FutureTimeoutError as e:
+            try:
+                sub_flow.stop()
+            except Exception:
+                logger.exception(f"子工作流超时后停止失败: timeout={timeout_seconds}")
+            future.cancel()
+            raise TimeoutError(f"子工作流执行超过超时时间 {timeout_seconds} 秒") from e
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     def _run(self, unique_id: str):
         sub_flow_id = self.node_params.get('sub_flow_id')
@@ -265,6 +338,7 @@ class WorkflowCallNode(BaseNode):
         sub_flow_name = version_info.name or f"sub_flow_{sub_flow_id}"
         
         logger.info(f"开始同步调用子工作流: id={sub_flow_id}, name={sub_flow_name}, params={resolved_params}")
+        timeout_seconds = self._get_timeout_seconds()
         
         sub_flow = self._create_sub_flow(
             workflow_id=sub_flow_id,
@@ -278,46 +352,7 @@ class WorkflowCallNode(BaseNode):
         )
         
         # 6. 执行子工作流
-        from bisheng.workflow.common.node import NodeType
-        status, reason = sub_flow.run()
-        
-        # 解决子工作流等待输入（INPUT）状态卡死问题
-        max_input_attempts = 10
-        attempts = 0
-        while status == WorkflowStatus.INPUT.value:
-            attempts += 1
-            if attempts > max_input_attempts:
-                raise Exception("子工作流交互输入次数过多，可能存在死循环或未配置的必填输入节点。")
-            
-            # 获取当前需要输入的节点
-            state = sub_flow.graph_engine.graph.get_state(sub_flow.graph_engine.graph_config)
-            next_nodes = state.next
-            
-            input_data = {}
-            has_input_node = False
-            for node_id in next_nodes:
-                node_instance = sub_flow.graph_engine.nodes_map.get(node_id)
-                if node_instance and node_instance.type == NodeType.INPUT.value:
-                    has_input_node = True
-                    node_input_data = {}
-                    if hasattr(node_instance, 'is_dialog_input') and node_instance.is_dialog_input():
-                        if 'user_input' in resolved_params:
-                            node_input_data['user_input'] = resolved_params['user_input']
-                    else:
-                        params_map = getattr(node_instance, '_node_params_map', {})
-                        for key in params_map.keys():
-                            if key in resolved_params:
-                                node_input_data[key] = resolved_params[key]
-                    input_data[node_id] = node_input_data
-                elif node_instance and node_instance.type == NodeType.FAKE_OUTPUT.value:
-                    if node_instance.get_input_schema():
-                        raise Exception("子工作流包含需要用户交互的输出节点，调用工作流节点不支持自动处理该交互。")
-            
-            if not has_input_node:
-                # 若被挂起并非因为 input 节点（例如 fake_output 节点触发的等待），则直接传入空 dict 继续推进流程
-                status, reason = sub_flow.run({})
-            else:
-                status, reason = sub_flow.run(input_data)
+        status, reason = self._run_sub_flow_with_timeout(sub_flow, resolved_params, timeout_seconds)
         
         logger.info(f"子工作流 {sub_flow_id} 执行结束. 状态={status}, 原因={reason}")
         

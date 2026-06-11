@@ -1,4 +1,5 @@
 import pytest
+import time
 from unittest.mock import MagicMock, patch
 
 mock_workflow_class = None
@@ -49,6 +50,33 @@ def create_mock_node(sub_flow_id, sub_flow_params):
         "sub_flow_params": sub_flow_params
     }
     return node
+
+
+def test_workflow_call_timeout_defaults_to_300_seconds():
+    node = create_mock_node("wf_child_timeout", [])
+    assert node._get_timeout_seconds() == 300
+
+    node.node_params["timeout"] = 120
+    assert node._get_timeout_seconds() == 120
+
+    node.node_params["timeout"] = ""
+    assert node._get_timeout_seconds() == 300
+
+
+def test_workflow_call_run_timeout():
+    node = create_mock_node("wf_child_timeout", [])
+
+    def slow_run(*args, **kwargs):
+        time.sleep(0.05)
+        return WorkflowStatus.SUCCESS.value, "Success"
+
+    node._run_sub_flow = slow_run
+    sub_flow = MagicMock()
+
+    with pytest.raises(TimeoutError, match="子工作流执行超过超时时间 0.01 秒"):
+        node._run_sub_flow_with_timeout(sub_flow, {}, 0.01)
+
+    sub_flow.stop.assert_called_once()
 
 @patch('bisheng.database.models.flow.FlowDao.get_flow_by_id')
 @patch('bisheng.workflow.nodes.workflow_call.workflow_call.FlowVersionDao.get_version_by_flow')
