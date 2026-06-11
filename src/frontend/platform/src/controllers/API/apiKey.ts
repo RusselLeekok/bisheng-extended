@@ -93,6 +93,24 @@ export function getApiDashboardStatsApi({
   });
 }
 
+export function getApiKeyInvokeStatsApi({
+  api_key_id,
+  start_time,
+  end_time,
+}: {
+  api_key_id?: string;
+  start_time?: string;
+  end_time?: string;
+}): Promise<any> {
+  return axios.get("/api/v1/api_key/stats/invoke", {
+    params: {
+      api_key_id,
+      start_time,
+      end_time,
+    },
+  });
+}
+
 export function getApiInvokeRecordsApi({
   api_key_id,
   api_key_name,

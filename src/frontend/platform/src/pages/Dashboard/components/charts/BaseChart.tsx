@@ -39,9 +39,10 @@ interface BaseChartProps {
   isDark: boolean
   dataConfig?: ComponentConfig // Chart component configuration.
   styleConfig: ComponentStyleConfig
+  onChartClick?: (params: any) => void
 }
 
-export function BaseChart({ isDark, data, chartType, dataConfig, styleConfig }: BaseChartProps) {
+export function BaseChart({ isDark, data, chartType, dataConfig, styleConfig, onChartClick }: BaseChartProps) {
   const { t, i18n } = useTranslation("dashboard")
 
   const chartRef = useRef<any>(null)
@@ -99,6 +100,56 @@ export function BaseChart({ isDark, data, chartType, dataConfig, styleConfig }: 
       echartsLibRef.current.registerTheme(themeName, themeConfig);
       // init echarts
       chartRef.current = echartsLibRef.current.init(domRef.current, themeName)
+      if (onChartClick) {
+        const handleZrClick = (event: any) => {
+          if (!chartRef.current) return;
+          const pointInPixel = [event.offsetX, event.offsetY];
+          if (chartRef.current.containPixel('grid', pointInPixel)) {
+            const option = chartRef.current.getOption();
+            const isXCategory = option?.xAxis?.[0]?.type === 'category';
+            const isYCategory = option?.yAxis?.[0]?.type === 'category';
+
+            if (isXCategory) {
+              const pointInGrid = chartRef.current.convertFromPixel({ seriesIndex: 0 }, pointInPixel);
+              const xIndex = Math.round(pointInGrid[0]);
+              const xAxisData = option?.xAxis?.[0]?.data;
+              if (xAxisData && xIndex >= 0 && xIndex < xAxisData.length) {
+                const categoryName = xAxisData[xIndex];
+                const seriesData = option?.series?.[0]?.data;
+                if (seriesData) {
+                  onChartClick({
+                    name: categoryName,
+                    data: seriesData[xIndex],
+                    dataIndex: xIndex
+                  });
+                }
+              }
+            } else if (isYCategory) {
+              const pointInGrid = chartRef.current.convertFromPixel({ seriesIndex: 0 }, pointInPixel);
+              const yIndex = Math.round(pointInGrid[1]);
+              const yAxisData = option?.yAxis?.[0]?.data;
+              if (yAxisData && yIndex >= 0 && yIndex < yAxisData.length) {
+                const categoryName = yAxisData[yIndex];
+                const seriesData = option?.series?.[0]?.data;
+                if (seriesData) {
+                  onChartClick({
+                    name: categoryName,
+                    data: seriesData[yIndex],
+                    dataIndex: yIndex
+                  });
+                }
+              }
+            }
+          }
+        };
+
+        const isGridChart = ['bar', 'stackedBar', 'groupedBar', 'horizontalBar', 'stackedHorizontalBar', 'groupedHorizontalBar', 'line', 'stackedLine', 'multipleLine', 'area', 'stackedArea'].includes(chartType);
+        if (isGridChart) {
+          chartRef.current.getZr().on('click', handleZrClick);
+        } else {
+          chartRef.current.on('click', onChartClick);
+        }
+      }
 
       renderChart();
     } catch (err) {
@@ -111,7 +162,7 @@ export function BaseChart({ isDark, data, chartType, dataConfig, styleConfig }: 
         chartRef.current = null
       }
     }
-  }, [screenFull, echartsLibRef.current, data, chartType, dataConfig, styleConfig, isLoading, isDark, i18n.language])
+  }, [screenFull, echartsLibRef.current, data, chartType, dataConfig, styleConfig, isLoading, isDark, i18n.language, onChartClick])
 
   // resize
   useEffect(() => {

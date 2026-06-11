@@ -472,5 +472,9 @@
     "mid_user_interact_dtl": "用户反馈统计",
     "like_count": "点赞次数",
     "dislike_count": "点踩次数",
-    "copy_count": "复制次数"
+    "copy_count": "复制次数",
+    "api_key_invoke_stats": "API调用统计",
+    "api_key_invoke_count": "调用次数",
+    "back": "返回",
+    "api_key": "API Key"
 }

@@ -385,6 +385,85 @@ async def get_api_dashboard_stats(
     })
 
 
+@router.get('/stats/invoke')
+async def get_api_key_invoke_stats(
+        api_key_id: str = Query(default=None),
+        start_time: datetime = Query(default=None),
+        end_time: datetime = Query(default=None),
+        _login_user: UserPayload = Depends(UserPayload.get_login_user),
+):
+    if api_key_id:
+        # 下钻统计：统计特定 API key 在各个工作流下的调用次数
+        query = select(
+            MessageSession.flow_id,
+            MessageSession.flow_name,
+            func.count(MessageSession.chat_id).label('count')
+        ).where(
+            MessageSession.source == 'api',
+            MessageSession.is_delete == False,  # noqa
+            MessageSession.api_key_id == api_key_id
+        )
+
+        if start_time:
+            query = query.where(MessageSession.create_time >= start_time)
+        if end_time:
+            query = query.where(MessageSession.create_time <= end_time)
+
+        query = query.group_by(MessageSession.flow_id, MessageSession.flow_name)
+
+        async with get_async_db_session() as session:
+            rows = (await session.exec(query)).all()
+
+        data = []
+        for flow_id, flow_name, count in rows:
+            data.append({
+                'flow_id': flow_id,
+                'name': flow_name or '未知工作流',
+                'count': count
+            })
+        data.sort(key=lambda x: x['count'], reverse=True)
+    else:
+        # 第一级统计：统计所有 API key 的调用次数
+        query = select(
+            MessageSession.api_key_id,
+            ApiKey.name,
+            func.count(MessageSession.chat_id).label('count')
+        ).outerjoin(
+            ApiKey, MessageSession.api_key_id == ApiKey.id
+        ).where(
+            MessageSession.source == 'api',
+            MessageSession.is_delete == False  # noqa
+        )
+
+        if start_time:
+            query = query.where(MessageSession.create_time >= start_time)
+        if end_time:
+            query = query.where(MessageSession.create_time <= end_time)
+
+        query = query.group_by(MessageSession.api_key_id, ApiKey.name)
+
+        async with get_async_db_session() as session:
+            rows = (await session.exec(query)).all()
+
+        data = []
+        for key_id, name, count in rows:
+            if not key_id:
+                display_name = '未知密钥'
+            elif not name:
+                display_name = f'已删除({key_id[:8]})'
+            else:
+                display_name = name
+
+            data.append({
+                'api_key_id': key_id,
+                'name': display_name,
+                'count': count
+            })
+        data.sort(key=lambda x: x['count'], reverse=True)
+
+    return resp_200(data)
+
+
 @router.get('/invoke/history')
 async def get_api_invoke_history(
         chat_id: str = Query(...),

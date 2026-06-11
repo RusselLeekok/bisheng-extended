@@ -17,7 +17,11 @@ const BUILTIN_DASHBOARD_LABEL_KEY_MAP: Record<string, string> = {
     "API总数": "api_total_count",
     "启用API数": "api_enabled_count",
     "API数量": "api_count",
-    "API调用次数": "api_invoke_count"
+    "API调用次数": "api_invoke_count",
+    "API密钥调用统计": "api_key_invoke_stats",
+    "调用次数": "api_key_invoke_count",
+    "返回": "back",
+    "API Key": "api_key"
 }
 
 export const translateDashboardLabel = (label: string | undefined, t: TFunction): string => {

@@ -37,6 +37,7 @@ export const ComponentWrapper = memo(({
     const inputRef = useRef<HTMLInputElement>(null)
     const { toast } = useToast()
     const [title, setTitle] = useState('')
+    const [subTitle, setSubTitle] = useState('')
     const { hasChange, copyFromDashboard, editingComponent, updateEditingComponent } = useComponentEditorStore();
     const isSelected = editingComponent?.id === component.id
     const componentData = isSelected ? editingComponent : component
@@ -250,15 +251,18 @@ export const ComponentWrapper = memo(({
                 {!['query', 'metric'].includes(componentData.type) && (
                     <div className="group mb-2 relative">
                         {isEditing ? (
-                            <Input
-                                ref={inputRef}
-                                value={title}
-                                onChange={(e) => setTitle(e.target.value)}
-                                onBlur={handleRenameBlur}
-                                onKeyDown={handleKeyDown}
-                                className="max-w-40 h-5 px-2 text-sm font-medium border-primary"
-                                onClick={(e) => e.stopPropagation()}
-                            />
+                            <div className="flex items-center gap-1.5">
+                                <Input
+                                    ref={inputRef}
+                                    value={title}
+                                    onChange={(e) => setTitle(e.target.value)}
+                                    onBlur={handleRenameBlur}
+                                    onKeyDown={handleKeyDown}
+                                    className="max-w-40 h-5 px-2 text-sm font-medium border-primary"
+                                    onClick={(e) => e.stopPropagation()}
+                                />
+                                {subTitle && <span className="text-muted-foreground text-sm font-normal">{subTitle}</span>}
+                            </div>
                         ) : (
                             <h3
                                 className={cn("text-sm font-medium truncate text-foreground",
@@ -266,7 +270,10 @@ export const ComponentWrapper = memo(({
                                 )}
                                 style={{ textAlign: componentData.style_config?.titleAlign }}
                                 onDoubleClick={() => setIsEditing(true)}>
-                                <span className="no-drag cursor-pointer truncate" style={createTitleStyle(componentData.style_config)}>{displayTitle}</span>
+                                <span className="no-drag cursor-pointer truncate" style={createTitleStyle(componentData.style_config)}>
+                                    {displayTitle}
+                                    {subTitle && <span className="text-muted-foreground ml-1.5 font-normal">{subTitle}</span>}
+                                </span>
                             </h3>
                         )}
                         {!isPreviewMode && <GripHorizontalIcon
@@ -296,7 +303,7 @@ export const ComponentWrapper = memo(({
                             hasChanged={hasChange}
                         />
                     ) : (
-                        <ChartContainer isDark={isDark} component={componentData} isPreviewMode={isPreviewMode} />
+                        <ChartContainer isDark={isDark} component={componentData} isPreviewMode={isPreviewMode} setSubTitle={setSubTitle} />
                     )}
                 </div>
             </div>

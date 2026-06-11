@@ -5,7 +5,7 @@ import { getDefaultMetricStyle } from "@/pages/Dashboard/colorSchemes";
 import { ChartType, Dashboard, DashboardComponent, DataConfig, LayoutItem, QueryConfig, TimeRangeMode, TimeRangeType } from "@/pages/Dashboard/types/dataConfig";
 import { QueryDataResponse } from '@/pages/Dashboard/types/chartData';
 import { cloneDeep } from "lodash-es";
-import { getApiDashboardStatsApi } from "./apiKey";
+import { getApiDashboardStatsApi, getApiKeyInvokeStatsApi } from "./apiKey";
 import axios from "../request";
 
 // Simulate API delay
@@ -15,10 +15,13 @@ const API_STATS_DATASET_CODE = 'builtin_api_stats'
 const API_INVOKE_TREND_DATASET_CODE = 'builtin_api_invoke_trend'
 const API_TOTAL_METRIC_DATASET_CODE = 'builtin_api_total_metric'
 const API_INVOKE_TOTAL_METRIC_DATASET_CODE = 'builtin_api_invoke_total_metric'
+const API_KEY_INVOKE_STATS_DATASET_CODE = 'builtin_api_key_invoke_stats'
+
 const API_STATS_COMPONENT_ID = 'builtin_api_data'
 const API_INVOKE_TREND_COMPONENT_ID = 'builtin_api_invoke_trend'
 const API_TOTAL_METRIC_COMPONENT_ID = 'builtin_api_total_metric'
 const API_INVOKE_TOTAL_METRIC_COMPONENT_ID = 'builtin_api_invoke_total_metric'
+const API_KEY_INVOKE_STATS_COMPONENT_ID = 'builtin_api_key_invoke_stats'
 
 function createNumberFormat(suffix = '') {
     return {
@@ -170,6 +173,40 @@ function createApiInvokeTotalMetricComponent(dashboardId: string): DashboardComp
     }
 }
 
+function createApiKeyInvokeStatsComponent(dashboardId: string): DashboardComponent {
+    return {
+        id: API_KEY_INVOKE_STATS_COMPONENT_ID,
+        dashboard_id: dashboardId,
+        title: 'API调用统计',
+        type: ChartType.Bar,
+        dataset_code: API_KEY_INVOKE_STATS_DATASET_CODE,
+        data_config: createBuiltinDataConfig('API Key', '调用次数'),
+        style_config: createBuiltinChartStyle(),
+        create_time: '',
+        update_time: ''
+    }
+}
+
+function isApiKeyInvokeStatsComponent(component: DashboardComponent) {
+    return component.id === API_KEY_INVOKE_STATS_COMPONENT_ID || component.dataset_code === API_KEY_INVOKE_STATS_DATASET_CODE
+}
+
+function normalizeApiKeyInvokeStatsComponent(component: DashboardComponent, dashboardId: string): DashboardComponent {
+    return {
+        ...component,
+        id: API_KEY_INVOKE_STATS_COMPONENT_ID,
+        dashboard_id: dashboardId,
+        title: 'API调用统计',
+        type: ChartType.Bar,
+        dataset_code: API_KEY_INVOKE_STATS_DATASET_CODE,
+        data_config: createBuiltinDataConfig('API Key', '调用次数'),
+        style_config: {
+            ...(component.style_config || {}),
+            ...createBuiltinChartStyle()
+        }
+    }
+}
+
 function isApiStatsComponent(component: DashboardComponent) {
     return component.id === API_STATS_COMPONENT_ID || component.dataset_code === API_STATS_DATASET_CODE
 }
@@ -269,6 +306,25 @@ function ensureLayout(layouts: LayoutItem[], componentId: string, x: number, y: 
     ]
 }
 
+function ensureLayoutWithDim(layouts: LayoutItem[], componentId: string, x: number, y: number, w: number, h: number): LayoutItem[] {
+    if (layouts.some(layout => layout.i === componentId)) return layouts
+
+    return [
+        ...layouts,
+        {
+            i: componentId,
+            x,
+            y,
+            w,
+            h,
+            minW: 6,
+            minH: 5,
+            maxW: 24,
+            maxH: 24
+        }
+    ]
+}
+
 function ensureMetricRowLayouts(layouts: LayoutItem[], components: DashboardComponent[]): LayoutItem[] {
     const componentMap = new Map(components.map(component => [component.id, component]))
     const metricLayouts = layouts.filter(layout => componentMap.get(layout.i)?.type === ChartType.Metric)
@@ -328,6 +384,9 @@ function appendBuiltinApiDashboardComponents(dashboard: Dashboard): Dashboard {
         if (isApiInvokeTotalMetricComponent(component)) {
             return normalizeApiInvokeTotalMetricComponent(component, nextDashboard.id)
         }
+        if (isApiKeyInvokeStatsComponent(component)) {
+            return normalizeApiKeyInvokeStatsComponent(component, nextDashboard.id)
+        }
         return component
     })
     const layouts = nextDashboard.layout_config?.layouts || []
@@ -335,18 +394,21 @@ function appendBuiltinApiDashboardComponents(dashboard: Dashboard): Dashboard {
     const hasApiInvokeTrend = normalizedComponents.some(isApiInvokeTrendComponent)
     const hasApiTotalMetric = normalizedComponents.some(isApiTotalMetricComponent)
     const hasApiInvokeTotalMetric = normalizedComponents.some(isApiInvokeTotalMetricComponent)
+    const hasApiKeyInvokeStats = normalizedComponents.some(isApiKeyInvokeStatsComponent)
 
     const nextComponents = [
         ...normalizedComponents,
         ...(!hasApiTotalMetric ? [createApiTotalMetricComponent(nextDashboard.id)] : []),
         ...(!hasApiInvokeTotalMetric ? [createApiInvokeTotalMetricComponent(nextDashboard.id)] : []),
         ...(!hasApiStats ? [createApiStatsComponent(nextDashboard.id)] : []),
-        ...(!hasApiInvokeTrend ? [createApiInvokeTrendComponent(nextDashboard.id)] : [])
+        ...(!hasApiInvokeTrend ? [createApiInvokeTrendComponent(nextDashboard.id)] : []),
+        ...(!hasApiKeyInvokeStats ? [createApiKeyInvokeStatsComponent(nextDashboard.id)] : [])
     ]
     const bottomY = layouts.length > 0 ? Math.max(...layouts.map(layout => layout.y + layout.h)) : 0
     let nextLayouts = ensureMetricRowLayouts(layouts, nextComponents)
     nextLayouts = ensureLayout(nextLayouts, API_STATS_COMPONENT_ID, 0, bottomY)
     nextLayouts = ensureLayout(nextLayouts, API_INVOKE_TREND_COMPONENT_ID, 12, bottomY)
+    nextLayouts = ensureLayoutWithDim(nextLayouts, API_KEY_INVOKE_STATS_COMPONENT_ID, 0, bottomY + 8, 24, 10)
 
     nextDashboard.components = nextComponents.map(component => {
         if (component.type !== ChartType.Query) return component
@@ -362,7 +424,8 @@ function appendBuiltinApiDashboardComponents(dashboard: Dashboard): Dashboard {
                     API_TOTAL_METRIC_COMPONENT_ID,
                     API_INVOKE_TOTAL_METRIC_COMPONENT_ID,
                     API_STATS_COMPONENT_ID,
-                    API_INVOKE_TREND_COMPONENT_ID
+                    API_INVOKE_TREND_COMPONENT_ID,
+                    API_KEY_INVOKE_STATS_COMPONENT_ID
                 ]))
             }
         }
@@ -521,7 +584,8 @@ function isBuiltinApiDashboardComponent(component: DashboardComponent) {
         API_STATS_DATASET_CODE,
         API_INVOKE_TREND_DATASET_CODE,
         API_TOTAL_METRIC_DATASET_CODE,
-        API_INVOKE_TOTAL_METRIC_DATASET_CODE
+        API_INVOKE_TOTAL_METRIC_DATASET_CODE,
+        API_KEY_INVOKE_STATS_DATASET_CODE
     ].includes(component.dataset_code)
 }
 
@@ -618,9 +682,47 @@ function buildDateBuckets(start: Date | undefined, end: Date | undefined, granul
     return buckets
 }
 
-async function queryBuiltinApiDashboardChartData(component: DashboardComponent, queryParams: any[] = []): Promise<QueryDataResponse> {
+async function queryBuiltinApiDashboardChartData(
+    component: DashboardComponent,
+    queryParams: any[] = [],
+    api_key_id?: string
+): Promise<QueryDataResponse> {
     const { start, end, granularity } = getDateRangeFromQueryParams(queryParams)
     const queryGranularity = component.dataset_code === API_INVOKE_TREND_DATASET_CODE ? 'day' : granularity
+
+    if (component.dataset_code === API_KEY_INVOKE_STATS_DATASET_CODE) {
+        const stats = await getApiKeyInvokeStatsApi({
+            api_key_id,
+            start_time: start ? formatLocalDateTime(start) : undefined,
+            end_time: end ? formatLocalDateTime(end) : undefined
+        }) || []
+
+        if (api_key_id) {
+            return {
+                dimensions: stats.map((item: any) => item.name),
+                series: [
+                    {
+                        name: '调用次数',
+                        data: stats.map((item: any) => item.count)
+                    }
+                ]
+            }
+        } else {
+            return {
+                dimensions: stats.map((item: any) => item.name),
+                series: [
+                    {
+                        name: '调用次数',
+                        data: stats.map((item: any) => ({
+                            value: item.count,
+                            api_key_id: item.api_key_id
+                        }))
+                    }
+                ]
+            }
+        }
+    }
+
     const stats = await getApiDashboardStatsApi({
         start_time: start ? formatLocalDateTime(start) : undefined,
         end_time: end ? formatLocalDateTime(end) : undefined,
@@ -714,13 +816,14 @@ function transformNormalData(resData: any, component: DashboardComponent) {
 export async function queryChartData(params: {
     useId: boolean,
     component: DashboardComponent,
-    dashboardId: string
-    queryParams?: any
+    dashboardId: string,
+    queryParams?: any,
+    api_key_id?: string
 }): Promise<QueryDataResponse> {
-    const { component, useId, dashboardId, queryParams } = params;
+    const { component, useId, dashboardId, queryParams, api_key_id } = params;
 
     if (isBuiltinApiDashboardComponent(component)) {
-        return queryBuiltinApiDashboardChartData(component, queryParams || [])
+        return queryBuiltinApiDashboardChartData(component, queryParams || [], api_key_id)
     }
 
     const resData = await axios.post(`/api/v1/telemetry/dashboard/component/query`, {

@@ -494,5 +494,9 @@
   "mid_user_interact_dtl": "User Feedback Statistics",
   "like_count": "Like Count",
   "dislike_count": "Dislike Count",
-  "copy_count": "Copy Count"
+  "copy_count": "Copy Count",
+  "api_key_invoke_stats": "API Key Invoke Statistics",
+  "api_key_invoke_count": "Call Count",
+  "back": "Back",
+  "api_key": "API Key"
 }
