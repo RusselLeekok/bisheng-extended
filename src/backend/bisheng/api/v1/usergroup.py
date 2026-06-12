@@ -142,7 +142,8 @@ async def get_group_resources(*,
         resource_type=ResourceTypeEnum(resource_type),
         name=name,
         page_size=page_size,
-        page_num=page_num)
+        page_num=page_num,
+        all_resources=user.is_admin())
     return resp_200(data={
         "data": res,
         "total": total

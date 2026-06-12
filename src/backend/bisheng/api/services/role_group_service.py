@@ -18,8 +18,9 @@ from bisheng.database.constants import AdminRole
 from bisheng.database.models.assistant import AssistantDao
 from bisheng.database.models.flow import FlowDao, FlowType
 from bisheng.database.models.group import Group, GroupCreate, GroupDao, GroupRead, DefaultGroup
-from bisheng.database.models.group_resource import GroupResourceDao, ResourceTypeEnum
+from bisheng.database.models.group_resource import GroupResource, GroupResourceDao, ResourceTypeEnum
 from bisheng.database.models.role import RoleDao
+from bisheng.database.models.role_access import AccessType
 from bisheng.database.models.user_group import UserGroupCreate, UserGroupDao, UserGroupRead
 from bisheng.knowledge.domain.models.knowledge import KnowledgeDao
 from bisheng.telemetry_search.domain.services.dashboard import DashboardService
@@ -247,8 +248,12 @@ class RoleGroupService():
         GroupDao.update_group_update_user(group_id, login_user.user_id)
 
     async def get_group_resources(self, group_id: int, resource_type: ResourceTypeEnum, name: str,
-                                  page_size: int, page_num: int) -> (List[Any], int):
+                                  page_size: int, page_num: int,
+                                  all_resources: bool = False) -> (List[Any], int):
         """ Get resources under user """
+        if all_resources:
+            return await asyncio.to_thread(self.get_all_resources, resource_type, name, page_size, page_num)
+
         if resource_type.value == ResourceTypeEnum.FLOW.value:
             return await asyncio.to_thread(self.get_group_flow, group_id, name, page_size, page_num)
         elif resource_type.value == ResourceTypeEnum.KNOWLEDGE.value:
@@ -262,6 +267,22 @@ class RoleGroupService():
         elif resource_type.value == ResourceTypeEnum.DASHBOARD.value:
             return await self.get_group_dashboards(group_id, name, page_size, page_num)
         logger.warning('not support resource type: %s', resource_type)
+        return [], 0
+
+    def get_all_resources(self, resource_type: ResourceTypeEnum, keyword: str, page_size: int,
+                          page_num: int) -> (List[Any], int):
+        """Get all resources of a type for system-admin authorization screens."""
+        if resource_type.value == ResourceTypeEnum.FLOW.value:
+            return self.get_all_flow(keyword, page_size, page_num)
+        if resource_type.value == ResourceTypeEnum.WORK_FLOW.value:
+            return self.get_all_flow(keyword, page_size, page_num, FlowType.WORKFLOW)
+        if resource_type.value == ResourceTypeEnum.KNOWLEDGE.value:
+            return self.get_all_knowledge(keyword, page_size, page_num)
+        if resource_type.value == ResourceTypeEnum.ASSISTANT.value:
+            return self.get_all_assistant(keyword, page_size, page_num)
+        if resource_type.value == ResourceTypeEnum.GPTS_TOOL.value:
+            return self.get_all_tool(keyword, page_size, page_num)
+        logger.warning('all resource list not support resource type: %s', resource_type)
         return [], 0
 
     def get_user_map(self, user_ids: set[int]):
@@ -297,6 +318,20 @@ class RoleGroupService():
 
         return res, total
 
+    def get_all_flow(self, keyword: str, page_size: int, page_num: int,
+                     flow_type: Optional[FlowType] = None) -> (List[Any], int):
+        flow_type_value = flow_type.value if flow_type else FlowType.FLOW.value
+        data = FlowDao.get_flows(None, "admin", keyword, page=page_num, limit=page_size, flow_type=flow_type_value)
+        total = FlowDao.count_flows(None, "admin", keyword, flow_type=flow_type_value)
+        db_user_ids = {one.user_id for one in data}
+        user_map = self.get_user_map(db_user_ids)
+        res = []
+        for one in data:
+            one_dict = jsonable_encoder(one)
+            one_dict["user_name"] = user_map.get(one.user_id, one.user_id)
+            res.append(one_dict)
+        return res, total
+
     def get_group_knowledge(self, group_id: int, keyword: str, page_size: int, page_num: int) -> (List[Any], int):
         """ Get a list of knowledge bases under user groups """
         # Query Knowledge Base under User GroupsIDVertical
@@ -309,6 +344,18 @@ class RoleGroupService():
         data, total = KnowledgeDao.filter_knowledge_by_ids(knowledge_ids, keyword, page_num, page_size)
         db_user_ids = {one.user_id for one in data}
         user_map = self.get_user_map(db_user_ids)
+        for one in data:
+            one_dict = jsonable_encoder(one)
+            one_dict["user_name"] = user_map.get(one.user_id, one.user_id)
+            res.append(one_dict)
+        return res, total
+
+    def get_all_knowledge(self, keyword: str, page_size: int, page_num: int) -> (List[Any], int):
+        data = KnowledgeDao.get_all_knowledge(name=keyword, page=page_num, limit=page_size)
+        total = KnowledgeDao.count_all_knowledge(name=keyword)
+        db_user_ids = {one.user_id for one in data}
+        user_map = self.get_user_map(db_user_ids)
+        res = []
         for one in data:
             one_dict = jsonable_encoder(one)
             one_dict["user_name"] = user_map.get(one.user_id, one.user_id)
@@ -329,6 +376,10 @@ class RoleGroupService():
             res.append(simple_one)
         return res, total
 
+    def get_all_assistant(self, keyword: str, page_size: int, page_num: int) -> (List[Any], int):
+        data, total = AssistantDao.get_all_assistants(keyword, page_num, page_size)
+        return [AssistantService.return_simple_assistant_info(one) for one in data], total
+
     def get_group_tool(self, group_id: int, keyword: str, page_size: int, page_num: int) -> (List[Any], int):
         """ Get a list of tools under user groups """
         # Query Tools under User GroupsIDVertical
@@ -346,6 +397,58 @@ class RoleGroupService():
             one_dict["user_name"] = user_map.get(one.user_id, one.user_id)
             res.append(one_dict)
         return res, total
+
+    def get_all_tool(self, keyword: str, page_size: int, page_num: int) -> (List[Any], int):
+        data, total = GptsToolsDao.filter_tool_types_by_ids([], keyword, page_num, page_size)
+        db_user_ids = {one.user_id for one in data}
+        user_map = self.get_user_map(db_user_ids)
+        res = []
+        for one in data:
+            one_dict = jsonable_encoder(one)
+            one_dict["user_name"] = user_map.get(one.user_id, one.user_id)
+            res.append(one_dict)
+        return res, total
+
+    @staticmethod
+    def _access_type_to_resource_type(access_type: AccessType) -> Optional[ResourceTypeEnum]:
+        access_resource_map = {
+            AccessType.KNOWLEDGE: ResourceTypeEnum.KNOWLEDGE,
+            AccessType.KNOWLEDGE_WRITE: ResourceTypeEnum.KNOWLEDGE,
+            AccessType.FLOW: ResourceTypeEnum.FLOW,
+            AccessType.FLOW_WRITE: ResourceTypeEnum.FLOW,
+            AccessType.ASSISTANT_READ: ResourceTypeEnum.ASSISTANT,
+            AccessType.ASSISTANT_WRITE: ResourceTypeEnum.ASSISTANT,
+            AccessType.GPTS_TOOL_READ: ResourceTypeEnum.GPTS_TOOL,
+            AccessType.GPTS_TOOL_WRITE: ResourceTypeEnum.GPTS_TOOL,
+            AccessType.WORKFLOW: ResourceTypeEnum.WORK_FLOW,
+            AccessType.WORKFLOW_WRITE: ResourceTypeEnum.WORK_FLOW,
+            AccessType.DASHBOARD: ResourceTypeEnum.DASHBOARD,
+            AccessType.DASHBOARD_WRITE: ResourceTypeEnum.DASHBOARD,
+        }
+        return access_resource_map.get(access_type)
+
+    def ensure_group_resources(self, group_id: int, access_type: AccessType, access_ids: List[Any]) -> None:
+        """Attach newly authorized resources to the role's user group."""
+        resource_type = self._access_type_to_resource_type(access_type)
+        if not resource_type or not access_ids:
+            return
+
+        third_ids = [str(one) for one in access_ids if one not in (None, '')]
+        if not third_ids:
+            return
+
+        exist_resources = GroupResourceDao.get_resources_group(resource_type, third_ids)
+        exist_keys = {
+            (str(one.group_id), str(one.third_id), int(one.type))
+            for one in exist_resources
+        }
+        add_resources = [
+            GroupResource(group_id=group_id, third_id=third_id, type=resource_type.value)
+            for third_id in third_ids
+            if (str(group_id), third_id, resource_type.value) not in exist_keys
+        ]
+        if add_resources:
+            GroupResourceDao.insert_group_batch(add_resources)
 
     async def get_group_dashboards(self, group_id: int, keyword: str, page_size: int, page_num: int) -> (List[Any],
                                                                                                          int):

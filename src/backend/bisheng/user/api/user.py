@@ -13,6 +13,7 @@ from loguru import logger
 from sqlmodel import select
 
 from bisheng.api.services.audit_log import AuditLogService
+from bisheng.api.services.role_group_service import RoleGroupService
 from bisheng.api.v1.schemas import resp_200, CreateUserReq
 from bisheng.common.errcode.http_error import UnAuthorizedError, NotFoundError
 from bisheng.common.errcode.user import (UserNotPasswordError, UserValidateError, UserPasswordError, UserForbiddenError)
@@ -512,9 +513,10 @@ async def access_refresh(*, request: Request, data: RoleRefresh,
         raise UnAuthorizedError.http_exception()
 
     role_id = data.role_id
-    access_type = data.type
+    access_type = AccessType(data.type)
     access_id = data.access_id
-    await RoleAccessDao.update_role_access_all(role_id, AccessType(access_type), access_id)
+    await RoleAccessDao.update_role_access_all(role_id, access_type, access_id)
+    RoleGroupService().ensure_group_resources(db_role.group_id, access_type, access_id)
 
     update_role_hook(request, login_user, db_role)
     return resp_200()
