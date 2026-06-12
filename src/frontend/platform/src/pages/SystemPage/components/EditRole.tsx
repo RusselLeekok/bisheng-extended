@@ -23,7 +23,6 @@ import {
 import { captureAndAlertRequestErrorHoc } from "../../../controllers/request";
 import { useTable } from "../../../util/hook";
 import { LoadingIcon } from "@/components/bs-icons/loading";
-import { locationContext } from "@/contexts/locationContext";
 import { message } from "@/components/bs-ui/toast/use-toast";
 
 interface SearchPanneProps {
@@ -86,7 +85,6 @@ const SearchPanne = ({
   onAllowCreateBoardChange,
 }: SearchPanneProps) => {
   const { t } = useTranslation();
-  const { appConfig } = useContext(locationContext)
 
   const { page, pageSize, data, total, loading, setPage, search } = useTable(
     { pageSize: 10 },
@@ -135,7 +133,7 @@ const SearchPanne = ({
             <TableHead className="text-center w-[175px]">
               {!isMenuOrBoard ? t('system.usePermission') : t('system.viewPermission')}
             </TableHead>
-            {isPermissionTable && type !== 'menu' && appConfig.isPro && (
+            {isPermissionTable && type !== 'menu' && (
               <TableHead className="text-right w-[75px]">{t('system.managePermission')}</TableHead>
             )}
           </TableRow>
@@ -151,7 +149,7 @@ const SearchPanne = ({
                   onCheckedChange={(bln) => onUseChange(el.id, bln)}
                 />
               </TableCell>
-              {type !== 'menu' && appConfig.isPro && (
+              {type !== 'menu' && (
                 <TableCell className="text-center">
                   <Switch
                     checked={manageChecked(el.id)}
@@ -168,7 +166,7 @@ const SearchPanne = ({
 
   return <>
     <div className="mt-6 flex flex-col items-start relative gap-3">
-      {type === 'board' && appConfig.isPro && (
+      {type === 'board' && (
         <div className="flex flex-col gap-4 w-full">
           {/* 允许创建看板开关 */}
           <div className="flex items-center gap-2">

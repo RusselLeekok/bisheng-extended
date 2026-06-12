@@ -2,10 +2,10 @@ import { useTranslation } from "react-i18next"
 import { Button } from "../../../components/bs-ui/button";
 import { SearchInput } from "../../../components/bs-ui/input";
 import { PlusIcon } from "@/components/bs-icons/plus";
-import { getUserGroupsApi, delUserGroupApi, getAdminsApi } from "@/controllers/API/user"
+import { delUserGroupApi, getAdminsApi, getUserGroupsApi } from "@/controllers/API/user"
 import { bsConfirm } from "@/components/bs-ui/alertDialog/useConfirm";
 import { captureAndAlertRequestErrorHoc } from "../../../controllers/request";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     Table,
     TableBody,
@@ -17,19 +17,16 @@ import {
 } from "../../../components/bs-ui/table";
 import EditUserGroup from "./EditUserGroup";
 import { UserGroup } from "@/types/api/user";
-import { locationContext } from "@/contexts/locationContext";
-import { getUserGroupsProApi } from "@/controllers/API/pro";
 
 export default function UserGroups() {
     const { t } = useTranslation()
     const [userGroups, setUserGroups] = useState<UserGroup[]>([])
     const [userGroup, setUserGroup] = useState(null)
     const tempRef = useRef<UserGroup[]>([]) // 搜索功能的数据暂存
-    const { appConfig } = useContext(locationContext)
     const defaultAdminsRef = useRef([])
 
     const loadData = async () => {
-        const res: any = await (appConfig.isPro ? getUserGroupsProApi : getUserGroupsApi)()
+        const res: any = await getUserGroupsApi()
         defaultAdminsRef.current = await getAdminsApi()
         res.records.map(g => g.group_admins = [...defaultAdminsRef.current, ...g.group_admins])
         setUserGroups(res.records)
@@ -85,7 +82,6 @@ export default function UserGroups() {
                     <TableRow>
                         <TableHead className="w-[200px]">{t('system.groupName')}</TableHead>
                         <TableHead>{t('system.admins')}</TableHead>
-                        {appConfig.isPro && <TableHead className="w-[150px]">{t('system.flowControl')}</TableHead>}
                         <TableHead className="w-[160px]">{t('system.changeTime')}</TableHead>
                         <TableHead className="text-right w-[130px]" >{t('operations')}</TableHead>
                     </TableRow>
@@ -95,7 +91,6 @@ export default function UserGroups() {
                         <TableRow key={ug.id}>
                             <TableCell className="font-medium">{ug.group_name}</TableCell>
                             <TableCell className="break-all">{(ug.admin_user || ug.group_admins).map(el => el.user_name).join(',')}</TableCell>
-                            {appConfig.isPro && <TableCell>{ug.group_limit ? t('system.limit') : t('system.unlimited')}</TableCell>}
                             <TableCell>{ug.update_time.replace('T', ' ')}</TableCell>
                             <TableCell className="text-right"   style={{ 
                                     whiteSpace: 'nowrap',
@@ -113,7 +108,7 @@ export default function UserGroups() {
                 </TableBody>
                 <TableFooter>
                     {!userGroups.length && <TableRow>
-                        <TableCell colSpan={5} className="text-center text-gray-400">{t('build.empty')}</TableCell>
+                        <TableCell colSpan={4} className="text-center text-gray-400">{t('build.empty')}</TableCell>
                     </TableRow>}
                 </TableFooter>
             </Table>
