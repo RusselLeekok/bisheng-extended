@@ -1,145 +1,59 @@
-<img src="https://dataelem.com/bs/face.png" alt="Bisheng banner">
+# BISHENG 二次开发版本
 
-<p align="center">
-    <a href="https://dataelem.feishu.cn/wiki/ZxW6wZyAJicX4WkG0NqcWsbynde"><img src="https://img.shields.io/badge/docs-Wiki-brightgreen"></a>
-    <img src="https://img.shields.io/github/license/dataelement/bisheng" alt="license"/>
-    <img src="https://img.shields.io/docker/pulls/dataelement/bisheng-frontend" alt="docker-pull-count" />
-    <a href=""><img src="https://img.shields.io/github/last-commit/dataelement/bisheng"></a>
-    <a href="https://star-history.com/#dataelement/bisheng&Timeline"><img src="https://img.shields.io/github/stars/dataelement/bisheng?color=yellow"></a> 
-</p>
-<p align="center">
-  <a href="./README_CN.md">简体中文</a> |
-  <a href="./README.md">English</a> |
-  <a href="./README_JPN.md">日本語</a>
-</p>
+本仓库基于官方开源项目 [dataelement/bisheng](https://github.com/dataelement/bisheng) 进行二次开发和能力增强，主要面向企业内部的工作流编排、知识库/RAG、API 开放调用、文档解析和系统运维场景。
 
-<p align="center">
-  <a href="https://trendshift.io/repositories/717" target="_blank"><img src="https://trendshift.io/api/badge/repositories/717" alt="dataelement%2Fbisheng | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-</p>
-<div class="column" align="middle">
-  <!-- <a href="https://bisheng.slack.com/join/shared_invite/"> -->
-    <!-- <img src="https://img.shields.io/badge/Join-Slack-orange" alt="join-slack"/> -->
-  </a>
-  <!-- <img src="https://img.shields.io/github/license/bisheng-io/bisheng" alt="license"/> -->
-  <!-- <img src="https://img.shields.io/docker/pulls/bisheng-io/bisheng" alt="docker-pull-count" /> -->
-</div>
+官方项目介绍、许可证、社区和完整产品背景请参考官方仓库：
 
+- GitHub: https://github.com/dataelement/bisheng
 
-BISHENG毕昇 是一款 <b>开源</b> LLM应用开发平台，主攻<b>企业场景</b>， 已有大量行业头部组织及世界500强企业在使用。
+## 二次开发升级点
 
-“毕昇”是活字印刷术的发明人，活字印刷术为人类知识的传递起到了巨大的推动作用。我们希望“BISHENG毕昇”同样能够为智能应用的广泛落地提供有力支撑。欢迎大家一道参与。
+1. **工作流编排增强**：新增并增强“调用工作流”“文件解析”“问题分类器”“变量赋值”“自定义 API 工具”等节点；工作流编辑器补充节点配置面板、自动布局、批量导入导出、图片导出、工作流锁定、工作流共享等能力。
+2. **工作流对外调用升级**：新增 `workflow_code` / 流程编码调用方式，同时兼容 `workflow_id`；开放接口增加调用校验、调用记录、API 调用细节和资源级授权。
+3. **API Key 管理体系**：增加 API Key 增删改查、资源绑定、过期/禁用校验、`X-API-Key` 与 Bearer Token 兼容、调用历史和系统管理页面。
+4. **知识库与 RAG 增强**：新增语义分割、结构化切分、LLM 语义微调、多查询检索、查询重写、召回 chunk 去重、迭代查询、可配置召回参数、QA 召回内容参数，以及检索过程和思考过程展示。
+5. **知识库文件管理升级**：新增知识库多级目录、个人知识库目录化、文件标签、批量下载、递归批量打标签、知识库文件下载，并修复标签刷新和个人知识库删除状态等问题。
+6. **MinerU 与文档解析增强**：集成并扩展 MinerU 支持，适配更多文件类型；补充表格注解提取、解析失败重试、文档解析图片地址修复、PPT 上传修复和独立文件解析节点。
+7. **联网搜索与工具调用融合**：联网搜索改造为 tool calling 调用方式，支持知识库检索和联网搜索并存，并对搜索/检索结果进行结构化存储和过程展示。
+8. **模型与上下文能力增强**：适配 128K 上下文，引入 Qwen3 tokenizer 上下文计算，优化上下文缓存，支持模型节点结构化输出、URL 视觉读取、深度思考开关和推理内容展示。
+9. **前端体验与国际化**：补充知识库、API 管理、面板、工作流、工具等页面的多语言文案；优化节点样式、loading 图标、列表模式、聊天展示和浅色模式显示问题。
+10. **稳定性与部署优化**：增加 API Worker 进程回收、Workflow Redis 持久化、MinIO 配置归一化、图片缓存容量控制、生成文件编码修复、一键部署支持、Docker/Nginx 配置调整、数据库迁移和测试用例。
 
+## 启动方式
 
-## 特点 
-1. **具备专家级品味的通用Agent灵思**：通过 [AGL](https://github.com/dataelement/AgentGuidanceLanguage)（Agent Guidance Language）框架，将领域专家的偏好、经验与业务逻辑融入 AI 之中，让 Agent 在处理任务时能具备 「专家级理解」。
-<p align="center"><img src="https://dataelem.com/bs/Linsight.png" alt="sence1"></p>  
+### Docker 启动
 
-2. **独具特色的[BISHENG workflow](https://dataelem.feishu.cn/wiki/R7HZwH5ZGiJUDrkHZXicA9pInif)**
-   
-   - 🧩 **独立、完备的应用编排框架**：可在一个框架下实现各类任务（同类产品需要被 bot 调用，或划分成 chatflow 与 workflow 来完成不同类型的任务）。
-   - 🔄 **Human in the loop**：支持用户在Workflow执行的中间过程进行干预和反馈（包括多轮对话），而同类产品只能从头执行到尾。
-   - 💥 **强大**：支持成环、并行、跑批、判断逻辑以及所有逻辑的任意自由组合；支持多类型输入输出、撰写报告、内容审核等复杂场景。
-   - 🖐️ **易用、符合直觉**：如成环、并行、批量运行操作，在同类产品中用户需借助专门组件实现，在BISHENG中只需完全按照直觉连接成“流程图”即可（画圈成环、并列即并行、多选即批量）。
-   <p align="center"><img src="https://dataelem.com/bs/bisheng_workflow.png" alt="sence0"></p>
+进入 `docker` 目录后启动：
 
-3. **专为企业应用而生**：文档审核、固定版式报告生成、多智能体协作、规范制度更新差异比对、工单问答、客服辅助、会议纪要生成、简历筛选、通话记录分析、非结构化数据治理、知识挖掘、数据分析...平台支持高复杂度企业应用场景构建，支持数百个组件与数千个参数的深度调优。
-<p align="center"><img src="https://dataelem.com/bs/chat.png" alt="sence1"></p>
-
-4. **企业级特性是应用落地的基本保障**：安全审查、基于角色的细颗粒度权限管理、用户组管理、分组流量控制、SSO/LDAP、漏洞扫描修复、高可用部署方案、监控、统计...
-<p align="center"><img src="https://dataelem.com/bs/pro.png" alt="sence2"></p>
-
-5. **高精度文档解析**：5年海量数据沉淀，高精度文档解析模型支持免费私有化部署使用，包括高精度印刷体、手写体与生僻字识别模型、表格识别模型、版式分析模型、印章模型...
-<p align="center"><img src="https://dataelem.com/bs/ocr.png" alt="sence3"></p>
-
-6. **大量企业场景落地最佳实践分享社区**：开放的应用案例与最佳实践库。
-<p align="center"><img src="https://dataelem.com/bs/sence.png" alt="sence4"></p>
-
-
-## 快速安装 
-
-安装BISHENG前请先确保满足以下条件：
-- CPU >= 8 Core
-- RAM >= 32 GB
-- Docker 19.03.9+
-- Docker Compose 1.25.1+
-> 除了BISHENG前后端，我们默认还会安装第三方组件ES、Milvus、Onlyoffice
-
-下载BISHENG代码
 ```bash
-# 如果系统中有git命令，可以直接下载毕昇代码
-git clone https://github.com/dataelement/bisheng.git
-# 进入安装目录
-cd bisheng/docker
-
-# 如果系统没有没有git命令，可以下载毕昇代码zip包
-wget https://github.com/dataelement/bisheng/archive/refs/heads/main.zip
-# 解压并进入安装目录
-unzip main.zip && cd bisheng-main/docker
-```
-启动BISHENG
-```bash
-# 前端
-# npm运行
-cd .\src\frontend\platform
-npm run start
-
-# docker运行
-cd .\bisheng\docke
-docker compose -f docker-compose-frontend-local.yml -p bisheng-frontend-local up -d
-docker compose -f docker-compose-frontend-local.yml -p bisheng stop frontend
-
-# 后端
-cd .\bisheng\src\backend
-sudo service mysql start
-redis-server
-./minio server /data --console-address ":9001"
-# 进入bisheng/docker或bisheng-main/docker目录，执行
+cd docker
 docker compose -f docker-compose.yml -p bisheng up -d
 ```
-启动后，在浏览器中访问 http://IP:3001 ，出现登录页，进行用户注册。默认第一个注册的用户会成为系统admin。
 
-其他安装部署问题参考：[私有化部署](https://dataelem.feishu.cn/wiki/BSCcwKd4Yiot3IkOEC8cxGW7nPc)
+启动完成后，浏览器访问：
 
-## 构建完整项目前后端镜像
-```bash
-cd .\bisheng
-docker compose -f docker\docker-compose.yml -f docker\docker-compose.local-build.yml -p bisheng build backend frontend
+```text
+http://服务器IP:3001
 ```
 
+首次注册的用户默认为系统管理员。
 
-## 资源
-- [📄应用案例/场景库](https://dataelem.feishu.cn/wiki/ZfkmwLPfeiAhQSkK2WvcX87unxc)
-- [📄经验技巧](https://dataelem.feishu.cn/wiki/OWFRwknFaiIMajke4m5cFeLrnie)
-- [📄功能使用说明](https://dataelem.feishu.cn/wiki/WxH6wubbAiBkRIkSEyecmpDMnjF)
-- [📄BISHENG Blog](https://dataelem.feishu.cn/wiki/BiNowcaYWilewdksXQ5cZl3tnzy)
+### 前端本地启动
 
+```bash
+cd src/frontend/platform
+npm install
+npm run start
+```
 
-## 感谢 
+### 后端本地启动
 
-感谢我们的贡献者：
+后端本地启动前，需要先准备 MySQL、Redis、MinIO、Milvus、Elasticsearch、OnlyOffice 等依赖服务，并按实际环境调整配置文件。
 
-<a href="https://github.com/dataelement/bisheng/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=dataelement/bisheng" />
-</a>
+```bash
+cd src/backend
+uv sync
+uv run python -m bisheng.main
+```
 
-
-<br>
-Bisheng 采用了以下依赖库:
-
-- 感谢开源LLM应用开发库 [langchain](https://github.com/langchain-ai/langchain)。
-- 感谢开源langchain可视化工具 [langflow](https://github.com/logspace-ai/langflow)。
-- 感谢开源非结构化数据解析引擎 [unstructured](https://github.com/Unstructured-IO/unstructured)。
-- 感谢开源LLM微调框架 [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory) 。
-
-
-## 社区与支持 
-欢迎加入我们的交流群
-
-<img src="https://www.dataelem.com/nstatic/qrcode.png" alt="Wechat QR Code">
-
-
-<!--
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=dataelement/bisheng&type=Date)](https://star-history.com/#dataelement/bisheng&Date)
--->
+如果本地未使用 `uv`，请按项目 Python 环境和依赖管理方式安装依赖后启动后端服务。
